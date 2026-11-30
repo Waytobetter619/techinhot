@@ -16,7 +16,7 @@ const CONFIG = {
   minifluxUrl: (process.env.MINIFLUX_URL || 'http://localhost:8080').replace(/\/+$/, ''),
   minifluxApiKey: process.env.MINIFLUX_API_KEY || '',
   techinhotApiUrl: (process.env.TECHINHOT_API_URL || 'http://localhost:3001').replace(/\/+$/, ''),
-  techinhotIngestPath: process.env.TECHINHOT_INGEST_PATH || '/api/ingest',
+  techinhotIngestPath: process.env.TECHINHOT_INGEST_PATH || '/api/ingest/items',
   ingestToken: process.env.INGEST_TOKEN || '',
   pollIntervalMs: Number(process.env.FEEDER_POLL_INTERVAL_MS || 5 * 60 * 1000),
   batchSize: Number(process.env.FEEDER_BATCH_SIZE || 50),
@@ -66,12 +66,17 @@ async function markEntriesAsRead(entryIds: number[]): Promise<void> {
   if (!res.ok) throw new Error(`Miniflux 标记已读失败 (${res.status}): ${await res.text()}`);
 }
 
-async function pushToTechinHot(items: Array<{ entry: MinifluxEntry; plainText: string }>): Promise<void> {
-  if (items.length === 0) return;
+type FeedItem = { entry: MinifluxEntry; plainText: string };
+// The ingest API accepts at most 50 items per request.
+const MAX_INGEST_ITEMS = 50;
+
+async function pushToTechinHot(feed: MinifluxFeed, items: FeedItem[]): Promise<void> {
   const res = await fetch(`${CONFIG.techinhotApiUrl}${CONFIG.techinhotIngestPath}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${CONFIG.ingestToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      sourceId: `miniflux-${feed.id}`,
+      sourceName: feed.title,
       items: items.map(({ entry, plainText }) => ({
         title: entry.title, url: entry.url, content: plainText,
         publishedAt: entry.published_at, author: entry.author || entry.feed.title,
@@ -83,22 +88,32 @@ async function pushToTechinHot(items: Array<{ entry: MinifluxEntry; plainText: s
   if (!res.ok) throw new Error(`TechinHOT 推送失败 (${res.status}): ${await res.text()}`);
 }
 
-async function runOnce(): Promise<void> {
+export async function runOnce(): Promise<void> {
   const entries = await fetchUnreadEntries();
   if (entries.length === 0) return console.log(`[${new Date().toISOString()}] 无新增未读文章`);
-  const passed: Array<{ entry: MinifluxEntry; plainText: string }> = [];
+  const passed: FeedItem[] = [];
   const filteredIds: number[] = [];
   for (const entry of entries) {
     const plainText = stripHtml(entry.content || '');
     if (filterEntry(entry, plainText).pass) passed.push({ entry, plainText });
     else filteredIds.push(entry.id);
   }
-  if (passed.length > 0) {
-    await pushToTechinHot(passed);
-    await markEntriesAsRead(passed.map((p) => p.entry.id));
+  let pushedCount = 0;
+  for (const group of Map.groupBy(passed, ({ entry }) => entry.feed.id).values()) {
+    const feed = group[0]!.entry.feed;
+    try {
+      for (let offset = 0; offset < group.length; offset += MAX_INGEST_ITEMS) {
+        const batch = group.slice(offset, offset + MAX_INGEST_ITEMS);
+        await pushToTechinHot(feed, batch);
+        pushedCount += batch.length;
+        await markEntriesAsRead(batch.map(({ entry }) => entry.id));
+      }
+    } catch (error) {
+      console.error(`Miniflux 信源 ${feed.id} 同步失败:`, error);
+    }
   }
   if (CONFIG.markFilteredAsRead && filteredIds.length > 0) await markEntriesAsRead(filteredIds);
-  console.log(`[${new Date().toISOString()}] 处理 ${entries.length} 篇 | 推送: ${passed.length} | 过滤: ${filteredIds.length}`);
+  console.log(`[${new Date().toISOString()}] 处理 ${entries.length} 篇 | 推送: ${pushedCount} | 过滤: ${filteredIds.length}`);
 }
 
 let isStopping = false;
@@ -112,6 +127,8 @@ async function main(): Promise<void> {
     if (!isStopping) await new Promise((r) => setTimeout(r, CONFIG.pollIntervalMs));
   }
 }
-process.on('SIGINT', () => { isStopping = true; });
-process.on('SIGTERM', () => { isStopping = true; });
-main();
+if (import.meta.main) {
+  process.on('SIGINT', () => { isStopping = true; });
+  process.on('SIGTERM', () => { isStopping = true; });
+  await main();
+}
