@@ -11,6 +11,8 @@ import { chatJson } from "@aihot/backend/providers/llm";
 import { BudgetExceededError, failureKind, ModelOutputError, ReceiptUnknownError } from "@aihot/backend/providers/receipts";
 import { autoReleaseUnknownReceipts } from "@aihot/backend/operations/recover";
 import { collectFindings } from "@aihot/backend/operations/alerts";
+import { modelsOverview } from "@aihot/backend/admin/models";
+import { listSourceHub } from "@aihot/backend/admin/source-hub";
 import { navCounts } from "@aihot/backend/admin/navigation";
 import { runsOverview } from "@aihot/backend/admin/runs";
 import { getBoss, stopBoss } from "@aihot/backend/jobs/queue";
@@ -149,4 +151,53 @@ test("429 account refusals stop at the primary while temporary throttling can us
   primaryAnswer = () => new Reply(429, { error: { code: "1302", message: "请求频率过高" } });
   assert.equal((await chatJson({ ...opts, subject: `${opts.subject}-rate`, user: "rate-limited" })).model, "qwen3.8-flash");
   assert.equal(backup.hits(), calls + 1);
+});
+
+test("managed source metrics use individual live article attempts and actual public selections", async () => {
+  const source = "miniflux-412";
+  const article = `hub-cost-${T}`;
+  await sql`INSERT INTO sources (id, name, kind) VALUES (${source}, 'Hub costs', 'external')`;
+  const [registry] = await sql<{ id: number }[]>`INSERT INTO source_registry (name, channel_type, feed_url, external_feed_id)
+    VALUES ('Hub costs', 'rss', 'https://example.org/hub-cost', ${source}) RETURNING id`;
+  const id = registry!.id;
+  await sql`INSERT INTO articles (id, source_id, identity_key, url, title, discovered_at, timeline_at)
+    VALUES (${article}, ${source}, ${article}, 'https://example.org/hub-cost', 'Hub costs', now(), now())`;
+  // A verified publisher becomes the canonical owner after this feed found the article.
+  const publisher = `publisher-${T}`;
+  await sql`INSERT INTO sources (id, name, kind) VALUES (${publisher}, 'Verified publisher', 'rss')`;
+  await sql`INSERT INTO article_discoveries (article_id, source_id, via, discovered_at) VALUES
+    (${article}, ${source}, 'ingest', now() - interval '2 hours'), (${article}, ${publisher}, 'rss', now())`;
+  await sql`UPDATE articles SET source_id = ${publisher} WHERE id = ${article}`;
+  await sql`INSERT INTO publications (article_id, source_id, title, url, discovered_at, timeline_at, sort_at,
+    visible_after, selected, eligible, channel)
+    VALUES (${article}, ${publisher}, 'Hub costs', 'https://example.org/hub-cost', now(), now(), now(), now(), true, true, 'news')`;
+  await sql`INSERT INTO source_sync_logs (source_id, selected_count, status) VALUES (${id}, 25, 'success')`;
+  await sql`INSERT INTO source_cost_ledger (source_id, stage, model_name, cost_cny) VALUES (${id}, 'summary', 'manual', 80)`;
+
+  const opts = { ...request("hub-receipt"), subject: `article:${article}@1` };
+  const metric = async () => (await sql`SELECT selected_7d, total_tokens_7d, total_cost_cny_7d, cost_per_selected_cny, unpriced_calls_7d
+    FROM v_source_7d_metrics WHERE id = ${id}`)[0];
+  primaryAnswer = () => ({ ...answer("primary"), usage: { prompt_tokens: 15, completion_tokens: 3, cost: 0.2, currency: "CNY" } });
+  await chatJson(opts);
+  assert.equal((await chatJson(opts)).reused, true);
+  assert.deepEqual(await metric(), { selected_7d: 1, total_tokens_7d: 18, total_cost_cny_7d: 0.2, cost_per_selected_cny: 0.2, unpriced_calls_7d: 0 });
+
+  primaryAnswer = () => ({ ...answer("primary"), usage: { prompt_tokens: 20, completion_tokens: 2, cost: 80 } });
+  await chatJson({ ...opts, user: "second paid request" });
+  assert.deepEqual(await metric(), { selected_7d: 1, total_tokens_7d: 40, total_cost_cny_7d: null, cost_per_selected_cny: null, unpriced_calls_7d: 1 });
+  primaryAnswer = () => ({ ...answer("primary"), usage: { cost: 0.08, currency: "USD" } });
+  await chatJson({ ...opts, user: "bill in USD, no token counts" });
+  const overview = await modelsOverview(1);
+  const billed = overview.capabilities.find(capability => capability.key === "summarize")!.usage
+    .filter(row => row.promptVersion === opts.promptVersion && row.actualCost !== null);
+  assert.deepEqual(billed.map(row => [row.currency, row.actualCost]).sort(), [["CNY", 0.2], ["USD", 0.08]]);
+  const costs = await listSourceHub("costs", { sourceId: String(id) });
+  assert.equal(costs.rows.length, 4);
+  const usd = costs.rows.find(row => row.currency === "USD")!;
+  assert.deepEqual([usd.cost_cny, usd.native_amount, usd.cost_basis, usd.included_in_metrics], [null, 0.08, "actual", true]);
+  const manual = costs.rows.find(row => row.cost_basis === "recorded")!;
+  assert.equal(manual.included_in_metrics, false);
+  assert.equal((await metric())!.total_tokens_7d, null);
+  await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${article}`;
+  assert.equal((await metric())!.selected_7d, 0);
 });

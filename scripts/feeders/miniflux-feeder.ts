@@ -39,6 +39,9 @@ function stripHtml(html: string): string {
 }
 
 function filterEntry(entry: MinifluxEntry, plainText: string): { pass: boolean; reason?: string } {
+  if (!entry.title?.trim() || !/^https?:\/\//i.test(entry.url) || !URL.canParse(entry.url)) {
+    return { pass: false, reason: '缺少文章标题或有效的 HTTP 地址' };
+  }
   const corpus = `${entry.title} ${entry.feed.category?.title || ''} ${plainText}`.toLowerCase();
   for (const word of CONFIG.blacklist) {
     if (corpus.includes(word)) return { pass: false, reason: `命中黑名单: ${word}` };
@@ -70,13 +73,17 @@ type FeedItem = { entry: MinifluxEntry; plainText: string };
 // The ingest API accepts at most 50 items per request.
 const MAX_INGEST_ITEMS = 50;
 
-async function pushToTechinHot(feed: MinifluxFeed, items: FeedItem[]): Promise<void> {
+async function pushToTechinHot(feed: MinifluxFeed, items: FeedItem[], filteredIds: number[]): Promise<void> {
   const res = await fetch(`${CONFIG.techinhotApiUrl}${CONFIG.techinhotIngestPath}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${CONFIG.ingestToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       sourceId: `miniflux-${feed.id}`,
       sourceName: feed.title,
+      miniflux: {
+        feedUrl: feed.feed_url, siteUrl: feed.site_url, category: feed.category?.title,
+        passedIds: items.map(({ entry }) => entry.id), filteredIds,
+      },
       items: items.map(({ entry, plainText }) => ({
         title: entry.title, url: entry.url, content: plainText,
         publishedAt: entry.published_at, author: entry.author || entry.feed.title,
@@ -91,29 +98,31 @@ async function pushToTechinHot(feed: MinifluxFeed, items: FeedItem[]): Promise<v
 export async function runOnce(): Promise<void> {
   const entries = await fetchUnreadEntries();
   if (entries.length === 0) return console.log(`[${new Date().toISOString()}] 无新增未读文章`);
-  const passed: FeedItem[] = [];
-  const filteredIds: number[] = [];
-  for (const entry of entries) {
-    const plainText = stripHtml(entry.content || '');
-    if (filterEntry(entry, plainText).pass) passed.push({ entry, plainText });
-    else filteredIds.push(entry.id);
-  }
   let pushedCount = 0;
-  for (const group of Map.groupBy(passed, ({ entry }) => entry.feed.id).values()) {
-    const feed = group[0]!.entry.feed;
+  let filteredCount = 0;
+  for (const group of Map.groupBy(entries, (entry) => entry.feed.id).values()) {
+    const feed = group[0]!.feed;
     try {
       for (let offset = 0; offset < group.length; offset += MAX_INGEST_ITEMS) {
         const batch = group.slice(offset, offset + MAX_INGEST_ITEMS);
-        await pushToTechinHot(feed, batch);
-        pushedCount += batch.length;
-        await markEntriesAsRead(batch.map(({ entry }) => entry.id));
+        const passed: FeedItem[] = [];
+        const filteredIds: number[] = [];
+        for (const entry of batch) {
+          const plainText = stripHtml(entry.content || '');
+          if (filterEntry(entry, plainText).pass) passed.push({ entry, plainText });
+          else filteredIds.push(entry.id);
+        }
+        await pushToTechinHot(feed, passed, filteredIds);
+        pushedCount += passed.length;
+        filteredCount += filteredIds.length;
+        const readIds = CONFIG.markFilteredAsRead ? batch.map(entry => entry.id) : passed.map(({ entry }) => entry.id);
+        await markEntriesAsRead(readIds);
       }
     } catch (error) {
       console.error(`Miniflux 信源 ${feed.id} 同步失败:`, error);
     }
   }
-  if (CONFIG.markFilteredAsRead && filteredIds.length > 0) await markEntriesAsRead(filteredIds);
-  console.log(`[${new Date().toISOString()}] 处理 ${entries.length} 篇 | 推送: ${pushedCount} | 过滤: ${filteredIds.length}`);
+  console.log(`[${new Date().toISOString()}] 处理 ${entries.length} 篇 | 推送: ${pushedCount} | 过滤: ${filteredCount}`);
 }
 
 let isStopping = false;

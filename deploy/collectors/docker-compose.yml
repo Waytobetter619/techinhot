@@ -114,9 +114,34 @@ services:
       - ADMIN_USERNAME=${MINIFLUX_ADMIN_USER:-admin}
       - ADMIN_PASSWORD=${MINIFLUX_ADMIN_PASSWORD:-admin123456}
       - POLLING_FREQUENCY=30
+      - FETCHER_ALLOW_PRIVATE_NETWORKS=${MINIFLUX_ALLOW_PRIVATE_FEEDS:-0}
       - BATCH_SIZE=100
       - CLEANUP_ARCHIVE_READ_DAYS=30
       - BASE_URL=${MINIFLUX_BASE_URL:-http://localhost:8080}
+    networks:
+      - collectors-net
+
+  miniflux-feeder:
+    profiles: ["feeder"]
+    image: node:24-alpine
+    restart: unless-stopped
+    depends_on:
+      - miniflux
+    command: ["node", "/app/miniflux-feeder.ts"]
+    volumes:
+      - ../../scripts/feeders:/app:ro
+    environment:
+      MINIFLUX_URL: http://miniflux:8080
+      MINIFLUX_API_KEY: ${MINIFLUX_API_KEY:-}
+      TECHINHOT_API_URL: ${TECHINHOT_API_URL:-http://host.docker.internal:3000}
+      INGEST_TOKEN: ${INGEST_TOKEN:-}
+      FEEDER_WHITELIST: ${FEEDER_WHITELIST:-}
+      FEEDER_BLACKLIST: ${FEEDER_BLACKLIST:-抽奖,广告,促销,优惠券,招聘启事,诚聘}
+      FEEDER_MARK_FILTERED_READ: ${FEEDER_MARK_FILTERED_READ:-true}
+      FEEDER_POLL_INTERVAL_MS: ${FEEDER_POLL_INTERVAL_MS:-300000}
+      FEEDER_BATCH_SIZE: ${FEEDER_BATCH_SIZE:-50}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks:
       - collectors-net
 

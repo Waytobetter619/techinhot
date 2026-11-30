@@ -18,9 +18,9 @@ test('Miniflux groups by feed ID, acknowledges successful batches and retries un
     feed: { id: feedId, title: '同名订阅', site_url: 'https://example.org', feed_url: `https://example.org/rss/${feedId}` },
   });
   const firstFeed = Array.from({ length: 51 }, (_, i) => entry(i + 1, 17));
-  const entries = [firstFeed[0]!, entry(52, 21), ...firstFeed.slice(1), entry(53, 21, '促销')];
+  const entries = [firstFeed[0]!, entry(52, 21), ...firstFeed.slice(1), entry(53, 21, '促销'), entry(54, 99, '促销'), { ...entry(55, 99), url: 'bad' }];
   const read = new Set<number>();
-  const posts: Array<{ sourceId: string; sourceName: string; items: Array<{ title: string }> }> = [];
+  const posts: Array<{ sourceId: string; sourceName: string; miniflux: { filteredIds: number[] }; items: Array<{ title: string }> }> = [];
   let rejectLastBatch = true;
   t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
     const url = new URL(input);
@@ -37,7 +37,7 @@ test('Miniflux groups by feed ID, acknowledges successful batches and retries un
     assert.equal(init?.method, 'POST');
     const body = JSON.parse(String(init.body));
     posts.push(body);
-    if (body.items[0].title === '51' && rejectLastBatch) return new Response(null, { status: 503 });
+    if (body.items[0]?.title === '51' && rejectLastBatch) return new Response(null, { status: 503 });
     return Response.json({ ok: true, created: body.items.length });
   });
 
@@ -46,12 +46,14 @@ test('Miniflux groups by feed ID, acknowledges successful batches and retries un
     ['miniflux-17', '同名订阅', firstFeed.slice(0, 50).map(i => i.title)],
     ['miniflux-17', '同名订阅', ['51']],
     ['miniflux-21', '同名订阅', ['52']],
+    ['miniflux-99', '同名订阅', []],
   ]);
+  assert.deepEqual(posts.map(post => post.miniflux.filteredIds), [[], [], [53], [54, 55]]);
   assert.deepEqual(entries.filter(e => !read.has(e.id)).map(e => e.id), [51]);
 
   rejectLastBatch = false;
   await runOnce();
-  assert.equal(posts.length, 4);
-  assert.deepEqual(posts[3], posts[1]);
+  assert.equal(posts.length, 5);
+  assert.deepEqual(posts[4], posts[1]);
   assert.equal(read.size, entries.length);
 });

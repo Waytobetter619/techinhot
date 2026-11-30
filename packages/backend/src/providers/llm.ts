@@ -9,7 +9,7 @@ import { config, credential } from "../config.ts";
 import { sha256 } from "../lib/ids.ts";
 import {
   assertAccepted, failureKind, logicalKeyFor, ModelOutputError, ModelUnavailableError, paidRequest, ProviderRejectedError, receiptState, rejectReceivedResponse,
-  type ReceiptRequest,
+  type CallOutcome, type ReceiptRequest,
 } from "./receipts.ts";
 import { enterModelCircuit, recordModelHealth, type CircuitPermit } from "./circuit.ts";
 
@@ -161,6 +161,20 @@ export async function chatJson<S extends z.ZodType>(opts: ChatJsonOptions<S>): P
   }
 }
 
+// Gateways can attach a charge to usage. A token count or a bare price with no
+// currency cannot establish an actual CNY amount. Malformed optional billing
+// fields must never prevent an otherwise valid paid response from being saved.
+function reportedCharge(usage: Record<string, unknown> | null): CallOutcome["cost"] {
+  if (!usage) return null;
+  const amount = usage.cost_cny ?? usage.cost;
+  const currency = usage.cost_cny != null ? "CNY" : usage.currency;
+  const basis = usage.cost_basis ?? "actual";
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0 || amount > 99_999_999.999999
+    || typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency)
+    || (basis !== "actual" && basis !== "estimated")) return null;
+  return { amount, currency, basis };
+}
+
 async function chatOnce<S extends z.ZodType>(opts: ChatJsonOptions<S>, circuit = false, fallbackFor?: string): Promise<ChatJsonResult<z.infer<S>>> {
   const spec = MODELS[opts.model];
   if (!spec) throw new Error(`Unknown model ${opts.model}`);
@@ -220,7 +234,7 @@ async function chatOnce<S extends z.ZodType>(opts: ChatJsonOptions<S>, circuit =
         response: { ...json, _latencyMs: Math.round(performance.now() - started) },
         requestId: (json.id as string | undefined) ?? res.headers.get("x-request-id"),
         usage,
-        cost: null,
+        cost: reportedCharge(usage),
       };
     },
     circuit ? async tx => { permit = await enterModelCircuit(tx, spec.service, timeoutMs); } : undefined,

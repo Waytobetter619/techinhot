@@ -1,0 +1,140 @@
+import { Form, Link, isRouteErrorResponse, useLocation, useSearchParams } from "react-router";
+import { SITE } from "@aihot/site";
+import type { Route } from "./+types/source-hub";
+import { num } from "../../features/admin/format";
+import { AdminPage, Badge, Button, ButtonLink, Card, DataTable, Input, Pager, Time } from "../../features/admin/ui";
+import { adminGet } from "../../lib/admin.server";
+
+interface Page<T> { rows: T[]; page: number; hasMore: boolean }
+interface Source {
+  id: number; name: string; channel_type: string; industry_tag: string; tier: string; status: string;
+  last_checked_at: string | null; last_article_at: string | null; error_msg: string | null;
+}
+interface Metrics extends Pick<Source, "id" | "name"> {
+  fetched_7d: number; pushed_7d: number; selected_7d: number; total_tokens_7d: number | null;
+  total_cost_cny_7d: number | null; cost_per_selected_cny: number | null; unpriced_calls_7d: number;
+}
+interface Sync {
+  id: number; source_id: number; status: string; run_at: string; fetched_count: number;
+  pushed_count: number; filtered_count: number; duration_ms: number; error_detail: string | null;
+}
+interface Cost {
+  id: number | string; source_id: number; created_at: string; article_id: string | null;
+  stage: string; model_name: string; prompt_tokens: number | null; completion_tokens: number | null;
+  cost_cny: number | null; native_amount: number | null; currency: string | null; cost_basis: string; included_in_metrics: boolean;
+}
+const views = { metrics: "七日指标", sources: "信源主档", "sync-logs": "同步记录", costs: "成本明细" } as const;
+type View = keyof typeof views;
+const statusLabels: Record<string, string> = {
+  active: "启用", paused: "暂停", error: "异常", success: "成功", partial: "部分成功", failed: "失败",
+};
+const channelLabels: Record<string, string> = {
+  rss: "RSS", rsshub: "RSSHub", wechat: "微信", webpage_watch: "网页监测", trend_radar: "趋势监测",
+};
+const basisLabels: Record<string, string> = { actual: "实报", estimated: "估算", recorded: "账本记录", unknown: "待计价" };
+const amount = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6, minimumFractionDigits: 2 });
+
+export async function loader({ request }: Route.LoaderArgs) {
+  const search = new URL(request.url).searchParams;
+  const query = new URLSearchParams({ pageSize: "25" });
+  for (const key of ["sourceId", "page"]) {
+    const value = search.get(key);
+    if (value) query.set(key, value);
+  }
+  const read = <T,>(list: View) => adminGet<Page<T>>(request, `/api/admin/source-hub/${list}?${query}`);
+  switch (search.get("view")) {
+    case "sources": return { view: "sources" as const, ...await read<Source>("sources") };
+    case "sync-logs": return { view: "sync-logs" as const, ...await read<Sync>("sync-logs") };
+    case "costs": return { view: "costs" as const, ...await read<Cost>("costs") };
+    default: return { view: "metrics" as const, ...await read<Metrics>("metrics") };
+  }
+}
+
+export const meta: Route.MetaFunction = () => [{ title: `信源中心 · ${SITE.name} 后台` }];
+
+function viewLink(view: View, sourceId?: string | number | null) {
+  const query = new URLSearchParams({ view });
+  if (sourceId) query.set("sourceId", String(sourceId));
+  return `/admin/source-hub?${query}`;
+}
+
+function SourceLink({ id, children, view }: { id: number; children?: string; view: View }) {
+  return <Link to={viewLink(view, id)} className="font-medium text-accent hover:underline">{children ?? `#${id}`}</Link>;
+}
+
+function Status({ value }: { value: string }) {
+  const tone = value === "error" || value === "failed" ? "bad" : value === "partial" ? "warn" : value === "paused" ? "muted" : "ok";
+  return <Badge tone={tone}>{statusLabels[value] ?? value}</Badge>;
+}
+
+function Results(data: Route.ComponentProps["loaderData"]) {
+  switch (data.view) {
+    case "metrics": return <DataTable rows={data.rows} rowKey={r => r.id} empty="暂无七日指标" columns={[
+      { key: "source", label: "信源", render: r => <SourceLink view="sources" id={r.id}>{r.name}</SourceLink> },
+      { key: "fetched", label: "采集", align: "right", render: r => num(r.fetched_7d) },
+      { key: "pushed", label: "推送", align: "right", render: r => <SourceLink view="sync-logs" id={r.id}>{num(r.pushed_7d)}</SourceLink> },
+      { key: "selected", label: "入选", align: "right", render: r => num(r.selected_7d) },
+      { key: "tokens", label: "Token", align: "right", render: r => num(r.total_tokens_7d) },
+      { key: "cost", label: "成本（元）", align: "right", render: r => <SourceLink view="costs" id={r.id}>{r.total_cost_cny_7d === null ? `${num(r.unpriced_calls_7d)} 笔未完整计价` : amount.format(r.total_cost_cny_7d)}</SourceLink> },
+      { key: "per", label: "每篇入选（元）", align: "right", render: r => r.cost_per_selected_cny === null ? "—" : amount.format(r.cost_per_selected_cny) },
+    ]} />;
+    case "sources": return <DataTable rows={data.rows} rowKey={r => r.id} empty="暂无匹配的信源" columns={[
+      { key: "source", label: "信源", render: r => <div><SourceLink view="metrics" id={r.id}>{r.name}</SourceLink><div className="text-xs text-ink-4">#{r.id}</div></div> },
+      { key: "channel", label: "渠道", render: r => channelLabels[r.channel_type] ?? r.channel_type },
+      { key: "industry", label: "板块 / 分级", render: r => `${r.industry_tag} · ${r.tier}` },
+      { key: "status", label: "状态", render: r => <div><Status value={r.status} />{r.error_msg && <p className="mt-1 text-hot">{r.error_msg}</p>}</div> },
+      { key: "check", label: "最近检查", render: r => <Time at={r.last_checked_at} /> },
+      { key: "article", label: "最近文章", render: r => <Time at={r.last_article_at} /> },
+      { key: "logs", label: "同步记录", render: r => <SourceLink view="sync-logs" id={r.id}>查看记录</SourceLink> },
+    ]} />;
+    case "sync-logs": return <DataTable rows={data.rows} rowKey={r => r.id} empty="暂无同步记录" columns={[
+      { key: "at", label: "同步时间", render: r => <Time at={r.run_at} /> },
+      { key: "source", label: "信源 ID", render: r => <SourceLink view="sources" id={r.source_id} /> },
+      { key: "status", label: "结果", render: r => <div><Status value={r.status} />{r.error_detail && <p className="mt-1 text-hot">{r.error_detail}</p>}</div> },
+      { key: "fetched", label: "采集", align: "right", render: r => num(r.fetched_count) },
+      { key: "filtered", label: "过滤", align: "right", render: r => num(r.filtered_count) },
+      { key: "pushed", label: "推送", align: "right", render: r => num(r.pushed_count) },
+      { key: "duration", label: "耗时（ms）", align: "right", render: r => num(r.duration_ms) },
+    ]} />;
+    case "costs": return <DataTable rows={data.rows} rowKey={r => r.id} empty="暂无成本记录" columns={[
+      { key: "at", label: "记账时间", render: r => <Time at={r.created_at} /> },
+      { key: "source", label: "信源 ID", render: r => <SourceLink view="sources" id={r.source_id} /> },
+      { key: "article", label: "文章", render: r => r.article_id ?? "—" },
+      { key: "model", label: "模型 / 阶段", render: r => <div>{r.model_name}<div className="text-xs text-ink-3">{r.stage}</div></div> },
+      { key: "in", label: "输入 Token", align: "right", render: r => num(r.prompt_tokens) },
+      { key: "out", label: "输出 Token", align: "right", render: r => num(r.completion_tokens) },
+      { key: "cost", label: "费用", align: "right", render: r => <div>{r.cost_cny != null ? `¥${amount.format(r.cost_cny)}` : r.native_amount != null && r.currency ? `${r.currency} ${amount.format(r.native_amount)}` : "未提供"}<div className="text-xs text-ink-3">{basisLabels[r.cost_basis] ?? r.cost_basis}{r.included_in_metrics === false && " · 单独列示"}</div></div> },
+    ]} />;
+  }
+}
+
+export default function SourceHub({ loaderData }: Route.ComponentProps) {
+  const [sp] = useSearchParams();
+  const sourceId = sp.get("sourceId");
+  return <AdminPage title="信源中心">
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <nav aria-label="信源中心视图" className="flex flex-wrap gap-2">
+        {(Object.keys(views) as View[]).map(view => <Link key={view} to={viewLink(view, sourceId)}
+          aria-current={loaderData.view === view ? "page" : undefined}
+          className={`rounded-full px-3 py-1.5 text-[13px] ${loaderData.view === view ? "bg-ink text-bg" : "bg-surface text-ink-2 ring-1 ring-line hover:bg-bg-sunk"}`}>{views[view]}</Link>)}
+      </nav>
+      <Form method="get" className="flex flex-wrap items-center gap-2">
+        <input type="hidden" name="view" value={loaderData.view} />
+        <Input key={sourceId ?? ""} className="!w-36" name="sourceId" aria-label="信源 ID" placeholder="信源 ID" type="number" min="1" step="1" defaultValue={sourceId ?? ""} />
+        <Button type="submit">筛选</Button>
+        {sourceId && <ButtonLink to={viewLink(loaderData.view)}>全部信源</ButtonLink>}
+      </Form>
+    </div>
+    <Card pad={false}><Results {...loaderData} /></Card>
+    <Pager page={loaderData.page} hasMore={loaderData.hasMore} />
+  </AdminPage>;
+}
+
+export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+  const location = useLocation();
+  const invalid = isRouteErrorResponse(error) && error.status === 400;
+  return <AdminPage title="信源中心"><Card>
+    <p role="alert" className="mb-3 text-ink-2">{invalid ? "筛选条件无效，请重新选择信源或页码。" : "暂时无法读取信源中心数据。"}</p>
+    <ButtonLink to={invalid ? "/admin/source-hub" : location.pathname + location.search}>{invalid ? "重置筛选" : "重试"}</ButtonLink>
+  </Card></AdminPage>;
+}

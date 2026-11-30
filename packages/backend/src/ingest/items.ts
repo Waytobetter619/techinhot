@@ -2,6 +2,7 @@
 // rule as every other entrance: old or future-dated items and explicit backfill never count as
 // today's news and are never pushed. Unknown sources are created isolated, awaiting an operator.
 import { sql } from "../db.ts";
+import { failMinifluxSync, finishMinifluxSync, minifluxReport, registerMinifluxSource } from "./miniflux.ts";
 import { upsertMaterial } from "../content/materials.ts";
 import { queueProcessing } from "../jobs/content.ts";
 import { readPublicationDate } from "../sources/dates.ts";
@@ -25,15 +26,47 @@ interface ItemIn {
   raw?: { _aihot?: { backfill?: boolean; baseline?: boolean } } & Record<string, unknown>;
 }
 
-export async function ingestItems(body: { sourceId?: unknown; sourceName?: unknown; items?: unknown }): Promise<{ ok: true; created: number }> {
-  const sourceId = typeof body.sourceId === "string" ? body.sourceId.trim() : "";
-  const items = Array.isArray(body.items) ? (body.items as ItemIn[]) : [];
-  if (!sourceId || !items.length) throw new IngestError(400, "sourceId and items[] required");
-  if (items.length > MAX_ITEMS) throw new IngestError(413, `items[] exceeds max ${MAX_ITEMS} per request`);
+interface IngestBody { sourceId?: unknown; sourceName?: unknown; items?: unknown; miniflux?: unknown; }
 
+export async function ingestItems(body: IngestBody): Promise<{ ok: true; created: number }> {
+  const sourceId = typeof body.sourceId === "string" ? body.sourceId.trim() : "";
+  const sourceName = typeof body.sourceName === "string" && body.sourceName.trim() ? body.sourceName.trim().slice(0, 200) : sourceId.slice(0, 120);
+  const items = Array.isArray(body.items) ? (body.items as ItemIn[]) : [];
+  if (!sourceId || (!items.length && body.miniflux === undefined)) throw new IngestError(400, "sourceId and items[] required");
+  if (items.length > MAX_ITEMS) throw new IngestError(413, `items[] exceeds max ${MAX_ITEMS} per request`);
+  if (body.miniflux === undefined) return ingestBatch(sourceId, sourceName, items);
+
+  const parsed = minifluxReport.safeParse(body.miniflux);
+  if (!/^miniflux-[1-9]\d{0,15}$/.test(sourceId) || !parsed.success || !Array.isArray(body.items)) throw new IngestError(400, "invalid Miniflux report");
+  const report = parsed.data;
+  const ids = [...report.passedIds, ...report.filteredIds];
+  if (!ids.length || ids.length > MAX_ITEMS || items.length !== report.passedIds.length || new Set(ids).size !== ids.length) {
+    throw new IngestError(400, "invalid Miniflux entry IDs or batch size");
+  }
+  if (items.some(item => !item || typeof item.title !== "string" || !item.title.trim() || typeof item.url !== "string" || !normalizeUrl(item.url))) {
+    throw new IngestError(400, "Miniflux items require a title and an HTTP(S) URL");
+  }
+
+  const started = Date.now();
+  const registry = await registerMinifluxSource(sourceId, sourceName, report).catch((error: unknown) => {
+    if ((error as { code?: string })?.code === "23505") throw new IngestError(409, "feed URL already linked to another registry source");
+    throw error;
+  });
+  if (registry.status === "paused") throw new IngestError(409, "source registry paused");
+  try {
+    const result = await ingestBatch(sourceId, sourceName, items);
+    await finishMinifluxSync(registry.id, report, Date.now() - started);
+    return result;
+  } catch (error) {
+    await failMinifluxSync(registry.id, Date.now() - started, error instanceof IngestError ? error.message : "ingest or sync bookkeeping failed");
+    throw error;
+  }
+}
+
+async function ingestBatch(sourceId: string, sourceName: string, items: ItemIn[]): Promise<{ ok: true; created: number }> {
   const [source] = await sql<{ id: string; participation_mode: string; enabled: boolean }[]>`
     INSERT INTO sources (id, name, kind, config, tier, participation_mode, interval_minutes, enabled, health, tags)
-    VALUES (${sourceId.slice(0, 120)}, ${typeof body.sourceName === "string" && body.sourceName.trim() ? body.sourceName.trim().slice(0, 200) : sourceId.slice(0, 120)},
+    VALUES (${sourceId.slice(0, 120)}, ${sourceName},
             'external', '{}'::jsonb, 'T2', 'isolated', 1440, true, 'ok', ${["ingest:auto-created"]})
     ON CONFLICT (id) DO UPDATE SET last_ok_at = now() WHERE sources.enabled
     RETURNING id, participation_mode, enabled`;

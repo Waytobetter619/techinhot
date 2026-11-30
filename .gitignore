@@ -19,3 +19,6 @@ fontsource-noto-sans-sc-*.tgz
 runtime/ 
 # Feeder state lives under .data/ already; keep local run scripts out of the repo 
 runtime-*.md
+
+# Local collector service state
+deploy/collectors/data/

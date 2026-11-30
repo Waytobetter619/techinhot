@@ -26,12 +26,22 @@ export async function listSourceHub(list: SourceHubList, query: unknown) {
              duration_ms, status, error_detail
       FROM source_sync_logs ${filter("source_id")} ORDER BY run_at DESC, id DESC ${window}`,
     costs: () => sql`
-      SELECT id, source_id, article_id, stage, model_name, prompt_tokens, completion_tokens, cost_cny, created_at
-      FROM source_cost_ledger ${filter("source_id")} ORDER BY created_at DESC, id DESC ${window}`,
+      SELECT * FROM (
+        SELECT l.id, l.source_id, l.article_id, l.stage, l.model_name, l.prompt_tokens, l.completion_tokens,
+               l.cost_cny, l.created_at, l.cost_cny AS native_amount, 'CNY' AS currency,
+               'recorded' AS cost_basis, NULL::text AS attempt_status,
+               NOT EXISTS (SELECT 1 FROM source_registry r JOIN sources s ON s.id = r.external_feed_id
+                           WHERE r.id = l.source_id AND r.external_feed_id LIKE 'miniflux-%') AS included_in_metrics
+        FROM source_cost_ledger l
+        UNION ALL
+        SELECT id, source_id, article_id, stage, model_name, prompt_tokens, completion_tokens,
+               cost_cny, created_at, native_amount, currency, cost_basis, attempt_status, true AS included_in_metrics
+        FROM v_source_model_costs
+      ) entries ${filter("source_id")} ORDER BY created_at DESC, id DESC ${window}`,
     metrics: () => sql`
       SELECT id, name, channel_type, industry_tag, tier, status, daily_budget_cny, last_checked_at,
              last_article_at, error_msg, fetched_7d, pushed_7d, selected_7d, total_tokens_7d,
-             total_cost_cny_7d, cost_per_selected_cny
+             total_cost_cny_7d, cost_per_selected_cny, unpriced_calls_7d
       FROM v_source_7d_metrics ${filter("id")} ORDER BY id ${window}`,
   };
   const rows = await queries[list]();
