@@ -42,3 +42,28 @@ test("new module migrations are checked even when untracked or named below the c
   write("modules/example/migrations/0055_safe.sql", "CREATE INDEX CONCURRENTLY IF NOT EXISTS example_idx ON example (id);");
   assert.deepEqual(checkMigrations(root, "HEAD"), []);
 });
+
+test("the rejected source-hub bundle can be archived only with its original contents", () => {
+  const name = "20261130_source_hub.sql";
+  const original = `database/migrations/${name}`;
+  const archive = `database/migrations/archive/${name}`;
+  const sql = "BEGIN; CREATE TABLE example (id int); COMMIT;\n";
+  write(original, sql);
+  git("add", original);
+  git("commit", "-qm", "original bundle");
+  assert.deepEqual(checkMigrations(root, "HEAD"), []);
+  rmSync(path.join(root, original));
+  assert.match(checkMigrations(root, "HEAD").join("\n"), /immutable/);
+  write(archive, sql);
+  assert.deepEqual(checkMigrations(root, "HEAD"), []);
+  write(original, "SELECT 1;");
+  assert.match(checkMigrations(root, "HEAD").join("\n"), /immutable/);
+  rmSync(path.join(root, original));
+  write(archive, "SELECT 1;");
+  assert.match(checkMigrations(root, "HEAD").join("\n"), /immutable/);
+  write(archive, sql);
+  git("add", "-A");
+  git("commit", "-qm", "archive bundle");
+  rmSync(path.join(root, archive));
+  assert.match(checkMigrations(root, "HEAD").join("\n"), /immutable/);
+});

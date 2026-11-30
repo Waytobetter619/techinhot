@@ -7,13 +7,20 @@ import { FIRST_ONLINE_MIGRATION, migrationPlan } from "./migration-safety.ts";
 
 const isMigration = (file: string) => /^(database\/migrations|modules\/[^/]+\/migrations)\/[^/]+\.sql$/.test(file);
 
+// The dated source-hub bundle failed preflight before any SQL could run. Preserve its
+// original bytes in the archive while its single-statement replacements are applied.
+const sourceHubBundle = "database/migrations/20261130_source_hub.sql";
+const archivedSourceHubBundle = "database/migrations/archive/20261130_source_hub.sql";
+
 export function checkMigrations(root: string, base: string): string[] {
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
-  const before = new Set(git("ls-tree", "-r", "--name-only", base).split("\n").filter(isMigration));
+  const before = new Set(git("ls-tree", "-r", "--name-only", base).split("\n").filter((file) => isMigration(file) || file === archivedSourceHubBundle));
   const current = git("ls-files", "--cached", "--others", "--exclude-standard").split("\n").filter((file) => isMigration(file) && existsSync(path.join(root, file)));
   const problems: string[] = [];
   for (const file of before) {
-    if (!existsSync(path.join(root, file)) || readFileSync(path.join(root, file), "utf8") !== git("show", `${base}:${file}`)) problems.push(`${file}: deployed migrations are immutable; add a new migration`);
+    const original = path.join(root, file);
+    const target = file === sourceHubBundle && !existsSync(original) ? path.join(root, archivedSourceHubBundle) : original;
+    if (!existsSync(target) || readFileSync(target, "utf8") !== git("show", `${base}:${file}`)) problems.push(`${file}: deployed migrations are immutable; add a new migration`);
   }
   const names = new Set<string>();
   for (const file of current) {

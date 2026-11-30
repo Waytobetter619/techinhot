@@ -7,5 +7,5 @@
 - `deploy/collectors/.env.collectors.example`
 - `scripts/feeders/miniflux-feeder.ts`
 - `industry/opml/techinhot-starter.opml`
-- `database/migrations/20261130_source_hub.sql`
+- `database/migrations/0124_source_registry.sql` 至 `database/migrations/0133_v_source_7d_metrics.sql`，共 10 个迁移，由 `npm run db:migrate` 按文件名顺序执行。原始 SQL 保存在 `database/migrations/archive/20261130_source_hub.sql`。
 - `apps/source-hub/prototype.html`

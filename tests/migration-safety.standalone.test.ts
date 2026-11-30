@@ -137,3 +137,15 @@ test("statistics maintenance names one table and its columns without skipping wo
     "VACUUM ANALYZE publications (selected);",
   ]) assert.throws(() => migrationPlan(statement), statement);
 });
+
+test("regular views store a single read-only query without materializing it", () => {
+  for (const statement of [
+    "CREATE VIEW report AS SELECT id FROM articles;",
+    "CREATE OR REPLACE VIEW public.report AS WITH recent AS (SELECT id FROM articles) SELECT id FROM recent;",
+  ]) assert.equal(migrationPlan(statement).kind, "transaction");
+  for (const statement of [
+    "CREATE MATERIALIZED VIEW report AS SELECT id FROM articles;",
+    "CREATE VIEW report AS WITH removed AS (DELETE FROM articles RETURNING id) SELECT id FROM removed;",
+    "CREATE VIEW report AS SELECT id FROM articles; UPDATE articles SET title = 'bad';",
+  ]) assert.throws(() => migrationPlan(statement), statement);
+});
