@@ -1,0 +1,117 @@
+/**
+ * Miniflux -> TechinHOT 增量推送脚本
+ * 运行方式: node --env-file=.env scripts/feeders/miniflux-feeder.ts
+ */
+interface MinifluxFeed {
+  id: number; title: string; site_url: string; feed_url: string;
+  category?: { id: number; title: string };
+}
+interface MinifluxEntry {
+  id: number; title: string; url: string; content: string;
+  published_at: string; author: string; feed: MinifluxFeed;
+}
+interface MinifluxEntriesResponse { total: number; entries: MinifluxEntry[]; }
+
+const CONFIG = {
+  minifluxUrl: (process.env.MINIFLUX_URL || 'http://localhost:8080').replace(/\/+$/, ''),
+  minifluxApiKey: process.env.MINIFLUX_API_KEY || '',
+  techinhotApiUrl: (process.env.TECHINHOT_API_URL || 'http://localhost:3001').replace(/\/+$/, ''),
+  techinhotIngestPath: process.env.TECHINHOT_INGEST_PATH || '/api/ingest',
+  ingestToken: process.env.INGEST_TOKEN || '',
+  pollIntervalMs: Number(process.env.FEEDER_POLL_INTERVAL_MS || 5 * 60 * 1000),
+  batchSize: Number(process.env.FEEDER_BATCH_SIZE || 50),
+  whitelist: parseKeywords(process.env.FEEDER_WHITELIST || ''),
+  blacklist: parseKeywords(process.env.FEEDER_BLACKLIST || '抽奖,广告,促销,优惠券,招聘启事,诚聘'),
+  markFilteredAsRead: process.env.FEEDER_MARK_FILTERED_READ !== 'false',
+};
+
+function parseKeywords(raw: string): string[] {
+  return raw.split(/[,，]/).map((k) => k.trim().toLowerCase()).filter(Boolean);
+}
+
+function stripHtml(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+    .replace(/\s+/g, ' ').trim();
+}
+
+function filterEntry(entry: MinifluxEntry, plainText: string): { pass: boolean; reason?: string } {
+  const corpus = `${entry.title} ${entry.feed.category?.title || ''} ${plainText}`.toLowerCase();
+  for (const word of CONFIG.blacklist) {
+    if (corpus.includes(word)) return { pass: false, reason: `命中黑名单: ${word}` };
+  }
+  if (CONFIG.whitelist.length > 0 && !CONFIG.whitelist.some((w) => corpus.includes(w))) {
+    return { pass: false, reason: '未命中产业白名单' };
+  }
+  return { pass: true };
+}
+
+async function fetchUnreadEntries(): Promise<MinifluxEntry[]> {
+  const url = `${CONFIG.minifluxUrl}/v1/entries?status=unread&order=published_at&direction=asc&limit=${CONFIG.batchSize}`;
+  const res = await fetch(url, { headers: { 'X-Auth-Token': CONFIG.minifluxApiKey, Accept: 'application/json' } });
+  if (!res.ok) throw new Error(`Miniflux 拉取失败 (${res.status}): ${await res.text()}`);
+  return ((await res.json()) as MinifluxEntriesResponse).entries || [];
+}
+
+async function markEntriesAsRead(entryIds: number[]): Promise<void> {
+  if (entryIds.length === 0) return;
+  const res = await fetch(`${CONFIG.minifluxUrl}/v1/entries`, {
+    method: 'PUT',
+    headers: { 'X-Auth-Token': CONFIG.minifluxApiKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ entry_ids: entryIds, status: 'read' }),
+  });
+  if (!res.ok) throw new Error(`Miniflux 标记已读失败 (${res.status}): ${await res.text()}`);
+}
+
+async function pushToTechinHot(items: Array<{ entry: MinifluxEntry; plainText: string }>): Promise<void> {
+  if (items.length === 0) return;
+  const res = await fetch(`${CONFIG.techinhotApiUrl}${CONFIG.techinhotIngestPath}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${CONFIG.ingestToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      items: items.map(({ entry, plainText }) => ({
+        title: entry.title, url: entry.url, content: plainText,
+        publishedAt: entry.published_at, author: entry.author || entry.feed.title,
+        sourceName: entry.feed.title, sourceUrl: entry.feed.site_url || entry.feed.feed_url,
+        category: entry.feed.category?.title || '未分类',
+      })),
+    }),
+  });
+  if (!res.ok) throw new Error(`TechinHOT 推送失败 (${res.status}): ${await res.text()}`);
+}
+
+async function runOnce(): Promise<void> {
+  const entries = await fetchUnreadEntries();
+  if (entries.length === 0) return console.log(`[${new Date().toISOString()}] 无新增未读文章`);
+  const passed: Array<{ entry: MinifluxEntry; plainText: string }> = [];
+  const filteredIds: number[] = [];
+  for (const entry of entries) {
+    const plainText = stripHtml(entry.content || '');
+    if (filterEntry(entry, plainText).pass) passed.push({ entry, plainText });
+    else filteredIds.push(entry.id);
+  }
+  if (passed.length > 0) {
+    await pushToTechinHot(passed);
+    await markEntriesAsRead(passed.map((p) => p.entry.id));
+  }
+  if (CONFIG.markFilteredAsRead && filteredIds.length > 0) await markEntriesAsRead(filteredIds);
+  console.log(`[${new Date().toISOString()}] 处理 ${entries.length} 篇 | 推送: ${passed.length} | 过滤: ${filteredIds.length}`);
+}
+
+let isStopping = false;
+async function main(): Promise<void> {
+  if (!CONFIG.minifluxApiKey || !CONFIG.ingestToken) {
+    console.error('缺少环境变量: MINIFLUX_API_KEY 或 INGEST_TOKEN');
+    process.exit(1);
+  }
+  while (!isStopping) {
+    try { await runOnce(); } catch (err) { console.error('执行异常:', err); }
+    if (!isStopping) await new Promise((r) => setTimeout(r, CONFIG.pollIntervalMs));
+  }
+}
+process.on('SIGINT', () => { isStopping = true; });
+process.on('SIGTERM', () => { isStopping = true; });
+main();

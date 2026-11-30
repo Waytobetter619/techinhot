@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head><title>TechinHOT 科技产业监测信源清单</title></head>
+  <body>
+    <outline text="人工智能" title="人工智能">
+      <outline type="rss" text="OpenAI News" title="OpenAI News" xmlUrl="https://openai.com/news/rss.xml" htmlUrl="https://openai.com/news" />
+      <outline type="rss" text="Google DeepMind Blog" title="Google DeepMind Blog" xmlUrl="https://deepmind.google/blog/rss.xml" htmlUrl="https://deepmind.google/blog" />
+      <outline type="rss" text="Hugging Face Blog" title="Hugging Face Blog" xmlUrl="https://huggingface.co/blog/feed.xml" htmlUrl="https://huggingface.co/blog" />
+      <outline type="rss" text="Anthropic News (RSSHub)" title="Anthropic News (RSSHub)" xmlUrl="http://rsshub:1200/anthropic/news" htmlUrl="https://www.anthropic.com/news" />
+      <outline type="rss" text="MIT Technology Review - AI" title="MIT Technology Review - AI" xmlUrl="https://www.technologyreview.com/topic/artificial-intelligence/feed" htmlUrl="https://www.technologyreview.com/topic/artificial-intelligence/" />
+      <outline type="rss" text="arXiv cs.AI" title="arXiv cs.AI" xmlUrl="https://rss.arxiv.org/rss/cs.AI" htmlUrl="https://arxiv.org/list/cs.AI/recent" />
+      <outline type="rss" text="机器之心 (RSSHub)" title="机器之心 (RSSHub)" xmlUrl="http://rsshub:1200/jiqizhixin/latest" htmlUrl="https://www.jiqizhixin.com/" />
+      <outline type="rss" text="量子位 (RSSHub)" title="量子位 (RSSHub)" xmlUrl="http://rsshub:1200/qbitai/category/%E8%B5%84%E8%AE%AF" htmlUrl="https://www.qbitai.com/" />
+    </outline>
+    <outline text="半导体" title="半导体">
+      <outline type="rss" text="NVIDIA Blog" title="NVIDIA Blog" xmlUrl="https://blogs.nvidia.com/feed/" htmlUrl="https://blogs.nvidia.com/" />
+      <outline type="rss" text="SemiAnalysis" title="SemiAnalysis" xmlUrl="https://www.semianalysis.com/feed" htmlUrl="https://www.semianalysis.com/" />
+      <outline type="rss" text="Semiconductor Engineering" title="Semiconductor Engineering" xmlUrl="https://semiengineering.com/feed/" htmlUrl="https://semiengineering.com/" />
+      <outline type="rss" text="EE Times" title="EE Times" xmlUrl="https://www.eetimes.com/feed/" htmlUrl="https://www.eetimes.com/" />
+      <outline type="rss" text="IEEE Spectrum - Semiconductors" title="IEEE Spectrum - Semiconductors" xmlUrl="https://spectrum.ieee.org/feeds/topic/semiconductors.rss" htmlUrl="https://spectrum.ieee.org/topic/semiconductors/" />
+    </outline>
+    <outline text="新能源" title="新能源">
+      <outline type="rss" text="Electrek" title="Electrek" xmlUrl="https://electrek.co/feed/" htmlUrl="https://electrek.co/" />
+      <outline type="rss" text="CleanTechnica" title="CleanTechnica" xmlUrl="https://cleantechnica.com/feed/" htmlUrl="https://cleantechnica.com/" />
+      <outline type="rss" text="PV Magazine" title="PV Magazine" xmlUrl="https://www.pv-magazine.com/feed/" htmlUrl="https://www.pv-magazine.com/" />
+      <outline type="rss" text="Energy Storage News" title="Energy Storage News" xmlUrl="https://www.energy-storage.news/feed/" htmlUrl="https://www.energy-storage.news/" />
+    </outline>
+    <outline text="政策研报" title="政策研报">
+      <outline type="rss" text="国务院最新政策 (RSSHub)" title="国务院最新政策 (RSSHub)" xmlUrl="http://rsshub:1200/gov/zhengce/zuixin" htmlUrl="https://www.gov.cn/zhengce/zuixin/" />
+      <outline type="rss" text="工信部政策文件 (RSSHub)" title="工信部政策文件 (RSSHub)" xmlUrl="http://rsshub:1200/gov/miit/zcwj" htmlUrl="https://www.miit.gov.cn/" />
+      <outline type="rss" text="国家发改委新闻动态 (RSSHub)" title="国家发改委新闻动态 (RSSHub)" xmlUrl="http://rsshub:1200/gov/ndrc/xwdt" htmlUrl="https://www.ndrc.gov.cn/" />
+      <outline type="rss" text="财联社电报 (RSSHub)" title="财联社电报 (RSSHub)" xmlUrl="http://rsshub:1200/cls/telegraph" htmlUrl="https://www.cls.cn/telegraph" />
+      <outline type="rss" text="36氪快讯 (RSSHub)" title="36氪快讯 (RSSHub)" xmlUrl="http://rsshub:1200/36kr/newsflashes" htmlUrl="https://36kr.com/newsflashes" />
+      <outline type="rss" text="Nature News" title="Nature News" xmlUrl="https://www.nature.com/nature.rss" htmlUrl="https://www.nature.com/" />
+      <outline type="rss" text="TechCrunch" title="TechCrunch" xmlUrl="https://techcrunch.com/feed/" htmlUrl="https://techcrunch.com/" />
+    </outline>
+  </body>
+</opml>

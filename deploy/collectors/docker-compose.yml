@@ -1,0 +1,125 @@
+name: techinhot-collectors
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - ./data/redis:/data
+    networks:
+      - collectors-net
+
+  browserless:
+    image: browserless/chrome:latest
+    restart: unless-stopped
+    environment:
+      - MAX_CONCURRENT_SESSIONS=5
+      - CONNECTION_TIMEOUT=60000
+      - PREBOOT_CHROME=true
+    shm_size: "1gb"
+    networks:
+      - collectors-net
+
+  rsshub:
+    image: diygod/rsshub:latest
+    restart: unless-stopped
+    ports:
+      - "1200:1200"
+    environment:
+      - NODE_ENV=production
+      - CACHE_TYPE=redis
+      - REDIS_URL=redis://redis:6379/
+      - PUPPETEER_WS_ENDPOINT=ws://browserless:3000
+      - PROXY_URI=${PROXY_URI:-}
+    depends_on:
+      - redis
+      - browserless
+    networks:
+      - collectors-net
+
+  wewe-rss:
+    image: cooderl/wewe-rss-sqlite:latest
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    environment:
+      - DATABASE_TYPE=sqlite
+      - AUTH_CODE=${WEWE_AUTH_CODE:-techinhot123}
+      - SERVER_ORIGIN_URL=${WEWE_ORIGIN_URL:-http://wewe-rss:4000}
+      - MAX_REQUEST_PER_MINUTE=30
+      - CRON_EXPRESSION=35 5,12,18 * * *
+    volumes:
+      - ./data/wewe-rss:/app/data
+    networks:
+      - collectors-net
+
+  changedetection:
+    image: ghcr.io/dgtlmoon/changedetection.io:latest
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    environment:
+      - PLAYWRIGHT_DRIVER_URL=ws://browserless:3000/?stealth=1&--disable-web-security=true
+      - BASE_URL=${CHANGEDETECTION_BASE_URL:-http://localhost:5000}
+      - TZ=Asia/Shanghai
+    volumes:
+      - ./data/changedetection:/datastore
+    depends_on:
+      - browserless
+    networks:
+      - collectors-net
+
+  trendradar:
+    image: wantcat/trendradar:latest
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Shanghai
+      - CRON_SCHEDULE=*/30 * * * *
+      - FEISHU_WEBHOOK_URL=${FEISHU_WEBHOOK_URL:-}
+    volumes:
+      - ./config/trendradar:/app/config:ro
+      - ./data/trendradar:/app/output
+    networks:
+      - collectors-net
+
+  miniflux-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=miniflux
+      - POSTGRES_PASSWORD=${MINIFLUX_DB_PASSWORD:-miniflux_secret}
+      - POSTGRES_DB=miniflux
+    volumes:
+      - ./data/miniflux-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "miniflux"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - collectors-net
+
+  miniflux:
+    image: miniflux/miniflux:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    depends_on:
+      miniflux-db:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgres://miniflux:${MINIFLUX_DB_PASSWORD:-miniflux_secret}@miniflux-db/miniflux?sslmode=disable
+      - RUN_MIGRATIONS=1
+      - CREATE_ADMIN=1
+      - ADMIN_USERNAME=${MINIFLUX_ADMIN_USER:-admin}
+      - ADMIN_PASSWORD=${MINIFLUX_ADMIN_PASSWORD:-admin123456}
+      - POLLING_FREQUENCY=30
+      - BATCH_SIZE=100
+      - CLEANUP_ARCHIVE_READ_DAYS=30
+      - BASE_URL=${MINIFLUX_BASE_URL:-http://localhost:8080}
+    networks:
+      - collectors-net
+
+networks:
+  collectors-net:
+    driver: bridge
