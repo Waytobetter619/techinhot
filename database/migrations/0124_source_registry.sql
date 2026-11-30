@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS source_registry (
+    id                  BIGSERIAL PRIMARY KEY,
+    name                VARCHAR(200) NOT NULL,
+    channel_type        VARCHAR(32) NOT NULL CHECK (channel_type IN ('rss', 'rsshub', 'wechat', 'webpage_watch', 'trend_radar')),
+    feed_url            TEXT NOT NULL,
+    site_url            TEXT,
+    external_feed_id    VARCHAR(128),
+    industry_tag        VARCHAR(64) NOT NULL DEFAULT '未分类',
+    tier                VARCHAR(8) NOT NULL DEFAULT 'T2' CHECK (tier IN ('T1', 'T2', 'T3')),
+    status              VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'error')),
+    poll_interval_min   INTEGER NOT NULL DEFAULT 30,
+    daily_budget_cny    NUMERIC(10, 4) NOT NULL DEFAULT 5.0000,
+    whitelist_keywords  TEXT[] NOT NULL DEFAULT '{}',
+    blacklist_keywords  TEXT[] NOT NULL DEFAULT '{}',
+    last_checked_at     TIMESTAMPTZ,
+    last_article_at     TIMESTAMPTZ,
+    error_count         INTEGER NOT NULL DEFAULT 0,
+    error_msg           TEXT,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (channel_type, feed_url)
+);
