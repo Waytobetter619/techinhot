@@ -1,5 +1,7 @@
 // /api/admin/*: queries are GET, creation POST, edits PATCH, business commands POST.
 // Every route goes through adminHandler (session + CSRF); manual changes are audited in the modules.
+import { z } from "zod";
+import { enqueue, ensureQueue, getBoss, QUEUES } from "@aihot/backend/jobs/queue";
 import { readFile } from "node:fs/promises";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { AdminSourceUpdate } from "@aihot/contracts/admin";
@@ -36,6 +38,21 @@ function decodeImage(dataUrl: unknown): Buffer {
 }
 
 export function registerAdmin(app: FastifyInstance) {
+  app.post("/api/sources/probe", adminHandler(async (req, reply) => {
+    const { input } = z.object({ input: z.string().trim().min(1).max(2048) }).parse(req.body);
+    return reply.code(202).send({ jobId: await enqueue(QUEUES.inspectSource, { kind: "probe", input }) });
+  }));
+  app.post("/api/sources/:id/heal", adminHandler(async (req, reply, admin) => {
+    const sourceId = param(req, "id");
+    return reply.code(202).send({ jobId: await enqueue(QUEUES.inspectSource, { kind: "heal", sourceId, actor: actorOf(admin) }) });
+  }));
+  app.get("/api/sources/jobs/:id", adminHandler(async (req, reply) => {
+    const id = z.uuid().parse(param(req, "id"));
+    await ensureQueue(QUEUES.inspectSource);
+    const job = await (await getBoss()).getJobById(QUEUES.inspectSource, id);
+    if (!job) return notFound(req, reply);
+    return { state: job.state, result: job.state === "failed" ? { message: (job.output as { message?: string } | null)?.message ?? "探测失败" } : job.output };
+  }));
   // Sources
   app.get("/api/admin/sources", adminHandler(async (req) => {
     const f = q(req);

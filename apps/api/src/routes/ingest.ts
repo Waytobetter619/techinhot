@@ -6,6 +6,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { credential } from "@aihot/backend/config";
 import { IngestError, ingestItems } from "@aihot/backend/ingest/items";
 
+import { archiveHistory, historyBatch } from "@aihot/backend/ingest/history";
+
 const PLACEHOLDER = /^(|changeme|change-me|placeholder|xxx+|todo|test|dev|your[-_]?token.*)$/i;
 
 /** Constant-time check; an empty or placeholder server token rejects everything. */
@@ -35,6 +37,14 @@ export function unauthorized(reply: FastifyReply) {
 }
 
 export function registerIngest(app: FastifyInstance) {
+  app.post("/api/ingest/history", async (req, reply) => {
+    reply.header("Cache-Control", "no-store");
+    if (!authorized(req)) return unauthorized(reply);
+    if (RATE_LIMIT > 0 && limited(`history:${req.ip}`, RATE_LIMIT)) return reply.code(429).header("Retry-After", "60").send({ ok: false });
+    const batch = historyBatch.safeParse(req.body);
+    if (!batch.success) return reply.code(400).send({ ok: false, error: "invalid history batch" });
+    return archiveHistory(batch.data);
+  });
   app.post("/api/ingest/items", async (req, reply) => {
     reply.header("Cache-Control", "no-store");
     if (!authorized(req)) return unauthorized(reply);

@@ -1128,6 +1128,18 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "arxiv-sanity",
+      "name": "arXiv 学术雷达",
+      "kind": "external",
+      "config": {},
+      "tier": "T1",
+      "participation_mode": "isolated",
+      "interval_minutes": 360,
+      "tags": ["学术弱信号", "论文"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }

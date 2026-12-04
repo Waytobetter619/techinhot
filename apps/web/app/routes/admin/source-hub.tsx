@@ -111,7 +111,7 @@ function Results(data: Route.ComponentProps["loaderData"]) {
 export default function SourceHub({ loaderData }: Route.ComponentProps) {
   const [sp] = useSearchParams();
   const sourceId = sp.get("sourceId");
-  return <AdminPage title="信源中心">
+  return <AdminPage title="信源中心" actions={<ButtonLink to="/admin/sources/new">探测 / 新建信源</ButtonLink>}>
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <nav aria-label="信源中心视图" className="flex flex-wrap gap-2">
         {(Object.keys(views) as View[]).map(view => <Link key={view} to={viewLink(view, sourceId)}
@@ -133,7 +133,7 @@ export default function SourceHub({ loaderData }: Route.ComponentProps) {
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
   const location = useLocation();
   const invalid = isRouteErrorResponse(error) && error.status === 400;
-  return <AdminPage title="信源中心"><Card>
+  return <AdminPage title="信源中心" actions={<ButtonLink to="/admin/sources/new">探测 / 新建信源</ButtonLink>}><Card>
     <p role="alert" className="mb-3 text-ink-2">{invalid ? "筛选条件无效，请重新选择信源或页码。" : "暂时无法读取信源中心数据。"}</p>
     <ButtonLink to={invalid ? "/admin/source-hub" : location.pathname + location.search}>{invalid ? "重置筛选" : "重试"}</ButtonLink>
   </Card></AdminPage>;

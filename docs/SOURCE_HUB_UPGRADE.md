@@ -41,3 +41,21 @@
 | `/api/admin/source-hub/metrics` | 每个信源近 7 日的采集、推送、入选、token 和成本汇总 | 信源 ID 升序 |
 
 四个接口均接受可选参数 `sourceId`，使用信源主档的数字 ID，例如 `GET /api/admin/source-hub/costs?sourceId=17&pageSize=20`。`page` 从 1 开始，`pageSize` 默认为 50，最大为 100。每页返回 `rows`、`page`、`pageSize` 和 `hasMore`。无匹配记录时返回空数组；近 7 日入选数为零时，单篇入选成本为 `null`。
+
+## 原型和正式后台
+
+浏览器可直接打开 `apps/source-hub/prototype.html` 和 `apps/source-hub/saas-prototype.html`。前者展示信源管理和成本明细，后者演示雷达、研判、报告版本和 Markdown 下载。示例数据只用于交互演示。正式数据的入口是主站后台的信源中心和新建信源页。
+
+## 正式探测和网页修复
+
+管理员在「信源中心 → 探测 / 新建信源」输入网页地址或公众号名称。API 和 worker 均需运行。管理员会话及 CSRF 保护下的 `POST /api/sources/probe` 接受 `{"input":"…"}`，返回 HTTP 202 和 jobId。通过 `GET /api/sources/jobs/:id` 查询样本、待绑定状态或失败原因。RSSHub 映射需要实际预览后确认。Sitemap 提供探索样本。微信需要绑定对应公众号，商业渠道需要另配授权供应商。
+
+网页规则在 worker 中使用站点默认模型、预算和回执通道生成。系统执行 CSS 规则，从实际页面取样。普通 HTML 直接读取；动态网页需设置 `SOURCE_RENDER_ENDPOINT` 为受控 Browserless 的 /content 地址，并将允许渲染的**精确 origin** 列入 `SOURCE_RENDER_ORIGINS`。部署时对浏览器的导航与子资源执行网络隔离，阻断内网、宿主和元数据地址。内网渲染端点还须列入主站的 `PRIVATE_FEED_HOSTS`。
+
+故障网页在信源详情页可手动触发 `POST /api/sources/:id/heal`，ID 为主站采集器的字符串 ID。设置 `SOURCE_AUTO_HEAL_ENABLED=true` 后，worker 在连续第三次列表匹配失败时自动入队。规则通过实页复核后以条件更新写入采集配置，并记录审计日志。访问受限、登录失效和网络错误返回相应的复核状态。实际恢复要看下一次成功采集。
+
+## 学术和热榜采集
+
+- 在采集目录运行 `docker compose --env-file .env.collectors --profile academic up -d --build arxiv-sanity`。需支持 Git 源 ADD 的 BuildKit。使用固定版本 arxiv-sanity-lite 的论文解析器和 SQLite 数据接口。每六小时更新最近 48 小时的论文，按种子词 TF-IDF 和机构、代码线索选 Top 15。分类、窗口、种子词和 K 可以调整。空 token 仅预览，成功入库后才记录论文 ID。先运行主站种子导入，arxiv-sanity 将登记为 T1 学术弱信号，默认隔离。已存在的信源保留管理员设置。
+- TrendRadar 随镜像载入同版 6.12.0 的默认配置。自定义文件放在 `deploy/collectors/config/trendradar/`，容器启动时覆盖对应的镜像内文件。启用本地 SQLite 新闻存储后运行 `docker compose --env-file .env.collectors --profile trends up -d trend-feeder`。脚本只读 `output/news/YYYY-MM-DD.db`，按平台、每批最多 50 条推送，确认后保存位置。热榜首次观察时间保存在来源元数据，新闻原文发布时间未知时留空。
+- 先执行主站迁移，再升级 Techin 历史 feeder。新增观察通过 `POST /api/ingest/history` 进入 `techin_history`。已有数据和游标沿用，不主动重跑历史。跨库实体关联、向量检索和回测的验收目标见 [PRD v2](PRD_V2.md)。

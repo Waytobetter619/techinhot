@@ -1,15 +1,17 @@
 ﻿# TechinHOT
 
-**TechinHOT** 是一个科技产业热点站：从海外科技官方博客、科技媒体和 Techin「产业舆情资讯」数据集里收资料，用大模型预筛、独立打两次分，把同一件事的多篇报道聚成一个事件，按热度排出当前热点，每天早上出一份产业日报。
+**TechinHOT** 是一个科技产业热点站：从国内外定向订阅的实时信源收集资料，用大模型预筛、独立打两次分，把同一件事的多篇报道聚成一个事件，按热度排出当前热点，每天早上出一份产业日报。
 
 基于 [AIHOT](https://github.com/KKKKhazix/AIHOT) 开源框架（MIT）搭建，行业包按「科技产业」重写：分类、标签、公司名录、评分标准与各环节提示词都在 `industry/` 和 `site/`，改口径不用动框架代码。
+
+项目的监测、研判与交付目标见 [PRD v2](docs/PRD_V2.md)，采集器及运行步骤见[信源中心](docs/SOURCE_HUB_UPGRADE.md)。
 
 ## 内容来自哪里
 
 | 来源 | 说明 |
 |---|---|
-| `industry/sources.json` | 18 个示范信源（OpenAI、DeepMind、Hugging Face、NVIDIA、MIT TR、TechCrunch……官方一手 + 媒体/个人两级），首次启动自动导入 |
-| Techin 产业舆情 | `scripts/techin-feeder/techin-feeder.ts` 常驻脚本：从 Techin 多维分析「产业舆情资讯」数据集（千万级多语种产业资讯，自带 AI 中文标题与摘要）按水位线增量取数，按原文信源网站分组推进站里，走和普通采集一样的判重、精选、归组 |
+| `industry/sources.json` | 56 个种子信源（含示范源、行业定向源与 arXiv 学术雷达），首次启动自动导入 |
+| Techin 产业舆情 | `scripts/techin-feeder/techin-feeder.ts` 常驻脚本：从 Techin 多维分析「产业舆情资讯」数据集（千万级多语种产业资讯，自带 AI 中文标题与摘要）按水位线增量取数，按原文信源网站分组推进站里，写入独立历史资料表供脉络研究 |
 
 默认口径：只接**带产业分类标签**的文章（Techin 高价值站点子集实测滞后约 10 天，默认不启用）；想收窄到几个产业，在 `.env` 里填 `TECHIN_INDUSTRY_WHITELIST=人工智能,半导体`。
 

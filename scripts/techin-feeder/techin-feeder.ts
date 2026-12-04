@@ -1,4 +1,4 @@
-// techin-feeder — 把 Techin「产业舆情资讯」数据集的新文章推进本站（POST /api/ingest/items）。
+// techin-feeder — 把 Techin「产业舆情资讯」数据集的新文章推进本站（POST /api/ingest/history）。
 // 独立的常驻脚本，不属于框架进程：node --env-file=.env scripts/techin-feeder/techin-feeder.ts [--once]
 // 数据集口径在环境变量里调（见 scripts/techin-feeder/README.md），不动这里也能改。
 import { beijingIso } from "@aihot/contracts/time";
@@ -31,7 +31,6 @@ const REQUIRE_INDUSTRY = bool("TECHIN_REQUIRE_INDUSTRY", true);
 const WHITELIST = process.env.TECHIN_INDUSTRY_WHITELIST?.split(/[,，]/).map((s) => s.trim()).filter(Boolean) ?? [];
 const SOURCE_PREFIX = env("TECHIN_SOURCE_PREFIX", "techin");
 const SOURCE_NAME_PREFIX = env("TECHIN_SOURCE_NAME_PREFIX", "Techin舆情·");
-const FLIP_EDITORIAL = bool("FEEDER_FLIP_EDITORIAL", true);
 const STATE_FILE = env("FEEDER_STATE_FILE", ".data/techin-feeder/state.json");
 const PAGE_SIZE = 50;
 
@@ -172,7 +171,7 @@ const MAX_RATE_LIMIT_WAITS = 20;
 
 async function ingest(sourceId: string, sourceName: string, items: Item[]): Promise<number> {
   for (let waits = 0; ; waits++) {
-    const res = await fetch(`${INGEST_BASE}/api/ingest/items`, {
+    const res = await fetch(`${INGEST_BASE}/api/ingest/history`, {
       method: "POST",
       headers: { Authorization: `Bearer ${INGEST_TOKEN}`, "Content-Type": "application/json" },
       body: JSON.stringify({ sourceId, sourceName, items }),
@@ -188,36 +187,6 @@ async function ingest(sourceId: string, sourceName: string, items: Item[]): Prom
     }
     if (!res.ok || !json?.ok) throw new Error(`推送失败（HTTP ${res.status}）：${json?.error ?? "无响应体"}`);
     return json.created ?? 0;
-  }
-}
-
-/** 推送接口自动建的 external 信源默认 isolated（不公开）；这里把它们翻成 editorial，等同管理员在后台的操作。
- *  入站瞬间信源还是 isolated，条目会按 withdrawn 落库；翻转后要对该信源的存量文章重建公开内容。 */
-async function flipEditorial(): Promise<number> {
-  if (!FLIP_EDITORIAL) return 0;
-  try {
-    const postgres = (await import("postgres")).default;
-    const { publishArticle } = await import("../../packages/backend/src/publication/publish.ts");
-    const sql = postgres(process.env.DATABASE_URL!, { max: 1 });
-    const flipped = await sql`
-      UPDATE sources SET participation_mode = 'editorial', updated_at = now()
-      WHERE id LIKE ${SOURCE_PREFIX + "-%"} AND participation_mode = 'isolated'
-      RETURNING id`;
-    if (flipped.length) {
-      log(`已把 ${flipped.length} 个新信源改为公开（editorial）：${flipped.map((s) => s.id).join("、")}`);
-      const stale = await sql`
-        SELECT article_id FROM publications
-        WHERE visibility = 'withdrawn' AND source_id IN ${sql(flipped.map((s) => s.id))}`;
-      for (const row of stale) {
-        await publishArticle(String(row.article_id));
-      }
-      if (stale.length) log(`已重建 ${stale.length} 条入站时被隐藏条目的公开内容`);
-    }
-    await sql.end();
-    return flipped.length;
-  } catch (error) {
-    log(`翻转信源失败（不影响推送，下次再试）：${error instanceof Error ? error.message : error}`);
-    return 0;
   }
 }
 
@@ -313,7 +282,6 @@ async function cycle(state: State): Promise<boolean> {
       await sleep(500);
     }
   }
-  await flipEditorial();
   // 游标记在本轮实际推出去的最后一篇上。推送中途出错会抛到外层，游标不动，下一轮从原处重推，站内按网址判重。
   const next = { time: last.publishedAt, url: last.url };
   const moved = JSON.stringify(next) !== JSON.stringify(state.cursor);

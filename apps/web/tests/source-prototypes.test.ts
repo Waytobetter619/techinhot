@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { chromium } from "@playwright/test";
+
+test("offline prototypes filter sources, edit a report, persist its versions and download Markdown", async t => {
+  const browser = await chromium.launch({ channel: "chromium" });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(new URL("../../source-hub/saas-prototype.html", import.meta.url).href);
+  assert.equal(await page.locator("#weak button, #hot button").count(), 8);
+  await page.locator("#sector").selectOption("半导体");
+  assert.equal(await page.locator("#weak button, #hot button").count(), 2);
+  await page.locator("#weak button").click();
+  await page.locator("#generate").click();
+  await page.getByLabel("报告正文").fill("# 核验后的简报");
+  await page.getByRole("button", { name: "保存为新版本" }).click();
+  await page.getByLabel("批注").fill("需补充原文");
+  await page.getByRole("button", { name: "添加批注" }).click();
+  const downloaded = page.waitForEvent("download");
+  await page.getByRole("button", { name: "导出 Markdown" }).click();
+  assert.match((await downloaded).suggestedFilename(), /\.md$/);
+  await page.reload();
+  await page.getByRole("button", { name: "交付资产库" }).click();
+  assert.equal(await page.getByLabel("报告正文").inputValue(), "# 核验后的简报");
+  assert.equal(await page.locator("#assets select option").count(), 2);
+  await page.getByRole("button", { name: "信源与成本" }).click();
+  await page.getByRole("button", { name: "原生 RSS" }).click();
+  await page.getByRole("button", { name: "加入演示信源" }).click();
+  assert.equal(await page.locator("#health details").count(), 2);
+  await page.getByRole("link", { name: /打开信源管理/ }).click();
+  await page.getByRole("button", { name: "仅看异常源" }).click();
+  assert.ok(await page.locator("#sourceTbody tr").count() > 0);
+  await page.getByRole("button", { name: "编辑", exact: true }).first().click();
+  await page.locator("#fName").fill("验收源 <Example>");
+  await page.getByRole("button", { name: "保存演示信源" }).click();
+  assert.ok((await page.locator("#sourceTbody").innerText()).includes("验收源 <Example>"));
+});

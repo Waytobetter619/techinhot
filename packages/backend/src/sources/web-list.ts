@@ -1,4 +1,5 @@
 // Web list pages: HTML with selectors, Markdown through Jina Reader, and dated changelog sections.
+import { renderedListing } from "./rendered-listing.ts";
 import * as cheerio from "cheerio";
 import { marked } from "marked";
 import { guardedFetch, languageHeaders, requireOk } from "../lib/http-fetch.ts";
@@ -74,6 +75,7 @@ function absolute(href: string | undefined, base: string): string | null {
 async function fetchListingText(source: SourceRow): Promise<{ text: string; viaJina: boolean; base: string }> {
   const url = String(source.config.url ?? "");
   if (!url) throw new FetchError("url missing");
+  if (source.config.browserless === true) return { text: await renderedListing(url), viaJina: false, base: source.config.baseUrl ?? url };
   if (url.startsWith(JINA_PREFIX)) {
     const target = url.slice(JINA_PREFIX.length);
     // A listing parsed with selectors asks Jina for the rendered HTML (a site our resolver cannot reach
