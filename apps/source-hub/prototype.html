@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TechinHOT · 信源管理与成本监控台</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+    }
+    header {
+      background: #0f172a;
+      color: #fff;
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header h1 { margin: 0; font-size: 18px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+    header .badge { background: #1e293b; color: #38bdf8; font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid #334155; }
+    .container { max-width: 1360px; margin: 20px auto; padding: 0 20px 40px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 20px; }
+    .kpi-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; }
+    .kpi-label { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+    .kpi-val { font-size: 24px; font-weight: 700; display: flex; align-items: baseline; gap: 8px; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 6px; }
+    .toolbar {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    select, input[type="text"], input[type="number"] {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 13px;
+      background: #fff;
+      color: var(--text);
+    }
+    button {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      border-radius: 6px;
+      padding: 7px 12px;
+      font-size: 13px;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    button:hover { background: #f8fafc; }
+    button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    button.primary:hover { background: var(--primary-hover); }
+    .table-wrap { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: 12px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th { background: #f8fafc; font-size: 12px; color: var(--muted); font-weight: 600; }
+    tr:hover td { background: #f8fafc; }
+    .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; }
+    .tag-rss { background: #e0f2fe; color: #0369a1; }
+    .tag-rsshub { background: #fef3c7; color: #b45309; }
+    .tag-wechat { background: #dcfce7; color: #15803d; }
+    .tag-webpage_watch { background: #f3e8ff; color: #7e22ce; }
+    .tag-trend_radar { background: #ffe4e6; color: #be123c; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+    .dot-active { background: var(--success); }
+    .dot-paused { background: var(--muted); }
+    .dot-error { background: var(--danger); }
+    .warn-text { color: var(--danger); font-weight: 600; }
+    .sub-text { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .drawer-backdrop {
+      position: fixed; inset: 0; background: rgba(15,23,42,0.45);
+      display: none; justify-content: flex-end; z-index: 100;
+    }
+    .drawer-backdrop.open { display: flex; }
+    .drawer {
+      width: 460px; max-width: 92vw; background: #fff; height: 100%;
+      padding: 20px 24px; overflow-y: auto; box-shadow: -4px 0 24px rgba(0,0,0,0.12);
+    }
+    .drawer h2 { margin: 0 0 16px; font-size: 16px; display: flex; justify-content: space-between; align-items: center; }
+    .form-group { margin-bottom: 14px; }
+    .form-group label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+    .form-group input, .form-group select { width: 100%; }
+    .log-item { border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; margin-bottom: 10px; font-size: 12px; }
+    @media (max-width: 900px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>本地原型 · TechinHOT · 信源管理与成本监控台 <span class="badge">Source Hub Prototype</span></h1>
+    <div>
+      <button class="primary" onclick="openAddDrawer()">+ 新增监测信源</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="kpi-grid" id="kpiGrid"></div>
+
+    <div class="toolbar">
+      <div class="filters">
+        <input type="text" id="searchInput" placeholder="搜索信源名称..." oninput="renderTable()" />
+        <select id="channelFilter" onchange="renderTable()">
+          <option value="all">全部渠道</option>
+          <option value="rss">原生 RSS</option>
+          <option value="rsshub">RSSHub</option>
+          <option value="wechat">微信公众号</option>
+          <option value="webpage_watch">政策/官网盯梢</option>
+          <option value="trend_radar">实时快讯</option>
+        </select>
+        <select id="industryFilter" onchange="renderTable()">
+          <option value="all">全部产业</option>
+          <option value="人工智能">人工智能</option>
+          <option value="半导体">半导体</option>
+          <option value="新能源">新能源</option>
+          <option value="政策研报">政策研报</option>
+        </select>
+        <select id="statusFilter" onchange="renderTable()">
+          <option value="all">全部状态</option>
+          <option value="active">正常</option>
+          <option value="error">异常报错</option>
+          <option value="paused">已停用</option>
+        </select>
+      </div>
+      <div>
+        <button onclick="filterErrorsOnly()">仅看异常源</button>
+        <button onclick="resetFilters()">重置筛选</button>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>信源名称 / 渠道</th>
+            <th>产业 / 分级</th>
+            <th>状态 & 更新时间</th>
+            <th>近7日吞吐 (抓/推/选)</th>
+            <th>近7日成本 & 单篇精选ROI</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="sourceTbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 新增/编辑信源抽屉 -->
+  <div class="drawer-backdrop" id="addDrawer">
+    <div class="drawer">
+      <h2><span id="formTitle">新增监测信源</span> <button onclick="closeDrawer('addDrawer')">关闭</button></h2>
+      <div class="form-group">
+        <label>信源名称</label>
+        <input type="text" id="fName" placeholder="例如：深圳工信局政策通知" />
+      </div>
+      <div class="form-group">
+        <label>渠道类型</label>
+        <select id="fChannel">
+          <option value="rss">原生 RSS</option>
+          <option value="rsshub">RSSHub 路由</option>
+          <option value="wechat">微信公众号 (WeWe-RSS)</option>
+          <option value="webpage_watch">政策/官网盯梢 (changedetection)</option>
+          <option value="trend_radar">国内实时快讯 (TrendRadar)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Feed 地址 / 公众号名称 / 目标 URL</label>
+        <input type="text" id="fUrl" placeholder="http://rsshub:1200/..." />
+      </div>
+      <div class="form-group">
+        <label>所属产业板块</label>
+        <select id="fIndustry">
+          <option value="人工智能">人工智能</option>
+          <option value="半导体">半导体</option>
+          <option value="新能源">新能源</option>
+          <option value="政策研报">政策研报</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>信源分级</label>
+        <select id="fTier">
+          <option value="T1">T1 一手官方</option>
+          <option value="T2">T2 垂直媒体/研报</option>
+          <option value="T3">T3 社区/社交风向</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>日成本熔断上限 (元/天)</label>
+        <input type="number" id="fBudget" value="5" step="0.5" />
+      </div>
+      <button class="primary" style="width:100%" onclick="saveNewSource()">保存演示信源</button>
+    </div>
+  </div>
+
+  <!-- 详情与成本日志抽屉 -->
+  <div class="drawer-backdrop" id="detailDrawer">
+    <div class="drawer" id="detailContent"></div>
+  </div>
+
+  <script>
+    const CHANNEL_LABELS = {
+      rss: '原生 RSS',
+      rsshub: 'RSSHub',
+      wechat: '微信公众号',
+      webpage_watch: '官网盯梢',
+      trend_radar: '实时快讯'
+    };
+
+    let sources = [
+      { id: 1, name: 'OpenAI News', channel: 'rss', industry: '人工智能', tier: 'T1', status: 'active', lastCheck: '2 分钟前', lastArticle: '3 小时前', fetched: 12, pushed: 12, selected: 9, tokens: 42800, cost: 0.18, budget: 5, err: '' },
+      { id: 2, name: 'NVIDIA Blog', channel: 'rss', industry: '半导体', tier: 'T1', status: 'active', lastCheck: '5 分钟前', lastArticle: '6 小时前', fetched: 18, pushed: 16, selected: 11, tokens: 58200, cost: 0.24, budget: 5, err: '' },
+      { id: 3, name: '半导体行业观察', channel: 'wechat', industry: '半导体', tier: 'T2', status: 'active', lastCheck: '18 分钟前', lastArticle: '1 小时前', fetched: 45, pushed: 38, selected: 14, tokens: 165000, cost: 0.69, budget: 5, err: '' },
+      { id: 4, name: '晚点 LatePost', channel: 'wechat', industry: '人工智能', tier: 'T2', status: 'error', lastCheck: '10 分钟前', lastArticle: '2 天前', fetched: 0, pushed: 0, selected: 0, tokens: 0, cost: 0, budget: 5, err: 'WeWe-RSS 微信读书登录态已过期，请扫码续期' },
+      { id: 5, name: '工信部政策文件', channel: 'rsshub', industry: '政策研报', tier: 'T1', status: 'active', lastCheck: '12 分钟前', lastArticle: '昨天 17:30', fetched: 14, pushed: 9, selected: 6, tokens: 39400, cost: 0.16, budget: 3, err: '' },
+      { id: 6, name: '深圳科创局通知公告', channel: 'webpage_watch', industry: '政策研报', tier: 'T1', status: 'active', lastCheck: '15 分钟前', lastArticle: '今天 09:20', fetched: 5, pushed: 4, selected: 3, tokens: 19200, cost: 0.08, budget: 3, err: '' },
+      { id: 7, name: '财联社电报', channel: 'trend_radar', industry: '政策研报', tier: 'T3', status: 'active', lastCheck: '1 分钟前', lastArticle: '3 分钟前', fetched: 680, pushed: 210, selected: 8, tokens: 512000, cost: 2.15, budget: 5, err: '' },
+      { id: 8, name: 'PV Magazine', channel: 'rss', industry: '新能源', tier: 'T2', status: 'paused', lastCheck: '昨天', lastArticle: '2 天前', fetched: 34, pushed: 12, selected: 2, tokens: 48000, cost: 0.20, budget: 3, err: '' },
+      { id: 9, name: '某泛科技自媒体聚合', channel: 'rsshub', industry: '人工智能', tier: 'T3', status: 'active', lastCheck: '8 分钟前', lastArticle: '20 分钟前', fetched: 320, pushed: 140, selected: 0, tokens: 430000, cost: 1.82, budget: 2, err: '' }
+    ];
+
+    function escapeText(value) {
+      const node = document.createElement('span');
+      node.textContent = value;
+      return node.innerHTML;
+    }
+
+    function renderKPIs() {
+      const total = sources.length;
+      const active = sources.filter(s => s.status === 'active').length;
+      const errCount = sources.filter(s => s.status === 'error').length;
+      const fetched = sources.reduce((a, b) => a + b.fetched, 0);
+      const selected = sources.reduce((a, b) => a + b.selected, 0);
+      const totalCost = sources.reduce((a, b) => a + b.cost, 0);
+      const avgCost = selected > 0 ? (totalCost / selected).toFixed(3) : '0.000';
+
+      document.getElementById('kpiGrid').innerHTML = `
+        <div class="kpi-card">
+          <div class="kpi-label">信源健康度 (正常 / 总数)</div>
+          <div class="kpi-val">${active} / ${total} <span style="font-size:13px;color:${errCount ? 'var(--danger)' : 'var(--success)'}">${errCount} 异常</span></div>
+          <div class="kpi-sub">覆盖 5 类国内外渠道</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">近 7 日采集与精选漏斗</div>
+          <div class="kpi-val">${fetched} → ${selected}</div>
+          <div class="kpi-sub">综合精选转化率 ${(selected / Math.max(fetched, 1) * 100).toFixed(1)}%</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">近 7 日 LLM 加工总成本</div>
+          <div class="kpi-val">¥${totalCost.toFixed(2)}</div>
+          <div class="kpi-sub">含预筛、双重打分与摘要生成</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">单篇精选平均成本 (ROI)</div>
+          <div class="kpi-val">¥${avgCost}</div>
+          <div class="kpi-sub">高耗低产源已自动标红预警</div>
+        </div>
+      `;
+    }
+
+    function renderTable() {
+      const q = document.getElementById('searchInput').value.trim().toLowerCase();
+      const ch = document.getElementById('channelFilter').value;
+      const ind = document.getElementById('industryFilter').value;
+      const st = document.getElementById('statusFilter').value;
+
+      const list = sources.filter(s => {
+        if (q && !s.name.toLowerCase().includes(q)) return false;
+        if (ch !== 'all' && s.channel !== ch) return false;
+        if (ind !== 'all' && s.industry !== ind) return false;
+        if (st !== 'all' && s.status !== st) return false;
+        return true;
+      });
+
+      document.getElementById('sourceTbody').innerHTML = list.map(s => {
+        const roi = s.selected > 0 ? `¥${(s.cost / s.selected).toFixed(3)}/篇` : (s.cost > 0 ? '高耗 0 产出' : '-');
+        const isHighWaste = s.selected === 0 && s.cost > 1;
+        return `
+          <tr>
+            <td>
+              <strong>${escapeText(s.name)}</strong>
+              <div class="sub-text"><span class="tag tag-${s.channel}">${CHANNEL_LABELS[s.channel]}</span></div>
+            </td>
+            <td>${s.industry}<div class="sub-text">${s.tier} 级信源</div></td>
+            <td>
+              <span class="dot dot-${s.status}"></span>${s.status === 'active' ? '正常' : s.status === 'error' ? '异常' : '已停用'}
+              <div class="sub-text">抓取: ${s.lastCheck} | 最新文: ${s.lastArticle}</div>
+              ${s.err ? `<div class="sub-text warn-text">${s.err}</div>` : ''}
+            </td>
+            <td>${s.fetched} / ${s.pushed} / <strong>${s.selected}</strong></td>
+            <td>
+              <strong class="${isHighWaste ? 'warn-text' : ''}">¥${s.cost.toFixed(2)}</strong>
+              <div class="sub-text ${isHighWaste ? 'warn-text' : ''}">${roi} (上限 ¥${s.budget}/天)</div>
+            </td>
+            <td>
+              <button onclick="openAddDrawer(${s.id})">编辑</button>
+              <button onclick="toggleStatus(${s.id})">${s.status === 'paused' ? '启用' : '停用'}</button>
+              <button onclick="openDetail(${s.id})">日志/账本</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function toggleStatus(id) {
+      const s = sources.find(x => x.id === id);
+      if (!s) return;
+      s.status = s.status === 'paused' ? 'active' : 'paused';
+      renderKPIs();
+      renderTable();
+    }
+
+    function filterErrorsOnly() {
+      document.getElementById('statusFilter').value = 'error';
+      renderTable();
+    }
+
+    function resetFilters() {
+      document.getElementById('searchInput').value = '';
+      document.getElementById('channelFilter').value = 'all';
+      document.getElementById('industryFilter').value = 'all';
+      document.getElementById('statusFilter').value = 'all';
+      renderTable();
+    }
+
+    let editing = null;
+    function openAddDrawer(id) {
+      editing = sources.find(s => s.id === id);
+      const fields = { fName: editing?.name || '', fUrl: editing?.feedUrl || '', fChannel: editing?.channel || 'rss',
+        fIndustry: editing?.industry || '人工智能', fTier: editing?.tier || 'T2', fBudget: editing?.budget ?? 5 };
+      for (const [key, value] of Object.entries(fields)) document.getElementById(key).value = value;
+      document.getElementById('formTitle').textContent = editing ? '编辑监测信源' : '新增监测信源';
+      document.getElementById('addDrawer').classList.add('open');
+    }
+    function closeDrawer(id) { document.getElementById(id).classList.remove('open'); }
+
+    function saveNewSource() {
+      const name = document.getElementById('fName').value.trim();
+      if (!name) return alert('请填写信源名称');
+      const budget = Number(document.getElementById('fBudget').value);
+      if (!Number.isFinite(budget) || budget < 0) return alert('预算应为非负数');
+      const fields = { name, budget, feedUrl: document.getElementById('fUrl').value.trim(),
+        channel: document.getElementById('fChannel').value, industry: document.getElementById('fIndustry').value,
+        tier: document.getElementById('fTier').value };
+      if (editing) Object.assign(editing, fields);
+      else sources.unshift({ id: Date.now(), ...fields, status: 'active', lastCheck: '待同步',
+        lastArticle: '待同步', fetched: 0, pushed: 0, selected: 0, tokens: 0, cost: 0, err: '' });
+      document.getElementById('fName').value = '';
+      document.getElementById('fUrl').value = '';
+      closeDrawer('addDrawer');
+      renderKPIs();
+      renderTable();
+    }
+
+    function openDetail(id) {
+      const s = sources.find(x => x.id === id);
+      if (!s) return;
+      document.getElementById('detailContent').innerHTML = `
+        <h2>${escapeText(s.name)} · 运行与成本明细 <button onclick="closeDrawer('detailDrawer')">关闭</button></h2>
+        <div class="log-item">
+          <strong>订阅地址：</strong>${escapeText(s.feedUrl || "示例信源")}<br/>
+          <strong>信源状态：</strong>${s.status} &nbsp;|&nbsp; <strong>日预算上限：</strong>¥${s.budget}<br/>
+          <strong>最近抓取：</strong>${s.lastCheck} &nbsp;|&nbsp; <strong>最新文章：</strong>${s.lastArticle}
+        </div>
+        <h3 style="font-size:13px;margin:16px 0 8px;">近期同步流水 (source_sync_logs)</h3>
+        <div class="log-item">今天 11:30 · 抓取 ${Math.max(1, Math.round(s.fetched/7))} 篇 → 推送 ${Math.max(0, Math.round(s.pushed/7))} 篇 · 耗时 840ms · 成功</div>
+        <div class="log-item">今天 11:00 · 抓取 0 篇 → 无新增 · 耗时 310ms · 成功</div>
+        <h3 style="font-size:13px;margin:16px 0 8px;">LLM 成本账本 (source_cost_ledger)</h3>
+        <div class="log-item">近 7 日累计消耗：<strong>${s.tokens.toLocaleString()} Tokens</strong>，折合 <strong>¥${s.cost.toFixed(2)}</strong><br/>阶段分布：预筛 25% · 双重打分 55% · 摘要生成 20%</div>
+      `;
+      document.getElementById('detailDrawer').classList.add('open');
+    }
+
+    renderKPIs();
+    renderTable();
+  </script>
+</body>
+</html>

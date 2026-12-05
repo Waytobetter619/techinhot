@@ -1,3 +1,4 @@
+import { SourceInspection } from "../../features/admin/source-inspection";
 import { SITE, SOURCE_DEFAULTS } from "@aihot/site";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -41,6 +42,11 @@ export default function NewSource() {
 
   return (
     <AdminPage title="新建信源" subtitle="先判重、先预览：优先 RSS/JSON 等稳定协议；首抓成功且有真实条目才算接入完成。一手身份要有运营主体或官方交叉链接证据。">
+      <SourceInspection useDraft={(kind, config, name) => {
+        setForm(f => ({ ...f, kind, name: f.name || name || "" }));
+        setConfig(JSON.stringify(config, null, 2));
+        setPreview(null);
+      }} />
       <div className="grid gap-5 xl:grid-cols-[1fr_420px]">
         <Card title="信源定义">
           <div className="grid gap-4 sm:grid-cols-2">

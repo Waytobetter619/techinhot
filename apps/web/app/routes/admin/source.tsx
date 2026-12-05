@@ -1,3 +1,4 @@
+import { SourceInspection } from "../../features/admin/source-inspection";
 import { SITE } from "@aihot/site";
 import { useState } from "react";
 import { Link } from "react-router";
@@ -140,6 +141,7 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
         <Stat label="近 7 天" value={num(stats.last7d)} />
         <Stat label="入选精选" value={num(stats.selected)} />
       </div>
+      {s.enabled && s.kind === "web_list" && s.last_error && <SourceInspection sourceId={s.id} />}
       {s.last_error && s.health !== "ok" && <div className="mb-5 rounded-card bg-hot-soft px-4 py-3 text-[13px] text-hot ring-1 ring-hot/20">{s.last_error}</div>}
 
       {preview && (

@@ -82,3 +82,20 @@ test("inconsistent Miniflux reports fail before registering a source", async () 
   }), (error: unknown) => error instanceof IngestError && error.status === 400);
   assert.equal((await sql`SELECT id FROM source_registry WHERE external_feed_id='miniflux-1902'`).length, 0);
 });
+
+test("live feeder text reaches the stored body and historical observations never enter the article pipeline", async () => {
+  const { archiveHistory, historyBatch } = await import("@aihot/backend/ingest/history");
+  const sourceId = "history-" + tag();
+  const url = "https://example.org/" + sourceId;
+  const original = url.replace("https:", "http:") + "?utm_source=archive";
+  const item = { url: original, title: "Historical context", publishedAt: "2026-01-01T00:00:00Z", raw: { techin: { site: "Example", industries: "AI" } } };
+  const batch = historyBatch.parse({ sourceId, items: [item] });
+  assert.equal((await archiveHistory(batch)).created, 1);
+  assert.equal((await archiveHistory({ sourceId, items: [{ ...item, url }] })).created, 0);
+  assert.equal((await sql`SELECT 1 FROM articles WHERE source_id=${sourceId}`).length, 0);
+  const [archive] = await sql`SELECT title, url FROM techin_history WHERE source_id=${sourceId}`;
+  assert.equal(archive?.title, item.title);
+  assert.equal(archive?.url, original);
+  await ingestItems({ sourceId, items: [{ url, title: "Live item", content: "A complete paper abstract." }] });
+  assert.equal((await sql`SELECT body_text FROM articles WHERE source_id=${sourceId}`)[0]?.body_text, "A complete paper abstract.");
+});

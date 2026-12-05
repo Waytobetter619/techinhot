@@ -70,14 +70,14 @@ services:
       - collectors-net
 
   trendradar:
-    image: wantcat/trendradar:latest
+    build: ./trendradar
     restart: unless-stopped
     environment:
       - TZ=Asia/Shanghai
       - CRON_SCHEDULE=*/30 * * * *
       - FEISHU_WEBHOOK_URL=${FEISHU_WEBHOOK_URL:-}
     volumes:
-      - ./config/trendradar:/app/config:ro
+      - ./config/trendradar:/overrides:ro
       - ./data/trendradar:/app/output
     networks:
       - collectors-net
@@ -140,6 +140,47 @@ services:
       FEEDER_MARK_FILTERED_READ: ${FEEDER_MARK_FILTERED_READ:-true}
       FEEDER_POLL_INTERVAL_MS: ${FEEDER_POLL_INTERVAL_MS:-300000}
       FEEDER_BATCH_SIZE: ${FEEDER_BATCH_SIZE:-50}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - collectors-net
+
+  trend-feeder:
+    profiles: ["trends"]
+    image: node:24-alpine
+    restart: unless-stopped
+    depends_on: [trendradar]
+    command: ["node", "/app/trend-feeder.ts"]
+    environment:
+      TECHINHOT_API_URL: ${TECHINHOT_API_URL:-http://host.docker.internal:3000}
+      INGEST_TOKEN: ${INGEST_TOKEN:-}
+      TREND_NEWS_DIR: /news
+      TREND_STATE_DIR: /state
+    volumes:
+      - ../../scripts/feeders:/app:ro
+      - ./data/trendradar/news:/news:ro
+      - ./data/trend-deliveries:/state
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - collectors-net
+
+  arxiv-sanity:
+    profiles: ["academic"]
+    build:
+      context: ../..
+      dockerfile: deploy/collectors/arxiv-sanity/Dockerfile
+    restart: unless-stopped
+    environment:
+      ARXIV_CATEGORIES: ${ARXIV_CATEGORIES:-cat:cs.AI OR cat:cs.CL OR cat:cs.LG OR cat:cs.AR}
+      ARXIV_TOP_K: ${ARXIV_TOP_K:-15}
+      ARXIV_LOOKBACK_HOURS: ${ARXIV_LOOKBACK_HOURS:-48}
+      ARXIV_SYNC_INTERVAL_SEC: ${ARXIV_SYNC_INTERVAL_SEC:-21600}
+      ARXIV_SEED_QUERIES: ${ARXIV_SEED_QUERIES:-large language model,chip architecture,sparse attention,embodied AI}
+      TECHINHOT_API_URL: ${TECHINHOT_API_URL:-http://host.docker.internal:3000}
+      INGEST_TOKEN: ${INGEST_TOKEN:-}
+    volumes:
+      - ./data/arxiv-sanity:/app/data
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks:

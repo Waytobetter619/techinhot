@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TechinHOT · 情报工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5ef;color:#172c26;font:15px/1.6 Inter,system-ui,sans-serif}
+header{background:#153f35;color:white;padding:18px max(5vw,18px);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+header strong{font-size:22px;letter-spacing:-.04em}header span{color:#c3ded1;font-size:13px}
+nav{display:flex;gap:10px;background:#fff;padding:12px max(5vw,18px);border-bottom:1px solid #d0dacf;overflow:auto}
+button,select,input,textarea{font:inherit}button,select,input{border:1px solid #b8c9bc;border-radius:5px;padding:7px 12px;background:white;color:inherit}
+button{cursor:pointer}button:focus-visible,a:focus-visible{outline:3px solid #a76211}nav button{white-space:nowrap;border:0}
+nav button[aria-current],button.primary{background:#155745;color:white}main{max-width:1360px;margin:auto;padding:24px max(4vw,16px) 64px}
+section[hidden]{display:none}h1{font:600 clamp(27px,3vw,42px)/1.2 Georgia,serif;margin:.4em 0 .65em}h2{font-size:19px}h3{font-size:16px;margin:6px 0}
+.filters,.actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:14px 0}.grid,.three{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.three{grid-template-columns:1fr 1.45fr .85fr}.card,article,details,.panel{background:#fff;border:1px solid #d3dcd2;border-radius:8px;padding:17px;margin:10px 0}
+.signal{display:block;text-align:left;width:100%;padding:17px 20px;border-left:4px solid #40856d}.signal.hot{border-left-color:#ba7940}.signal:hover{background:#f7fbf7}
+small,.muted{color:#52685c}textarea{width:100%;min-height:140px;border:1px solid #bdcabf;border-radius:5px;padding:10px}
+a{color:#17614e}time{color:#84531a;font-weight:600}hr{border:0;border-top:1px solid #dde3dc}summary{cursor:pointer;font-weight:600}
+@media(max-width:820px){.three,.grid{grid-template-columns:1fr}main{padding-top:16px}}
+</style>
+<header><strong>TechinHOT</strong><span>情报工作台 · 本地演示数据</span></header>
+<nav aria-label="工作区"><button data-view="radar">情报雷达</button><button data-view="analysis">脉络研判</button><button data-view="library">交付资产库</button><button data-view="sources">信源与成本</button></nav>
+<main>
+<section id="radar"><h1>情报雷达</h1><div class="filters"><label>赛道 <select id="sector"><option>全部</option><option>人工智能</option><option>半导体</option><option>新能源</option><option>政策</option></select></label>
+<label>信源等级 <select id="tier"><option>全部</option><option>T1</option><option>T2</option><option>T3</option></select></label>
+<label>时间窗口 <select id="hours"><option value="168">近七日</option><option value="48">近两日</option><option value="24">近一日</option></select></label></div>
+<div class="grid"><div><h2>早期弱信号</h2><div id="weak"></div></div><div><h2>高热产业事件</h2><div id="hot"></div></div></div></section>
+<section id="analysis" hidden><h1 id="headline"></h1><div class="three"><article><h2>演进脉络</h2><div id="timeline"></div></article><article><h2>多视角研判</h2><div id="evidence"></div></article>
+<article><h2>生成交付物</h2><label>类型 <select id="reportType"><option>专题简报</option><option>技术对比</option><option>竞品跟踪</option></select></label><p>报告保存在本浏览器，可编辑、批注和导出。</p><button class="primary" id="generate">生成并存入资产库</button></article></div></section>
+<section id="library" hidden><h1>交付资产库</h1><div id="assets"></div></section>
+<section id="sources" hidden><h1>信源与成本</h1><div class="panel"><label>新信源 <input id="candidate" placeholder="网页 URL 或 公众号:名称" size="34"></label> <button id="probe" class="primary">模拟探测</button>
+<div class="actions" id="examples"></div><output id="preview" aria-live="polite"></output><button id="add" hidden>加入演示信源</button></div>
+<div id="health"></div><p><a href="prototype.html">打开信源管理、七日指标和成本账本明细</a></p></section>
+<p id="notice" role="status"></p></main>
+<script>
+const byId = id => document.getElementById(id);
+const signals = [
+ ['稀疏注意力实现出现跨项目引用','人工智能','T1',6,'arXiv','https://arxiv.org/list/cs.LG/recent','Hugging Face','https://huggingface.co/papers'],
+ ['开放指令集的验证工具增加','半导体','T2',16,'RISC-V','https://riscv.org/','GitHub','https://github.com/riscv'],
+ ['长时储能实验进入公开数据库','新能源','T1',35,'NREL','https://www.nrel.gov/','美国能源部','https://www.energy.gov/'],
+ ['科研数据开放标准启动讨论','政策','T3',72,'NIST','https://www.nist.gov/','国家标准委','https://www.sac.gov.cn/'],
+ ['推理服务发布新版工具链','人工智能','T1',9,'PyTorch','https://pytorch.org/blog/','NVIDIA','https://developer.nvidia.com/blog/'],
+ ['芯片封装技术路线披露','半导体','T1',18,'IEEE','https://www.ieee.org/','台积电','https://www.tsmc.com/'],
+ ['储能系统公布新一轮评测','新能源','T2',42,'IEA','https://www.iea.org/','美国能源部','https://www.energy.gov/'],
+ ['产业技术标准进入公开征询','政策','T1',100,'工信部','https://www.miit.gov.cn/','NIST','https://www.nist.gov/']
+];
+const escapeHtml = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let selected=0, pending=null;
+let state={docs:[],sources:[{name:'示例政策公告栏',status:'规则失效',logs:['列表规则未命中文章'],cost:1.2}]};
+try { const saved=JSON.parse(localStorage.getItem('techinhot.demo.v2')); if(saved && Array.isArray(saved.docs)&&Array.isArray(saved.sources)) state=saved; } catch {}
+function save(){try{localStorage.setItem('techinhot.demo.v2',JSON.stringify(state));}catch{byId('notice').textContent='本浏览器限制本地保存，可导出 Markdown 留存。';}}
+function view(name){
+ document.querySelectorAll('main section').forEach(s=>s.hidden=s.id!==name);
+ document.querySelectorAll('nav button').forEach(b=>b.toggleAttribute('aria-current',b.dataset.view===name));
+ if(name==='radar')radar(); if(name==='analysis')analysis(); if(name==='library')library(); if(name==='sources')sources();
+}
+function radar(){
+ for(const [index,id] of ['weak','hot'].entries()){
+  const box=byId(id);box.replaceChildren();
+  signals.forEach(([title,sector,tier,h,a,,b],i)=>{
+   if(Math.floor(i/4)!==index || (byId('sector').value!=='全部' && byId('sector').value!==sector) || (byId('tier').value!=='全部' && byId('tier').value!==tier) || h>Number(byId('hours').value))return;
+   const btn=document.createElement('button');btn.className='card signal '+id;
+   btn.innerHTML='<small>'+sector+' · '+tier+' · '+h+' 小时前</small><h3>'+title+'</h3><span>'+a+' / '+b+' · 2 个参考入口</span>';
+   btn.onclick=()=>{selected=i;view('analysis')};box.append(btn);
+  });if(!box.children.length)box.textContent='当前条件下没有信号。';
+ }
+}
+function analysis(){
+ const [title,sector,,h,a,ua,b,ub]=signals[selected];byId('headline').textContent=title;
+ byId('timeline').innerHTML='<p><time>2024</time><br>'+sector+'基线资料收录</p><hr><p><time>2025</time><br>'+a+'相关议题进入跟踪</p><hr><p><time>2026 · '+h+' 小时前</time><br>'+title+'</p>';
+ byId('evidence').innerHTML='<p><strong>技术进展</strong><br>核对本次信号与既有技术路线的差异。 <a href="'+ua+'" target="_blank" rel="noopener">[1] '+a+'</a></p><p><strong>产业影响</strong><br>观察另一渠道是否给出独立证据。 <a href="'+ub+'" target="_blank" rel="noopener">[2] '+b+'</a></p><p><strong>市场判断</strong><br>采用规模和商业影响仍需原始材料佐证。</p><small>演示案例。链接指向核查入口，时间轴为模拟数据。</small>';
+}
+function generate(){
+ const [title,sector,,,a,ua,b,ub]=signals[selected], type=byId('reportType').value;
+ const name=title+' · '+type, body='# '+name+'\n\n赛道：'+sector+'\n\n'+byId('evidence').innerText+'\n\n资料入口\n- '+a+' '+ua+'\n- '+b+' '+ub;
+ state.docs.unshift({name,versions:[body],comments:[]});save();view('library');
+}
+function library(){
+ const list=byId('assets');list.replaceChildren();if(!state.docs.length)list.textContent='还没有报告。在脉络研判中选择事件并生成简报。';
+ state.docs.forEach(d=>{
+  const card=document.createElement('article'),version=d.versions.length;
+  card.innerHTML='<h2>'+escapeHtml(d.name)+'</h2><label>历史版本 <select>'+d.versions.map((_,i)=>'<option value="'+i+'">v'+(i+1)+'</option>').join('')+'</select></label><p><textarea aria-label="报告正文"></textarea></p><div class="actions"><button>保存为新版本</button><button>导出 Markdown</button></div><p>'+d.comments.map(escapeHtml).join('<br>')+'</p><input aria-label="批注" placeholder="写下批注"> <button>添加批注</button>';
+  const editor=card.querySelector('textarea'),picker=card.querySelector('select'),buttons=card.querySelectorAll('button');picker.value=version-1;editor.value=d.versions[version-1];picker.onchange=()=>editor.value=d.versions[picker.value];
+  buttons[0].onclick=()=>{d.versions.push(editor.value);save();library()};
+  buttons[1].onclick=()=>{const url=URL.createObjectURL(new Blob([editor.value],{type:'text/markdown;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download=d.name+'.md';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+  buttons[2].onclick=()=>{const text=card.querySelector('input').value.trim();if(text){d.comments.push(text);save();library()}};list.append(card);
+ });
+}
+function simulate(){
+ const input=byId('candidate').value.trim();let route='';pending=null;byId('add').hidden=true;
+ if(/^公众号[:：].+/.test(input))route='L2 · WeWe-RSS 账号绑定';
+ else{let u;try{u=new URL(input)}catch{}if(!u || !['http:','https:'].includes(u.protocol)){byId('preview').textContent='请输入完整网址或公众号名称。';return}
+ if(/(^|\.)(douyin|xiaohongshu)\.com$/.test(u.hostname))route='L4 · 需授权服务商';
+ else if(u.hostname==='github.com')route='L2 · GitHub Releases';
+ else if(/feed|\.xml$|\.atom$|rss/i.test(u.pathname))route='L1 · 原生订阅';
+ else route='L3 · 网页列表规则';
+ }pending={name:input,status:'监测中',logs:['模拟探测 '+route],cost:0};byId('preview').textContent=route+'（模拟结果） ';byId('add').hidden=false;
+}
+function sources(){
+ const list=byId('health');list.replaceChildren();
+ state.sources.forEach(s=>{const card=document.createElement('details');card.innerHTML='<summary>'+escapeHtml(s.name)+' · '+escapeHtml(s.status)+'</summary><p>同步日志</p><ul>'+s.logs.map(l=>'<li>'+escapeHtml(l)+'</li>').join('')+'</ul><p>演示成本账本　¥'+s.cost.toFixed(2)+'</p>';
+ if(s.status==='规则失效'){const btn=document.createElement('button');btn.textContent='模拟自愈';btn.onclick=()=>{s.status='监测中';s.logs.push('模拟重新生成选择器，3 条样本通过验证');save();sources()};card.append(btn)}list.append(card)});
+}
+byId('add').onclick=()=>{if(pending){state.sources.unshift(pending);pending=null;save();sources();byId('add').hidden=true;byId('preview').textContent='已加入本地演示信源。'}};
+for(const [title,input] of [['原生 RSS','https://example.org/feed.xml'],['GitHub','https://github.com/pytorch/pytorch'],['网页列表','https://example.org/news'],['服务商','https://www.douyin.com/']]){
+ const btn=document.createElement('button');btn.textContent=title;btn.onclick=()=>{byId('candidate').value=input;simulate()};byId('examples').append(btn);
+}
+byId('candidate').oninput=()=>{pending=null;byId('add').hidden=true;byId('preview').textContent=''};
+byId('probe').onclick=simulate;byId('generate').onclick=generate;
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>view(b.dataset.view));
+document.querySelectorAll('.filters select').forEach(s=>s.onchange=radar);view('radar');
+</script></html>

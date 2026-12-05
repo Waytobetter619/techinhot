@@ -22,3 +22,5 @@ runtime-*.md
 
 # Local collector service state
 deploy/collectors/data/
+
+__pycache__/

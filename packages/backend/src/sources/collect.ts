@@ -408,6 +408,10 @@ export async function collectSource(sourceId: string, opts: { force?: boolean; x
     if (shutdownSignal.signal.aborted) throw error;
     const message = String(error instanceof Error ? error.message : error).slice(0, 1000);
     await recordFetch(sql, sourceId, run!.id, { found, created, detail: null, error: message, budget: error instanceof BudgetExceededError });
+    if (process.env.SOURCE_AUTO_HEAL_ENABLED === "true" && source.enabled && source.kind === "web_list" &&
+        source.fail_count === 2 && /no items matched \(html\)/i.test(message)) {
+      await enqueue(QUEUES.inspectSource, { kind: "heal", sourceId, actor: "worker:source-healing" }, { singletonKey: "heal:" + sourceId });
+    }
     return { sourceId, status: "failed", found, created, revised, error: message };
   }
 }

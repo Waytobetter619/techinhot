@@ -23,6 +23,7 @@ interface ItemIn {
   url?: unknown;
   publishedAt?: unknown;
   author?: unknown;
+  content?: unknown;
   raw?: { _aihot?: { backfill?: boolean; baseline?: boolean } } & Record<string, unknown>;
 }
 
@@ -83,6 +84,7 @@ async function ingestBatch(sourceId: string, sourceName: string, items: ItemIn[]
     if (!url || seen.has(url)) continue;
     seen.add(url);
     const publication = readPublicationDate(typeof it.publishedAt === "string" ? it.publishedAt : null, "+00:00");
+    const content = typeof it.content === "string" ? it.content.trim().slice(0, 120_000) : "";
     const flags = it.raw?._aihot ?? {};
     const res = await upsertMaterial({
       sourceId: source!.id,
@@ -91,6 +93,7 @@ async function ingestBatch(sourceId: string, sourceName: string, items: ItemIn[]
       url: rawUrl,
       title,
       author: typeof it.author === "string" ? it.author.slice(0, 200) : null,
+      ...(content ? { bodyText: content, bodyStatus: "ok" as const } : {}),
       ...publication,
       raw: it.raw ?? null,
       via: "ingest",
