@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { sql } from "../db.ts";
 
-export const sourceHubLists = ["sources", "sync-logs", "costs", "metrics"] as const;
+export const sourceHubLists = ["sources", "sync-logs", "costs", "metrics", "paper-github"] as const;
 type SourceHubList = typeof sourceHubLists[number];
 
 const positiveInteger = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().positive());
@@ -16,6 +16,12 @@ export async function listSourceHub(list: SourceHubList, query: unknown) {
   const filter = (column: "id" | "source_id") => sourceId === undefined ? sql`` : sql`WHERE ${sql(column)} = ${sourceId}`;
   const window = sql`LIMIT ${pageSize + 1} OFFSET ${(page - 1) * pageSize}`;
   const queries = {
+    "paper-github": () => sql`
+      SELECT paper_id, repo, paper_title, paper_at, commit_sha, commit_at, papers_7d, papers_prior_28d,
+        commits_7d, commits_prior_28d, detected_at FROM paper_github_alerts
+      ${sourceId === undefined ? sql`` : sql`WHERE EXISTS (SELECT 1 FROM source_registry
+        WHERE id=${sourceId} AND external_feed_id='arxiv-sanity')`}
+      ORDER BY detected_at DESC, paper_id, repo ${window}`,
     sources: () => sql`
       SELECT id, name, channel_type, feed_url, site_url, external_feed_id, industry_tag, tier, status,
              poll_interval_min, daily_budget_cny, whitelist_keywords, blacklist_keywords, last_checked_at,

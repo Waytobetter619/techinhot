@@ -1,0 +1,81 @@
+{
+  "paperId": "2306.01567",
+  "title": "Segment Anything in High Quality",
+  "published": "2023-06-02T14:23:59Z",
+  "link": "https://github.com/SysCV/SAM-HQ",
+  "asOf": "2023-06-08T00:00:00Z",
+  "commits": [
+    {
+      "sha": "86e1b75e2606edec64300e8787dd7efeae817bcd",
+      "date": "2023-06-06T07:36:32Z"
+    },
+    {
+      "sha": "0e50bdbf6d7702888c5d795b28c7522d3ca4b703",
+      "date": "2023-06-05T00:43:15Z"
+    },
+    {
+      "sha": "ca5bd111059e8cf589c6e5dd9f56fc739b4d313b",
+      "date": "2023-06-05T00:42:15Z"
+    },
+    {
+      "sha": "18c2f8aeb929495194a6cf71a485c89ad6a4b7c9",
+      "date": "2023-06-05T00:22:04Z"
+    },
+    {
+      "sha": "ca1411a8d12387d97668594074139530cca4a0d2",
+      "date": "2023-06-04T14:54:05Z"
+    },
+    {
+      "sha": "dedcf421b33e450fc2af3d0891e633305521e346",
+      "date": "2023-06-03T15:50:43Z"
+    },
+    {
+      "sha": "e9969a7665ce6f5952aaef25d938e3611d2454b5",
+      "date": "2023-06-03T15:37:45Z"
+    },
+    {
+      "sha": "549662abf977594378fea49e1b496ceeeb6b4cbf",
+      "date": "2023-06-03T15:35:15Z"
+    },
+    {
+      "sha": "8f2fb14351990da37a17765f872770b5c77779ec",
+      "date": "2023-06-03T15:30:58Z"
+    },
+    {
+      "sha": "7cb77dd6529cb17ae617b675db57cccd20de1f0e",
+      "date": "2023-06-03T10:59:04Z"
+    },
+    {
+      "sha": "e9c2dfed266ad5626ce94d4bd9275283ee972258",
+      "date": "2023-06-03T10:53:14Z"
+    },
+    {
+      "sha": "a66e6b7d2dc2b1feb3fef5ab82f82d2e85ac48eb",
+      "date": "2023-06-03T10:52:32Z"
+    },
+    {
+      "sha": "e8cf4087d4e220ea0ebc6b8e374dd7be21d430d5",
+      "date": "2023-06-03T10:50:52Z"
+    },
+    {
+      "sha": "b2714c71037b2e39b988471758ada3767fc0d88b",
+      "date": "2023-06-03T07:59:05Z"
+    },
+    {
+      "sha": "d0b720785937c254caa0aeb07df223b4a459bb25",
+      "date": "2023-06-03T06:49:16Z"
+    },
+    {
+      "sha": "682c75cb03414033e7c6b548f5d0afb6cf7c5e34",
+      "date": "2023-06-03T06:46:42Z"
+    },
+    {
+      "sha": "ac12d749465f431461bb4eb812a6609b6226ab38",
+      "date": "2023-06-03T06:46:17Z"
+    },
+    {
+      "sha": "75065d8886978acd37e6f74b5317a657b678aace",
+      "date": "2023-06-01T02:04:56Z"
+    }
+  ]
+}
