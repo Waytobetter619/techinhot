@@ -40,3 +40,45 @@ test("an externally reported calendar day stays date-only through storage", asyn
   assert.equal(row!.publication_time, "2026-10-13");
   assert.equal(row!.published_at_claim.toISOString(), "2026-10-13T00:00:00.000Z");
 });
+
+test("Miniflux sync logs count each entry once across retries, new batches and filter changes", async () => {
+  const sourceId = "miniflux-1901";
+  const metadata = { feedUrl: "https://example.org/miniflux/feed", category: "人工智能" };
+  const report = (passedIds: number[], filteredIds: number[], feedUrl = metadata.feedUrl) => ingestItems({
+    sourceId, sourceName: "AI News", miniflux: { ...metadata, feedUrl, passedIds, filteredIds },
+    items: passedIds.map(id => ({ title: `Story ${id}`, url: `https://example.org/miniflux/${id}` })),
+  });
+  await sql`INSERT INTO source_registry (name,channel_type,feed_url) VALUES ('Manual','rss',${metadata.feedUrl})`;
+  await report([], [1, 2]);
+  await Promise.all([report([], [1, 2]), report([], [2, 3])]);
+  const moved = metadata.feedUrl + "/v2";
+  assert.equal((await report([2, 4], [3], moved)).created, 2);
+  assert.equal((await report([4, 2], [], moved)).created, 0);
+
+  const rows = await sql`SELECT id, feed_url, industry_tag, last_article_at FROM source_registry WHERE external_feed_id = ${sourceId}`;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]!.feed_url, moved);
+  assert.equal(rows[0]!.industry_tag, "人工智能");
+  assert.ok(rows[0]!.last_article_at);
+  const id = rows[0]!.id;
+  assert.deepEqual((await sql`SELECT count(*)::int AS n, sum(fetched_count) AS fetched,
+    sum(filtered_count) AS filtered, sum(pushed_count) AS pushed FROM source_sync_logs WHERE source_id=${id}`)[0],
+    { n: 3, fetched: 4, filtered: 3, pushed: 2 });
+
+  await sql`UPDATE sources SET enabled=false WHERE id=${sourceId}`;
+  await assert.rejects(report([5], [], moved), /source paused/);
+  const [failed] = await sql`SELECT status, error_msg FROM source_registry WHERE id=${id}`;
+  assert.deepEqual(failed, { status: "error", error_msg: "source paused" });
+  const [log] = await sql`SELECT status, pushed_count FROM source_sync_logs WHERE source_id=${id} ORDER BY id DESC LIMIT 1`;
+  assert.deepEqual(log, { status: "failed", pushed_count: 0 });
+  await sql`UPDATE sources SET enabled=true WHERE id=${sourceId}`;
+  await report([5], [], moved);
+  assert.equal((await sql`SELECT status FROM source_registry WHERE id=${id}`)[0]!.status, "active");
+});
+
+test("inconsistent Miniflux reports fail before registering a source", async () => {
+  await assert.rejects(ingestItems({
+    sourceId: "miniflux-1902", items: [], miniflux: { feedUrl: "https://example.org/bad", passedIds: [1], filteredIds: [1] },
+  }), (error: unknown) => error instanceof IngestError && error.status === 400);
+  assert.equal((await sql`SELECT id FROM source_registry WHERE external_feed_id='miniflux-1902'`).length, 0);
+});

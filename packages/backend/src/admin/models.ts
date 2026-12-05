@@ -27,6 +27,7 @@ interface UsageRow {
   tokens_in_uncosted: string | null;
   tokens_out_uncosted: string | null;
   actual_cost: string | null;
+  reported_estimate: string | null;
   currency: string | null;
 }
 
@@ -46,10 +47,11 @@ export async function modelsOverview(days = 7): Promise<BeforeJson<AdminModels>>
              sum((a.usage->>'prompt_tokens')::bigint) FILTER (WHERE a.cost IS NULL) AS tokens_in_uncosted,
              sum((a.usage->>'completion_tokens')::bigint) FILTER (WHERE a.cost IS NULL) AS tokens_out_uncosted,
              sum(coalesce((a.usage->'prompt_tokens_details'->>'cached_tokens')::bigint, (a.usage->>'prompt_cache_hit_tokens')::bigint, 0)) FILTER (WHERE a.cost IS NULL) AS tokens_cached,
-             sum(a.cost) FILTER (WHERE a.cost_basis = 'actual') AS actual_cost, max(a.currency) AS currency
+             sum(a.cost) FILTER (WHERE a.cost_basis = 'actual') AS actual_cost,
+             sum(a.cost) FILTER (WHERE a.cost_basis = 'estimated') AS reported_estimate, a.currency
       FROM receipt_attempts a JOIN receipts r ON r.id = a.receipt_id
       WHERE a.started_at >= ${since} AND a.origin = 'live' AND a.model IS NOT NULL
-      GROUP BY 1, 2, 3 ORDER BY 1, 4 DESC`,
+      GROUP BY 1, 2, 3, a.currency, a.cost_basis ORDER BY 1, 4 DESC, a.currency, a.cost_basis`,
     sql<{ service: string; model: string; currency: string; input_per_mtok: string | null; cached_per_mtok: string | null; output_per_mtok: string | null }[]>`
       SELECT service, model, currency, input_per_mtok, cached_per_mtok, output_per_mtok FROM service_prices`,
     sql<BeforeJson<AdminModels["history"][number]>[]>`
@@ -63,6 +65,8 @@ export async function modelsOverview(days = 7): Promise<BeforeJson<AdminModels>>
   // Cached prompt tokens at the cache price, the rest at the input price; calls that carry their own cost
   // are not estimated again.
   const priced = (u: UsageRow) => {
+    if (u.reported_estimate !== null && u.currency) return { amount: Number(u.reported_estimate), currency: u.currency };
+    if (u.actual_cost !== null || (u.tokens_in_uncosted === null && u.tokens_out_uncosted === null)) return null;
     const service = u.model ? serviceOf(u.model) : null;
     const p = prices.find((x) => x.service === service && x.model === u.model) ?? prices.find((x) => x.service === service && x.model === "");
     if (!p || (!p.input_per_mtok && !p.output_per_mtok)) return null;
