@@ -59,3 +59,15 @@
 - 在采集目录运行 `docker compose --env-file .env.collectors --profile academic up -d --build arxiv-sanity`。需支持 Git 源 ADD 的 BuildKit。使用固定版本 arxiv-sanity-lite 的论文解析器和 SQLite 数据接口。每六小时更新最近 48 小时的论文，按种子词 TF-IDF 和机构、代码线索选 Top 15。分类、窗口、种子词和 K 可以调整。空 token 仅预览，成功入库后才记录论文 ID。先运行主站种子导入，arxiv-sanity 将登记为 T1 学术弱信号，默认隔离。已存在的信源保留管理员设置。
 - TrendRadar 随镜像载入同版 6.12.0 的默认配置。自定义文件放在 `deploy/collectors/config/trendradar/`，容器启动时覆盖对应的镜像内文件。启用本地 SQLite 新闻存储后运行 `docker compose --env-file .env.collectors --profile trends up -d trend-feeder`。脚本只读 `output/news/YYYY-MM-DD.db`，按平台、每批最多 50 条推送，确认后保存位置。热榜首次观察时间保存在来源元数据，新闻原文发布时间未知时留空。
 - 先执行主站迁移，再升级 Techin 历史 feeder。新增观察通过 `POST /api/ingest/history` 进入 `techin_history`。已有数据和游标沿用，不主动重跑历史。跨库实体关联、向量检索和回测的验收目标见 [PRD v2](PRD_V2.md)。
+
+## 论文与 GitHub 弱信号预警
+
+管理员进入「信源中心 → 论文 × GitHub 预警」可查看每次首次触发的论文、提交及两条原始链接。部署后执行既有数据库迁移，启动 API、Web、worker 与 academic 采集器，并在 worker 设置 `COLLECT_ENABLED=true`。该功能不调用模型，也不需要 GitHub 令牌。
+
+worker 每 15 分钟从已启用的 arxiv-sanity 来源查找论文摘要或采集元数据明确提及的 GitHub 仓库，按完整 owner/repo 匹配。只扫描近七日有合格论文的仓库，每轮至多四个，优先检查尚未扫描及最久未查的仓库；同一仓库间隔六小时复查。GitHub 证据取自公开 API 的默认分支提交，以 committer 日期计数。
+
+每个仓库分别计算近七天的去重论文数、去重提交数，以及紧邻其前 28 天两项计数各自的周均值。两项均严格超过基线且均有近期证据时，保存该论文与仓库的第一条预警。列表展示触发时的数值。历史回填不会作为近期论文触发；同一篇论文同一仓库跨轮次只提醒一次。仓库同名、只有论文标题相似或只有 GitHub 活动都不足以关联。论文链接代表「文中提及」，可能指向作者项目或依赖库。零论文基线指本站样本中未收录历史引用，覆盖范围随采集配置和上线时间变化。
+
+每次公开 API 查询最多两页、每页 100 次提交。没有取得完整时间窗、仓库不可访问、超时或被限流时跳过该仓库，不使用部分数据生成预警。运行记录可在 worker 的 `signals.paper-github` 任务结果与 `paper_github_checks` 表核对。当前交付为管理员站内预警，覆盖论文与开源提交两个渠道。
+
+历史回放样本使用 [HQ-SAM 论文第一版](https://arxiv.org/abs/2306.01567v1) 和 [SysCV/sam-hq 提交](https://github.com/SysCV/sam-hq/commit/86e1b75e2606edec64300e8787dd7efeae817bcd)。以 2023-06-08 00:00 UTC 为观察时点，近七日样本为一篇引用论文、18 次提交，前四周样本均为零。在独立数据库中生成一条预警；并发扫描和再扫描保持一条。

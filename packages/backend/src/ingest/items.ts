@@ -1,6 +1,7 @@
 // External collection reports (POST /api/ingest/items). Same identity rules and timeline
 // rule as every other entrance: old or future-dated items and explicit backfill never count as
 // today's news and are never pushed. Unknown sources are created isolated, awaiting an operator.
+import { emit } from "../modules.ts";
 import { sql } from "../db.ts";
 import { failMinifluxSync, finishMinifluxSync, minifluxReport, registerMinifluxSource } from "./miniflux.ts";
 import { upsertMaterial } from "../content/materials.ts";
@@ -99,6 +100,8 @@ async function ingestBatch(sourceId: string, sourceName: string, items: ItemIn[]
       via: "ingest",
       backfill: flags.backfill ? "reported-backfill" : flags.baseline ? "reported-baseline" : null,
     });
+    await emit("feederItem", { articleId: res.articleId, sourceId: source.id, url: rawUrl, title,
+      body: content, raw: it.raw, publishedAt: publication.publishedAt, backfill: res.backfill || !!flags.backfill || !!flags.baseline });
     if (res.created) created += 1;
     if (res.created || res.revised || res.processingNeeded) await queueProcessing(res.articleId);
   }
