@@ -111,6 +111,9 @@ export interface SitemapEntry {
  * that made the change and, given one, inside its transaction.
  */
 export interface EngineHooks {
+  /** A feeder reported an item, even if another source already owns the material. */
+  feederItem: (item: { articleId: string; sourceId: string; url: string; title: string; body: string;
+    raw?: Record<string, unknown>; publishedAt: Date | null; backfill: boolean }) => Promise<void>;
   /**
    * An article's public content changed; a former event is included when its membership moved.
    * `reduced`: something public is now shown less, as publication judged it (`PublishResult`).

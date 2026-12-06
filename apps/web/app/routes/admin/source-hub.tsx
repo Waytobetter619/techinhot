@@ -23,7 +23,11 @@ interface Cost {
   stage: string; model_name: string; prompt_tokens: number | null; completion_tokens: number | null;
   cost_cny: number | null; native_amount: number | null; currency: string | null; cost_basis: string; included_in_metrics: boolean;
 }
-const views = { metrics: "七日指标", sources: "信源主档", "sync-logs": "同步记录", costs: "成本明细" } as const;
+interface PaperGithubAlert {
+  paper_id: string; repo: string; paper_title: string; paper_at: string; commit_sha: string; commit_at: string;
+  papers_7d: number; papers_prior_28d: number; commits_7d: number; commits_prior_28d: number; detected_at: string;
+}
+const views = { "paper-github": "论文 × GitHub 预警", metrics: "七日指标", sources: "信源主档", "sync-logs": "同步记录", costs: "成本明细" } as const;
 type View = keyof typeof views;
 const statusLabels: Record<string, string> = {
   active: "启用", paused: "暂停", error: "异常", success: "成功", partial: "部分成功", failed: "失败",
@@ -43,6 +47,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   }
   const read = <T,>(list: View) => adminGet<Page<T>>(request, `/api/admin/source-hub/${list}?${query}`);
   switch (search.get("view")) {
+    case "paper-github": return { view: "paper-github" as const, ...await read<PaperGithubAlert>("paper-github") };
     case "sources": return { view: "sources" as const, ...await read<Source>("sources") };
     case "sync-logs": return { view: "sync-logs" as const, ...await read<Sync>("sync-logs") };
     case "costs": return { view: "costs" as const, ...await read<Cost>("costs") };
@@ -54,7 +59,7 @@ export const meta: Route.MetaFunction = () => [{ title: `信源中心 · ${SITE.
 
 function viewLink(view: View, sourceId?: string | number | null) {
   const query = new URLSearchParams({ view });
-  if (sourceId) query.set("sourceId", String(sourceId));
+  if (sourceId && view !== "paper-github") query.set("sourceId", String(sourceId));
   return `/admin/source-hub?${query}`;
 }
 
@@ -77,6 +82,13 @@ function Results(data: Route.ComponentProps["loaderData"]) {
       { key: "tokens", label: "Token", align: "right", render: r => num(r.total_tokens_7d) },
       { key: "cost", label: "成本（元）", align: "right", render: r => <SourceLink view="costs" id={r.id}>{r.total_cost_cny_7d === null ? `${num(r.unpriced_calls_7d)} 笔未完整计价` : amount.format(r.total_cost_cny_7d)}</SourceLink> },
       { key: "per", label: "每篇入选（元）", align: "right", render: r => r.cost_per_selected_cny === null ? "—" : amount.format(r.cost_per_selected_cny) },
+    ]} />;
+    case "paper-github": return <DataTable rows={data.rows} rowKey={r => r.paper_id + "/" + r.repo} empty="暂无同时满足论文与提交活跃条件的预警" columns={[
+      { key: "at", label: "预警时间", render: r => <Time at={r.detected_at} /> },
+      { key: "paper", label: "论文证据", render: r => <div><a className="text-accent" href={`https://arxiv.org/abs/${r.paper_id}`}>{r.paper_title}</a><div><Time at={r.paper_at} /></div></div> },
+      { key: "commit", label: "GitHub 提交证据", render: r => <div><a className="text-accent" href={`https://github.com/${r.repo}/commit/${r.commit_sha}`}>{r.repo} · {r.commit_sha.slice(0, 7)}</a><div><Time at={r.commit_at} /></div></div> },
+      { key: "papers", label: "论文数（近七日 / 前四周周均）", render: r => `${r.papers_7d} / ${r.papers_prior_28d / 4}` },
+      { key: "commits", label: "提交数（近七日 / 前四周周均）", render: r => `${r.commits_7d} / ${r.commits_prior_28d / 4}` },
     ]} />;
     case "sources": return <DataTable rows={data.rows} rowKey={r => r.id} empty="暂无匹配的信源" columns={[
       { key: "source", label: "信源", render: r => <div><SourceLink view="metrics" id={r.id}>{r.name}</SourceLink><div className="text-xs text-ink-4">#{r.id}</div></div> },
@@ -118,13 +130,14 @@ export default function SourceHub({ loaderData }: Route.ComponentProps) {
           aria-current={loaderData.view === view ? "page" : undefined}
           className={`rounded-full px-3 py-1.5 text-[13px] ${loaderData.view === view ? "bg-ink text-bg" : "bg-surface text-ink-2 ring-1 ring-line hover:bg-bg-sunk"}`}>{views[view]}</Link>)}
       </nav>
-      <Form method="get" className="flex flex-wrap items-center gap-2">
+      {loaderData.view !== "paper-github" && <Form method="get" className="flex flex-wrap items-center gap-2">
         <input type="hidden" name="view" value={loaderData.view} />
         <Input key={sourceId ?? ""} className="!w-36" name="sourceId" aria-label="信源 ID" placeholder="信源 ID" type="number" min="1" step="1" defaultValue={sourceId ?? ""} />
         <Button type="submit">筛选</Button>
         {sourceId && <ButtonLink to={viewLink(loaderData.view)}>全部信源</ButtonLink>}
-      </Form>
+      </Form>}
     </div>
+    {loaderData.view === "paper-github" && <p className="mb-4 text-sm text-ink-2">论文明确提及同一仓库，且近七日论文数与默认分支提交数都超过各自前四周的周均值。论文计数仅覆盖本站已采集的样本。</p>}
     <Card pad={false}><Results {...loaderData} /></Card>
     <Pager page={loaderData.page} hasMore={loaderData.hasMore} />
   </AdminPage>;
