@@ -23,11 +23,13 @@ interface Cost {
   stage: string; model_name: string; prompt_tokens: number | null; completion_tokens: number | null;
   cost_cny: number | null; native_amount: number | null; currency: string | null; cost_basis: string; included_in_metrics: boolean;
 }
-interface PaperGithubAlert {
-  paper_id: string; repo: string; paper_title: string; paper_at: string; commit_sha: string; commit_at: string;
-  papers_7d: number; papers_prior_28d: number; commits_7d: number; commits_prior_28d: number; detected_at: string;
+interface CrossChannelAlert {
+  alert_key: string; publication: string | null; patent_title: string | null; patent_date: string | null;
+  project_term: string | null; patents_7d: number | null; patents_prior_28d: number | null;
+  paper_id: string | null; repo: string; paper_title: string | null; paper_at: string | null; commit_sha: string | null; commit_at: string | null;
+  papers_7d: number; papers_prior_28d: number; commits_7d: number | null; commits_prior_28d: number | null; detected_at: string;
 }
-const views = { "paper-github": "论文 × GitHub 预警", metrics: "七日指标", sources: "信源主档", "sync-logs": "同步记录", costs: "成本明细" } as const;
+const views = { "paper-github": "跨渠道弱信号预警", metrics: "七日指标", sources: "信源主档", "sync-logs": "同步记录", costs: "成本明细" } as const;
 type View = keyof typeof views;
 const statusLabels: Record<string, string> = {
   active: "启用", paused: "暂停", error: "异常", success: "成功", partial: "部分成功", failed: "失败",
@@ -47,7 +49,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   }
   const read = <T,>(list: View) => adminGet<Page<T>>(request, `/api/admin/source-hub/${list}?${query}`);
   switch (search.get("view")) {
-    case "paper-github": return { view: "paper-github" as const, ...await read<PaperGithubAlert>("paper-github") };
+    case "paper-github": return { view: "paper-github" as const, ...await adminGet<Page<CrossChannelAlert>>(request, `/api/admin/source-hub/cross-channel?${query}`) };
     case "sources": return { view: "sources" as const, ...await read<Source>("sources") };
     case "sync-logs": return { view: "sync-logs" as const, ...await read<Sync>("sync-logs") };
     case "costs": return { view: "costs" as const, ...await read<Cost>("costs") };
@@ -83,12 +85,19 @@ function Results(data: Route.ComponentProps["loaderData"]) {
       { key: "cost", label: "成本（元）", align: "right", render: r => <SourceLink view="costs" id={r.id}>{r.total_cost_cny_7d === null ? `${num(r.unpriced_calls_7d)} 笔未完整计价` : amount.format(r.total_cost_cny_7d)}</SourceLink> },
       { key: "per", label: "每篇入选（元）", align: "right", render: r => r.cost_per_selected_cny === null ? "—" : amount.format(r.cost_per_selected_cny) },
     ]} />;
-    case "paper-github": return <DataTable rows={data.rows} rowKey={r => r.paper_id + "/" + r.repo} empty="暂无同时满足论文与提交活跃条件的预警" columns={[
+    case "paper-github": return <DataTable rows={data.rows} rowKey={r => r.repo + "/" + r.alert_key} empty="暂无至少两个渠道同时超过基线的预警" columns={[
       { key: "at", label: "预警时间", render: r => <Time at={r.detected_at} /> },
-      { key: "paper", label: "论文证据", render: r => <div><a className="text-accent" href={`https://arxiv.org/abs/${r.paper_id}`}>{r.paper_title}</a><div><Time at={r.paper_at} /></div></div> },
-      { key: "commit", label: "GitHub 提交证据", render: r => <div><a className="text-accent" href={`https://github.com/${r.repo}/commit/${r.commit_sha}`}>{r.repo} · {r.commit_sha.slice(0, 7)}</a><div><Time at={r.commit_at} /></div></div> },
-      { key: "papers", label: "论文数（近七日 / 前四周周均）", render: r => `${r.papers_7d} / ${r.papers_prior_28d / 4}` },
-      { key: "commits", label: "提交数（近七日 / 前四周周均）", render: r => `${r.commits_7d} / ${r.commits_prior_28d / 4}` },
+      { key: "project", label: "关联项目", render: r => <span>{r.repo}</span> },
+      { key: "evidence", label: "触发证据", render: r => <div className="space-y-2">
+        {r.publication && <div><a className="text-accent" href={`https://patents.google.com/patent/${r.publication}`}>专利 · {r.patent_title}</a><div>{r.publication} · {r.patent_date} · 匹配词 {r.project_term}</div></div>}
+        {r.paper_id && <div><a className="text-accent" href={`https://arxiv.org/abs/${r.paper_id}`}>{r.paper_title}</a><div><Time at={r.paper_at} /></div></div>}
+        {r.commit_sha && <div><a className="text-accent" href={`https://github.com/${r.repo}/commit/${r.commit_sha}`}>{r.repo} · {r.commit_sha.slice(0,7)}</a><div><Time at={r.commit_at} /></div></div>}
+      </div> },
+      { key: "counts", label: "近七日 / 前四周周均", render: r => <div>
+        {r.publication && <div>专利 {r.patents_7d} / {Number(r.patents_prior_28d) / 4}</div>}
+        <div>论文 {r.papers_7d} / {r.papers_prior_28d / 4}</div>
+        <div>提交 {r.commits_prior_28d === null ? "数据不完整" : `${r.commits_7d} / ${r.commits_prior_28d / 4}`}</div>
+      </div> },
     ]} />;
     case "sources": return <DataTable rows={data.rows} rowKey={r => r.id} empty="暂无匹配的信源" columns={[
       { key: "source", label: "信源", render: r => <div><SourceLink view="metrics" id={r.id}>{r.name}</SourceLink><div className="text-xs text-ink-4">#{r.id}</div></div> },
@@ -137,7 +146,7 @@ export default function SourceHub({ loaderData }: Route.ComponentProps) {
         {sourceId && <ButtonLink to={viewLink(loaderData.view)}>全部信源</ButtonLink>}
       </Form>}
     </div>
-    {loaderData.view === "paper-github" && <p className="mb-4 text-sm text-ink-2">论文明确提及同一仓库，且近七日论文数与默认分支提交数都超过各自前四周的周均值。论文计数仅覆盖本站已采集的样本。</p>}
+    {loaderData.view === "paper-github" && <p className="mb-4 text-sm text-ink-2">同一项目至少两个渠道的近七日数量高于各自前四周周均值时触发。专利按标题中的监测词与申请号计数，论文按本站收录的仓库引用计数，GitHub 按默认分支提交计数。</p>}
     <Card pad={false}><Results {...loaderData} /></Card>
     <Pager page={loaderData.page} hasMore={loaderData.hasMore} />
   </AdminPage>;

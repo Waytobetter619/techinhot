@@ -3,6 +3,8 @@ import type { EngineHooks } from "@aihot/backend/modules";
 import { sql } from "@aihot/backend/db";
 import { guardedFetch, requireOk, HttpStatusError } from "@aihot/backend/lib/http-fetch";
 
+import { patentActivity, patentProjects, type PatentWindow } from "./patents.ts";
+
 const DAY = 86_400_000;
 type Paper = { id: string; title: string; at: Date; backfill: boolean };
 type Commit = { sha: string; at: Date };
@@ -86,11 +88,15 @@ export async function githubActivity(repo: string, now: Date, read = guardedFetc
   return { commits: [], complete: false }; // A partial baseline must never produce an alert.
 }
 
-export async function scanPaperGithub(now = new Date(), readActivity = githubActivity) {
+export async function scanPaperGithub(now = new Date(), readActivity = githubActivity, readPatents = patentActivity) {
+  let projects = new Map<string,string>();
+  let patentConfigError: string | undefined;
+  try { projects = patentProjects(); }
+  catch { patentConfigError = "Invalid PATENT_PROJECTS_JSON"; }
   const byRepo = await linkedPapers(now);
   const boundary = +now - 7 * DAY;
   const candidates = [...byRepo].filter(([, papers]) => [...papers.values()].some(p => !p.backfill && +p.at > boundary)).map(([repo]) => repo);
-  const due = await sql<{ repo: string }[]>`SELECT r.repo FROM unnest(${candidates}::text[]) AS r(repo)
+  const due = await sql<{ repo: string }[]>`SELECT r.repo FROM unnest(${[...new Set([...candidates,...projects.keys()])]}::text[]) AS r(repo)
     LEFT JOIN paper_github_checks c ON c.repo=r.repo
     WHERE c.checked_at IS NULL OR c.checked_at <= ${new Date(+now - 6 * 3600_000)}
     ORDER BY c.checked_at NULLS FIRST, r.repo LIMIT 4`;
@@ -100,28 +106,50 @@ export async function scanPaperGithub(now = new Date(), readActivity = githubAct
   for (const { repo } of due) {
     let status = "ok";
     let stop = false;
+    let patent: PatentWindow | undefined;
+    const term = projects.get(repo);
+    if (term) {
+      try { patent = await readPatents(term, now); }
+      catch (error) { status = "patents: " + (error instanceof Error ? error.message.slice(0, 180) : "unavailable"); }
+    }
+    const patentActive = !!patent && patent.recent.length * 4 > patent.prior;
     let snapshot: Snapshot | undefined;
-    try { snapshot = await readActivity(repo, now); }
+    try { if (candidates.includes(repo) || patentActive) snapshot = await readActivity(repo, now); }
     catch (error) {
       status = error instanceof Error ? error.message.slice(0, 240) : "fetch failed";
       stop = error instanceof HttpStatusError && [403, 429].includes(error.status);
     }
-    const papers = [...byRepo.get(repo)!.values()];
+    const papers = [...(byRepo.get(repo)?.values() ?? [])];
     const recentPapers = papers.filter(p => +p.at > boundary && !p.backfill);
     const prior = papers.filter(p => +p.at <= boundary).length;
     if (snapshot && !snapshot.complete) status = "incomplete history";
     const commits = (snapshot?.commits ?? []).filter(c => +c.at <= +now && +c.at > +now - 35 * DAY);
     const recent = commits.filter(c => +c.at > boundary).sort((a, b) => +b.at - +a.at || a.sha.localeCompare(b.sha));
     const past = commits.length - recent.length;
-    const evidence = recent[0];
+    const evidence = snapshot?.complete && recent.length * 4 > past ? recent[0] : undefined;
+    const paperActive = recentPapers.length * 4 > prior;
+    const paperEvidence = paperActive ? recentPapers.sort((a,b) => +b.at - +a.at || a.id.localeCompare(b.id))[0] : undefined;
     const count = await sql.begin(async tx => {
       let inserted = 0;
-      if (snapshot?.complete && evidence && recentPapers.length * 4 > prior && recent.length * 4 > past) {
+      if (evidence && paperActive) {
         for (const paper of recentPapers) {
           const result = await tx`INSERT INTO paper_github_alerts
             (paper_id,repo,paper_title,paper_at,commit_sha,commit_at,papers_7d,papers_prior_28d,commits_7d,commits_prior_28d,detected_at)
             VALUES (${paper.id},${repo},${paper.title},${paper.at},${evidence.sha},${evidence.at},${recentPapers.length},${prior},${recent.length},${past},${now})
             ON CONFLICT (paper_id,repo) DO NOTHING RETURNING paper_id`;
+          inserted += result.length;
+        }
+      }
+      if (patent && term && patentActive && (paperEvidence || evidence)) {
+        for (const entry of patent.recent) {
+          const result = await tx`INSERT INTO patent_signal_alerts
+            (repo,application,publication,patent_title,patent_date,project_term,patents_7d,patents_prior_28d,
+             paper_id,paper_title,paper_at,papers_7d,papers_prior_28d,commit_sha,commit_at,commits_7d,commits_prior_28d,detected_at)
+            VALUES (${repo},${entry.application},${entry.publication},${entry.title},${entry.date},${term},${patent.recent.length},${patent.prior},
+                    ${paperEvidence?.id ?? null},${paperEvidence?.title ?? null},${paperEvidence?.at ?? null},${recentPapers.length},${prior},
+                    ${evidence?.sha ?? null},${evidence?.at ?? null},${snapshot?.complete ? recent.length : null},
+                    ${snapshot?.complete ? past : null},${now})
+            ON CONFLICT (repo,application) DO NOTHING RETURNING application`;
           inserted += result.length;
         }
       }
@@ -135,5 +163,5 @@ export async function scanPaperGithub(now = new Date(), readActivity = githubAct
     created += count;
     if (stop) break;
   }
-  return { created, checked, unavailable };
+  return { created, checked, unavailable, ...(patentConfigError ? { patentConfigError } : {}) };
 }

@@ -1,0 +1,85 @@
+{
+  "asOf": "2026-08-05T00:00:00.000Z",
+  "term": "Open3D",
+  "repo": "isl-org/open3d",
+  "fields": [
+    "public_announcement_number",
+    "public_announcement_date",
+    "patent_title",
+    "application_number"
+  ],
+  "rows": [
+    [
+      "CN122492795A",
+      "2026-07-31",
+      "一种基于Open3D的3D点云仓库煤堆库存体积计算方法",
+      "CN202610614924.3"
+    ]
+  ],
+  "commits": [
+    {
+      "sha": "f564173db2d49aaa9c9d7244b7244df26e5a51e7",
+      "date": "2026-08-04T17:51:57Z"
+    },
+    {
+      "sha": "cc7696c35596837eeb9378d5faecabaef4bed25e",
+      "date": "2026-08-04T05:37:13Z"
+    },
+    {
+      "sha": "1688d51cb39a95b1334f9c22e06b61f7549543ca",
+      "date": "2026-08-04T05:30:32Z"
+    },
+    {
+      "sha": "df18cd291b996035267672d4fbf847095d057f4a",
+      "date": "2026-08-03T17:45:39Z"
+    },
+    {
+      "sha": "fb056ce1a055441066a014027d1ffc144b4ecef4",
+      "date": "2026-08-03T17:39:30Z"
+    },
+    {
+      "sha": "d7d057445bd28200cda5301b2f65c0f11490d2ef",
+      "date": "2026-08-01T06:00:44Z"
+    },
+    {
+      "sha": "33743191b51e2c62ff85039f4ddb485d19080000",
+      "date": "2026-07-31T20:23:44Z"
+    },
+    {
+      "sha": "909c101615516ae8bcb96fc14245c13f7efdc29e",
+      "date": "2026-07-31T07:43:29Z"
+    },
+    {
+      "sha": "bba9247706acf1fe76f352ab96a4787c63bbb682",
+      "date": "2026-07-29T04:42:19Z"
+    },
+    {
+      "sha": "ae18f6d9a549998ecd4a5b4423a32d66d9f7fc50",
+      "date": "2026-07-27T19:16:33Z"
+    },
+    {
+      "sha": "d206cdb6563ade547f88a086b496596d8d9a97e2",
+      "date": "2026-07-21T20:13:33Z"
+    },
+    {
+      "sha": "74db594c3714031c6f3972f2d4d58d3315c4ce70",
+      "date": "2026-07-18T18:01:09Z"
+    },
+    {
+      "sha": "a72c9243ba5da4841b53ba98a5abecfbf46ca072",
+      "date": "2026-07-18T05:03:26Z"
+    },
+    {
+      "sha": "ec26d042461b537fe3a5c6d4e7a54db6064f4a08",
+      "date": "2026-07-14T19:23:10Z"
+    },
+    {
+      "sha": "4eb88654eeb48832c902fd0cf3ccb78f58e45549",
+      "date": "2026-07-11T06:35:18Z"
+    },
+    {
+      "sha": "53c4ac4ca726988c232df949ddb9de071e542b5f",
+      "date": "2026-07-08T23:39:10Z"
+    }
+  ]
+}

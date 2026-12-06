@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS patent_signal_alerts (
+  repo text NOT NULL,
+  application text NOT NULL,
+  publication text NOT NULL,
+  patent_title text NOT NULL,
+  patent_date date NOT NULL,
+  project_term text NOT NULL,
+  patents_7d integer NOT NULL,
+  patents_prior_28d integer NOT NULL,
+  paper_id text,
+  paper_title text,
+  paper_at timestamptz,
+  papers_7d integer NOT NULL,
+  papers_prior_28d integer NOT NULL,
+  commit_sha text,
+  commit_at timestamptz,
+  commits_7d integer,
+  commits_prior_28d integer,
+  detected_at timestamptz NOT NULL,
+  PRIMARY KEY (repo, application),
+  CHECK (paper_id IS NOT NULL OR commit_sha IS NOT NULL)
+);
