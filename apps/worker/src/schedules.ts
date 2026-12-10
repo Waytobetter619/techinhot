@@ -19,6 +19,12 @@ import { checkAlerts, sendDigest } from "@aihot/backend/operations/alerts";
 import { recoverStaleWork } from "@aihot/backend/operations/recover";
 import { forwardPendingFeedback } from "@aihot/backend/operations/feedback";
 import { backupConfigured, runBackup } from "@aihot/backend/operations/backup";
+import { checkPartnerSessions } from "@aihot/backend/providers/licensed-feed";
+import { sendResearchCards } from "@aihot/backend/research/delivery";
+import { indexHistory } from "@aihot/backend/research/vector";
+import { enqueueAssessments } from "@aihot/backend/research/schedule";
+import { recordSourceEconomy } from "@aihot/backend/research/economy";
+import { runSourceCanaries } from "@aihot/backend/sources/canary";
 import { sourceHealthWeekly } from "@aihot/backend/operations/reports";
 
 const collecting = process.env.COLLECT_ENABLED === "true";
@@ -47,10 +53,16 @@ const ENGINE_SCHEDULES: Scheduled[] = [
   // Feedback that did not reach the internal Feishu chat when it was sent (off with FEISHU_INTERNAL_ENABLED).
   { name: "feedback.forward", cron: "*/10 * * * *", run: () => forwardPendingFeedback() },
   ...(backupConfigured() ? [{ name: "ops.backup", cron: "10 4 * * *", missed: "once" as const, run: () => runBackup() }] : []),
+  ...(process.env.RESEARCH_DELIVERY_ENABLED==="true" ? [{name:"research.deliver-cards",cron:"*/5 * * * *",run:()=>sendResearchCards()}] : []),
+  { name: "sources.economy", cron: "15 9 * * *", missed: "once", run: () => recordSourceEconomy() },
   { name: "reports.source-health", cron: "0 9 * * 1", missed: "once", run: () => sourceHealthWeekly() },
   ...(collecting
     ? [
         { name: "sources.schedule", cron: "* * * * *", run: () => scheduleDueSources() },
+        ...(process.env.RESEARCH_AUTO_ENABLED === "true" ? [{name:"research.high-priority",cron:"*/30 * * * *",run:()=>enqueueAssessments()}] : []),
+        ...(process.env.RESEARCH_VECTORS_ENABLED==="true" ? [{name:"research.index-history",cron:"*/5 * * * *",run:()=>indexHistory()}] : []),
+        { name:"sources.session-health",cron:"0 9 * * *",run:()=>checkPartnerSessions() },
+        { name: "sources.canaries", cron: "10 4 * * *", run: () => runSourceCanaries() },
         { name: "sources.adapt-intervals", cron: "20 4 * * *", run: adaptIntervals },
         // X accounts quiet for a day: a renamed one is followed to its new handle (SocialData, paid per lookup).
         { name: "sources.x-renames", cron: "50 4 * * *", missed: "once" as const, run: () => followXRenames() },

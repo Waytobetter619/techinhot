@@ -20,7 +20,7 @@ export interface JobData {
   "events.digest": { storyId: number };
   "sources.fetch": { sourceId: string; force?: boolean };
   "sources.fetch-x": { key: string; sourceIds: string[] };
-  "sources.inspect": { kind: "probe"; input: string } | { kind: "heal"; sourceId: string; actor: string };
+  "sources.inspect": import("../research/reports.ts").ResearchJob | { kind: "probe"; input: string } | { kind: "heal"; sourceId: string; actor: string };
   "sources.mp": { sourceId: string; reason?: "schedule" | "manual" };
   "notify.selected": { articleId: string; attempt?: number };
   "publication.republish-source": { sourceId: string };

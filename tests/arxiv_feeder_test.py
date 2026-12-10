@@ -18,6 +18,16 @@ spec.loader.exec_module(feeder)
 
 
 class AcademicFeederTest(unittest.TestCase):
+    def test_svm_uses_both_classes(self):
+        examples = [{"text": "chip architecture accelerator", "relevant": True},
+                    {"text": "ocean tide salinity", "relevant": False}]
+        papers = [{"_id": str(i), "title": row["text"], "summary": ""} for i, row in enumerate(examples)]
+        with patch.dict(os.environ, {"ARXIV_TRAINING_JSON": json.dumps(examples)}):
+            self.assertEqual([p["_id"] for _, p, _, _ in feeder.shortlist(papers, "ocean", 2)], ["0"])
+        with patch.dict(os.environ, {"ARXIV_TRAINING_JSON": json.dumps(examples[:1])}):
+            with self.assertRaisesRegex(ValueError, "positive and negative"):
+                feeder.shortlist(papers, "chip", 2)
+
     def test_parse_rank_delivery_and_retry(self):
         now = datetime.now(timezone.utc).isoformat()
         xml = f"""<feed xmlns="http://www.w3.org/2005/Atom"><entry>

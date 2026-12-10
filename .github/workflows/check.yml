@@ -108,6 +108,8 @@ jobs:
           # The smoke check reaches the site by its compose service name.
           echo "MCP_ALLOWED_HOSTS=web" >> .env
       - name: Build and start with docker compose
+        env:
+          TECHINHOT_POSTGRES_IMAGE: pgvector/pgvector:pg17
         run: docker compose up -d --build
       - name: Smoke check
         run: |
@@ -115,6 +117,12 @@ jobs:
           docker compose ps
           docker compose run --rm --no-deps --entrypoint node setup scripts/smoke.ts --base http://web:3000
           docker compose exec -T db psql -U aihot -d aihot -Atc "select count(*) from sources" | grep -qx "$(node -p "require('./industry/sources.json').sources.length")"
+      - name: Verify history vector index
+        run: |
+          docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aihot -d aihot < deploy/research/pgvector.sql
+          docker compose exec -T db psql -v ON_ERROR_STOP=1 -U aihot -d aihot -c "SELECT embedding::vector(1024) FROM history_vectors ORDER BY embedding::vector(1024) <=> array_fill(1, ARRAY[1024])::real[]::vector(1024) LIMIT 1"
+      - name: Optional collector stream delivery
+        run: python3 tests/collector-stream-smoke.py
       - name: Logs
         if: failure()
         run: docker compose logs --tail 80

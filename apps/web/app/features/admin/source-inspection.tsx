@@ -7,6 +7,8 @@ interface Result {
   level?: string; status?: string; channelType?: string; feedUrl?: string; name?: string;
   note?: string; reason?: string; message?: string; config?: Record<string, unknown>;
   samples?: { title: string; url: string }[];
+  research?: {title:string;url:string}[];
+  derivedSources?: {title:string;url:string}[];
 }
 
 export function SourceInspection({ sourceId, useDraft }: {
@@ -45,7 +47,7 @@ export function SourceInspection({ sourceId, useDraft }: {
   return <Card title={sourceId ? "网页列表修复" : "探测新信源"}>
     <div className="flex flex-wrap items-center gap-2">
       {!sourceId && <Input aria-label="待探测信源" value={input} onChange={e => { setInput(e.target.value); setResult(null); }}
-        disabled={busy || !!jobId} placeholder="网页地址或 公众号:名称" />}
+        disabled={busy || !!jobId} placeholder="企业名称、网页地址或 公众号:名称" />}
       <Button disabled={busy || !!jobId || (!sourceId && !input.trim())} onClick={async () => {
         setResult(null);
         const task = await run<{ jobId: string }>("POST", sourceId ? "/api/sources/" + encodeURIComponent(sourceId) + "/heal" : "/api/sources/probe",
@@ -60,7 +62,9 @@ export function SourceInspection({ sourceId, useDraft }: {
         rule_applied: "新规则已保存，下轮采集将使用", review: "需人工复核",
       } as Record<string,string>)[result.status ?? ""]].filter(Boolean).join(" · ")}</p>
         {result.samples?.map(s => <div key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.title}</a></div>)}
-        {useDraft && draft && <Button onClick={() => useDraft(result.config ? "web_list" : "rss", draft, result.name)}>填入下方配置</Button>}</>}
+        {result.research?.map(s=><div key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.title}</a></div>)}
+        {result.derivedSources?.map(s=><Button key={s.url} onClick={()=>{setInput(s.url);setResult(null);}}>继续探测{s.title}</Button>)}
+        {useDraft && draft && <Button onClick={() => useDraft(result.channelType === "json_list" ? "json_list" : result.config ? "web_list" : "rss", draft, result.name)}>填入下方配置</Button>}</>}
     </div>
   </Card>;
 }

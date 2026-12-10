@@ -57,3 +57,29 @@ test('Miniflux groups by feed ID, acknowledges successful batches and retries un
   assert.deepEqual(posts[4], posts[1]);
   assert.equal(read.size, entries.length);
 });
+
+test('stream delivery waits for the ingest receipt before marking the Miniflux entry read', async t => {
+  t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    const url = new URL(input);
+    if (url.pathname === '/api/ingest/miniflux/ack') return Response.json({received: confirmed});
+    if (url.hostname === 'broker.test') {
+      assert.equal((init?.headers as Record<string,string>).Authorization, undefined);
+      const record = JSON.parse(String(init?.body)).records[0];
+      assert.equal(record.value.miniflux.passedIds[0],41);
+      published++;
+      return Response.json({offsets:[{partition:0,offset:0}]});
+    }
+    if (init?.method==='PUT') { marked++;return new Response(null,{status:204}); }
+    return Response.json({entries:[{id:41,title:'stream fixture',content:'',url:'https://example.org/41',published_at:'2026-12-01',
+      feed:{id:9,title:'feed',site_url:'https://example.org',feed_url:'https://example.org/rss'}}]});
+  });
+  let confirmed=false, published=0, marked=0;
+  process.env.FEEDER_STREAM_URL='http://broker.test/topics/techinhot.ingest';
+  try {
+    const moduleUrl=new URL('../scripts/feeders/miniflux-feeder.ts?stream-test',import.meta.url);
+    const {runOnce}=await import(moduleUrl.href);
+    await runOnce(); assert.equal(published,1);assert.equal(marked,0);
+    confirmed=true;
+    await runOnce();assert.equal(published,1);assert.equal(marked,1);
+  } finally {delete process.env.FEEDER_STREAM_URL;}
+});

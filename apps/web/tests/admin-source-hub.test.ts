@@ -48,3 +48,24 @@ test("source hub forwards the admin session, preserves the source filter, and di
   assert.equal(error.status, 503);
   assert.match(await error.text(), /暂时无法读取信源中心数据/);
 });
+
+test("research workspace loads saved evidence, versioned exports and real radar links through the admin session", async t => {
+  const id="ef0b86da-2566-424d-8872-7ea6bc50945d",cookie="aihot_admin=research-test";
+  const web=await startWebServer(fakeApi((url,res,req)=>{
+    if (!url.pathname.startsWith("/api/admin/")) return;
+    if (req.headers.cookie!==cookie) {res.statusCode=401;return {};}
+    if (url.pathname.endsWith("/me")) return {name:"测试管理员",dev:false};
+    if (url.pathname.endsWith("/research/editions")) return [{kind:"weekly",key:"2026-W49",title:"产业周报",label:"周报"}];
+    if (url.pathname.endsWith("/research/radar")) return {hot:[{topic:"新技术",origin:"story/one",sourceCount:2}],signals:[]};
+    if (url.pathname.endsWith("/research/"+id)) return {id,topic:"测试专题",created_at:"2026-12-01",created_by:"test",coverage:[{channel:"Techin",status:"ok",count:1}],
+      evidence:[{channel:"公告",title:"已核对的公告",at:"2026-12-01",reference:"P1",url:"https://example.org/source"}],
+      revisions:[{version:1,body:"研究正文",note:"",author:"test",saved_at:"2026-12-01"}]};
+    if (url.pathname.endsWith("/research")) return [{id,topic:"测试专题",created_at:"2026-12-01"}];
+    return {};
+  }));
+  t.after(()=>web.stop());
+  const page=await fetch(web.origin+"/admin/research?id="+id,{headers:{cookie}});
+  assert.equal(page.status,200);
+  const html=await page.text();
+  assert.match(html,/已核对的公告/);assert.ok(html.includes("/word/1"));assert.match(html,/新技术/);assert.ok(html.includes("/weekly/2026-W49"));
+});

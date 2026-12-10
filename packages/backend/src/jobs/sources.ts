@@ -5,12 +5,19 @@ import { collectSource, collectXShard } from "../sources/collect.ts";
 import { checkMpAccount } from "../sources/mp.ts";
 import { healSource } from "../sources/self-healing-agent.ts";
 import { probeSource } from "../sources/probe-gateway.ts";
+import { createResearch } from "../research/reports.ts";
 import { QUEUES, work } from "./queue.ts";
 import { registerExtractionJobs } from "./content.ts";
 
 export async function registerSourceJobs(boss: PgBoss) {
   await work(boss, QUEUES.inspectSource, { localConcurrency: 1, pollingIntervalSeconds: 1 }, job =>
-    job.kind === "probe" ? probeSource(job.input) : healSource(job.sourceId, job.actor));
+    {
+      if (job.kind === "research") {
+        if (process.env.COLLECT_ENABLED !== "true") throw new Error("请先启用采集，再发起跨渠道侦察");
+        return createResearch(job);
+      }
+      return job.kind === "probe" ? probeSource(job.input) : healSource(job.sourceId, job.actor);
+    });
   await work(boss, QUEUES.fetchSource, { localConcurrency: 8, pollingIntervalSeconds: 2 }, ({ sourceId, force }) => collectSource(sourceId, { force }));
   // One search per shard of X accounts; every SocialData caller shares its per-minute budget.
   await work(boss, QUEUES.fetchXShard, { localConcurrency: 2, pollingIntervalSeconds: 2 }, ({ key, sourceIds }) => collectXShard(key, sourceIds));
