@@ -88,6 +88,8 @@ async function connect(client:Client) {
 }
 
 const datasets = [
+  { name: "上市企业公告", title: "公告标题", date:"公告日期", ref:"下载源地址" },
+  { name: "投融资全景分析", title:"投资事件名称", date:"投资日期", ref:"新闻来源链接" },
   { name: "招投标分析", title: "招投标公告标题", date: "招投标公告发布日期", ref: "项目编号" },
   { name: "产业政策分析", title: "政策标题", date: "发布日期", ref: "政策原文URL" },
   { name: "专利全景画像", title: "专利标题", date: "专利公开公告日", ref: "专利公开公告号" },

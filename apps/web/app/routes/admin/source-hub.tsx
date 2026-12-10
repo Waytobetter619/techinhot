@@ -30,7 +30,7 @@ interface CrossChannelAlert {
   paper_id: string | null; repo: string; paper_title: string | null; paper_at: string | null; commit_sha: string | null; commit_at: string | null;
   papers_7d: number; papers_prior_28d: number; commits_7d: number | null; commits_prior_28d: number | null; detected_at: string;
 }
-const views = { canaries: "字段巡检", "paper-github": "跨渠道弱信号预警", metrics: "七日指标", sources: "信源主档", "sync-logs": "同步记录", costs: "成本明细" } as const;
+const views = { economy:"信源贡献", outcomes:"预警回测", canaries: "字段巡检", "paper-github": "跨渠道弱信号预警", metrics: "七日指标", sources: "信源主档", "sync-logs": "同步记录", costs: "成本明细" } as const;
 type View = keyof typeof views;
 const statusLabels: Record<string, string> = {
   active: "启用", paused: "暂停", error: "异常", success: "成功", partial: "部分成功", failed: "失败",
@@ -50,6 +50,8 @@ export async function loader({ request }: Route.LoaderArgs) {
   }
   const read = <T,>(list: View) => adminGet<Page<T>>(request, `/api/admin/source-hub/${list}?${query}`);
   switch (search.get("view")) {
+    case "economy": return {view:"economy" as const,...await read<{id:number;name:string;days:number;first_count:number;selected:number;mean_lead_hours:number|null;reduce:boolean;unpriced_days:number}>("economy")};
+    case "outcomes": return { view:"outcomes" as const,...await read<{repo:string;alert_key:string;horizon_days:number;detected_at:string;status:string;next_event:{title:string;url:string}|null;lead_hours:number|null}>("outcomes") };
     case "canaries": return { view: "canaries" as const, ...await read<{source_id:string; checked_at:string; status:string; sample_count:number; coverage:Record<string,number>}>("canaries") };
     case "paper-github": return { view: "paper-github" as const, ...await adminGet<Page<CrossChannelAlert>>(request, `/api/admin/source-hub/cross-channel?${query}`) };
     case "sources": return { view: "sources" as const, ...await read<Source>("sources") };
@@ -78,6 +80,16 @@ function Status({ value }: { value: string }) {
 
 function Results(data: Route.ComponentProps["loaderData"]) {
   switch (data.view) {
+    case "economy": return <DataTable rows={data.rows} rowKey={r=>r.id} empty="暂无已结算的信源贡献记录" columns={[
+      {key:"name",label:"信源",render:r=>r.name},{key:"days",label:"有记录天数",render:r=>r.days},{key:"first",label:"可核对的首发",render:r=>r.first_count},
+      {key:"lead",label:"平均领先（小时）",render:r=>r.mean_lead_hours?.toFixed(1) ?? "—"},{key:"selected",label:"入选篇数",render:r=>r.selected},
+      {key:"status",label:"预算状态",render:r=>r.reduce?"连续 14 天超预算且无入选":r.unpriced_days?"有未计价日期":"正常"}
+    ]}/>;
+    case "outcomes": return <DataTable rows={data.rows} rowKey={r=>r.repo+r.alert_key+r.horizon_days} empty="暂无达到回测期限的预警" columns={[
+      {key:"project",label:"项目",render:r=>r.repo},{key:"at",label:"预警时间",render:r=><Time at={r.detected_at}/>},
+      {key:"window",label:"观测窗口",render:r=>r.horizon_days+" 天"},{key:"status",label:"结果",render:r=>({matched:"有后续公告",no_match:"未匹配",incomplete:"数据不完整"})[r.status]},
+      {key:"lead",label:"领先时间（日粒度）",render:r=>r.lead_hours==null?"—":r.lead_hours/24+" 天"},{key:"outcome",label:"后续事实",render:r=>r.next_event?<a href={r.next_event.url}>{r.next_event.title}</a>:"—"}
+    ]}/>;
     case "canaries": return <DataTable rows={data.rows} rowKey={r=>r.source_id + r.checked_at} empty="暂无字段巡检记录" columns={[
       {key:"source",label:"信源",render:r=>r.source_id},{key:"time",label:"检查时间",render:r=><Time at={r.checked_at}/>},
       {key:"status",label:"结果",render:r=>({passed:"通过",degraded:"字段缺失",unavailable:"采集失败"})[r.status]},
@@ -150,7 +162,7 @@ export default function SourceHub({ loaderData }: Route.ComponentProps) {
           aria-current={loaderData.view === view ? "page" : undefined}
           className={`rounded-full px-3 py-1.5 text-[13px] ${loaderData.view === view ? "bg-ink text-bg" : "bg-surface text-ink-2 ring-1 ring-line hover:bg-bg-sunk"}`}>{views[view]}</Link>)}
       </nav>
-      {loaderData.view !== "paper-github" && loaderData.view !== "canaries" && <Form method="get" className="flex flex-wrap items-center gap-2">
+      {loaderData.view !== "paper-github" && loaderData.view !== "canaries" && loaderData.view !== "outcomes" && loaderData.view !== "economy" && <Form method="get" className="flex flex-wrap items-center gap-2">
         <input type="hidden" name="view" value={loaderData.view} />
         <Input key={sourceId ?? ""} className="!w-36" name="sourceId" aria-label="信源 ID" placeholder="信源 ID" type="number" min="1" step="1" defaultValue={sourceId ?? ""} />
         <Button type="submit">筛选</Button>

@@ -147,7 +147,7 @@ export async function scanPaperGithub(now = new Date(), readActivity = githubAct
         }
         if (channels.length >= 2) {
           const rows = await tx`INSERT INTO official_signal_alerts(repo,fingerprint,project_term,detected_at,channels)
-            VALUES (${repo},${alertFingerprint(channels)},${term},${now},${JSON.stringify(channels)}::jsonb) ON CONFLICT DO NOTHING RETURNING repo`;
+            VALUES (${repo},${alertFingerprint(channels)},${term},${now},${JSON.stringify(channels)}::text::jsonb) ON CONFLICT DO NOTHING RETURNING repo`;
           inserted += rows.length;
         }
       }

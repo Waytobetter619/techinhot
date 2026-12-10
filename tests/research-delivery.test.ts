@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
-import { closeDb } from "../packages/backend/src/db.ts";
+import { closeDb, sql } from "../packages/backend/src/db.ts";
+import { unzipSync, strFromU8 } from "fflate";
+import { scanPaperGithub } from "../modules/paper-github/signals.ts";
+import { matchOutcome } from "../modules/paper-github/outcomes.ts";
+import { recordSourceEconomy, economyList } from "../packages/backend/src/research/economy.ts";
+import { reportWord } from "../packages/backend/src/research/word.ts";
 import { groundedFindings } from "../packages/backend/src/research/analysis.ts";
 import { careerPage, jobPostings } from "../packages/backend/src/research/careers.ts";
 import { captionExcerpts } from "../packages/backend/src/research/youtube.ts";
@@ -67,4 +72,30 @@ test("report jobs persist evidence once, expose coverage, and reject stale repor
   await reviseReport(id,{version:1,body:"核对后的报告",note:"复核来源"},"editor");
   await assert.rejects(reviseReport(id,{version:1,body:"过期编辑",note:""},"other"));
   assert.equal((await readReport(id))!.revisions.length,2);
+});
+
+test("procurement and draft policy independently trigger a single alert; outcomes use later dated evidence", async () => {
+  const prev=process.env.PATENT_PROJECTS_JSON;
+  process.env.PATENT_PROJECTS_JSON=JSON.stringify({"example/thermal":"液冷技术"});
+  try {
+    const channels=["招投标分析","产业政策分析"].map(channel=>({channel,status:"ok" as const,evidence:[{
+      channel,title:"液冷技术"+(channel==="产业政策分析"?"公开征求意见":"设备采购"),at:"2026-12-09",
+      reference:channel,url:channel==="产业政策分析"?"https://example.org/draft":undefined
+    }]}));
+    const scan=()=>scanPaperGithub(now,async()=>({complete:true,commits:[]}),async()=>({prior:0,recent:[]}),async()=>channels);
+    await scan(); await scan();
+    const rows=await sql`SELECT channels FROM official_signal_alerts WHERE repo='example/thermal'`;
+    assert.equal(rows.length,1);assert.equal(rows[0]!.channels.length,2);
+    const observation={channel:"上市企业公告",status:"ok" as const,evidence:[{channel:"上市企业公告",title:"液冷技术产品发布",at:"2026-12-15",url:"https://example.org/fact",reference:"公告"}]};
+    const matched=matchOutcome("液冷技术",now,30,[observation,{channel:"投融资全景分析",status:"ok",evidence:[]}]);
+    assert.equal(matched.status,"matched");assert.equal(matched.lead,120);
+    assert.equal(matchOutcome("液冷技术",now,30,[observation]).status,"incomplete");
+    await recordSourceEconomy(now);await economyList(50,0);
+    const doc=unzipSync(reportWord("review <facts>",observation.evidence,2));
+    assert.match(strFromU8(doc["word/document.xml"]!),/review &lt;facts&gt;/);
+    assert.match(strFromU8(doc["word/document.xml"]!),/https:\/\/example.org\/fact/);
+  } finally {
+    if (prev===undefined) delete process.env.PATENT_PROJECTS_JSON;
+    else process.env.PATENT_PROJECTS_JSON=prev;
+  }
 });

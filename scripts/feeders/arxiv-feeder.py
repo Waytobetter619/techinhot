@@ -14,6 +14,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 from aslite.arxiv import parse_response
 from aslite.db import get_metas_db, get_papers_db
 from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.svm import LinearSVC
 
 CODE = re.compile(r"https?://(?:www\.)?(?:github\.com|huggingface\.co)/[\w.-]+/[\w.-]+", re.I)
 LAB = re.compile(r"\b(?:OpenAI|DeepMind|NVIDIA|DeepSeek|Stanford|Tsinghua|MIT|Microsoft Research|Meta AI)\b", re.I)
@@ -52,6 +53,18 @@ def shortlist(papers, seeds, limit):
     texts = [p["title"] + " " + p["summary"] for p in papers]
     matrix = TfidfVectorizer(stop_words="english", ngram_range=(1, 2)).fit_transform(texts + [seeds])
     similarities = (matrix[:-1] @ matrix[-1].T).toarray().ravel()
+    training = json.loads(os.getenv("ARXIV_TRAINING_JSON", "[]"))
+    if training:
+        if not isinstance(training, list) or not all(isinstance(row, dict) and isinstance(row.get("text"), str)
+                and row["text"].strip() and type(row.get("relevant")) is bool for row in training):
+            raise ValueError("ARXIV_TRAINING_JSON requires text and boolean relevant labels")
+        labels = [row["relevant"] for row in training]
+        if len(set(labels)) != 2:
+            raise ValueError("arXiv training needs both positive and negative examples")
+        vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
+        features = vectorizer.fit_transform([row["text"] for row in training])
+        classifier = LinearSVC(class_weight="balanced", random_state=0).fit(features, labels)
+        similarities = classifier.decision_function(vectorizer.transform(texts))
     ranked = []
     for p, text, similarity in zip(papers, texts, similarities):
         code = CODE.findall(text)

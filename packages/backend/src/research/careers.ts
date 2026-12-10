@@ -55,14 +55,14 @@ export async function observeCareers(website:string, now:Date): Promise<ChannelR
     const jobs = jobPostings(listing.text(),listing.url);
     if (!jobs.length) return unavailable;
     const evidence = await sql.begin(async tx => {
-      const first = await tx`INSERT INTO career_snapshots(board_url,checked_at,jobs) VALUES(${board},${now},${JSON.stringify(jobs)}::jsonb)
+      const first = await tx`INSERT INTO career_snapshots(board_url,checked_at,jobs) VALUES(${board},${now},${JSON.stringify(jobs)}::text::jsonb)
         ON CONFLICT DO NOTHING RETURNING board_url`;
       const [last] = await tx`SELECT checked_at,jobs FROM career_snapshots WHERE board_url=${board} FOR UPDATE`;
       if (!first.length && last.checked_at < now) {
         const prior = new Set((last.jobs as Opening[]).map(j=>j.url));
         for (const job of jobs.filter(j=>!prior.has(j.url))) await tx`INSERT INTO career_openings(board_url,job_url,title,first_seen)
           VALUES(${board},${job.url},${job.title},${now}) ON CONFLICT DO NOTHING`;
-        await tx`UPDATE career_snapshots SET checked_at=${now},jobs=${JSON.stringify(jobs)}::jsonb WHERE board_url=${board}`;
+        await tx`UPDATE career_snapshots SET checked_at=${now},jobs=${JSON.stringify(jobs)}::text::jsonb WHERE board_url=${board}`;
       }
       return tx`SELECT job_url,title,first_seen FROM career_openings WHERE board_url=${board}
         AND first_seen BETWEEN ${new Date(+now-30*86400000)} AND ${now} ORDER BY first_seen DESC, job_url LIMIT 100`;

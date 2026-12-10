@@ -39,7 +39,7 @@ export async function runSourceCanaries(now = new Date()) {
       result = inspectSamples(target,preview.items);
     } catch { result = { status:"unavailable", count:0, coverage:{} }; }
     await sql`INSERT INTO source_canary_results(source_id,checked_on,checked_at,status,sample_count,coverage)
-      VALUES(${target.sourceId},${now.toISOString().slice(0,10)},${now},${result.status},${result.count},${JSON.stringify(result.coverage)}::jsonb)
+      VALUES(${target.sourceId},${now.toISOString().slice(0,10)},${now},${result.status},${result.count},${JSON.stringify(result.coverage)}::text::jsonb)
       ON CONFLICT(source_id,checked_on) DO UPDATE SET checked_at=excluded.checked_at,status=excluded.status,
       sample_count=excluded.sample_count,coverage=excluded.coverage WHERE source_canary_results.checked_at <= excluded.checked_at`;
   }

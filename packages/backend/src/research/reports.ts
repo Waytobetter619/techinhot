@@ -44,7 +44,7 @@ export async function createResearch(job: ResearchJob, now = new Date(), provide
   const body = ["# " + job.topic, ...(analysis.length ? section("## 多视角研判",analysis) : []), ...section("## 近 30 天观测", lines(true)), ...section("## 过去三年历史脉络", lines(false))].join("\n");
   await sql.begin(async tx => {
     const inserted = await tx`INSERT INTO research_reports (id,topic,repo,created_by,created_at,coverage,evidence)
-      VALUES (${job.id},${job.topic},${job.repo ?? null},${job.actor},${now},${JSON.stringify(coverage)}::jsonb,${JSON.stringify(evidence)}::jsonb)
+      VALUES (${job.id},${job.topic},${job.repo ?? null},${job.actor},${now},${JSON.stringify(coverage)}::text::jsonb,${JSON.stringify(evidence)}::text::jsonb)
       ON CONFLICT (id) DO NOTHING RETURNING id`;
     if (inserted.length) await tx`INSERT INTO research_revisions(report_id,version,body,author) VALUES (${job.id},1,${body},${job.actor})`;
   });
