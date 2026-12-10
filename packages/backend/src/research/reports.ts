@@ -2,6 +2,7 @@ import { z } from "zod";
 import { sql } from "../db.ts";
 import { Conflict } from "../audit.ts";
 import { publicSignals, repoPattern } from "./public-signals.ts";
+import { relatedHistory } from "./vector.ts";
 import { assess } from "./analysis.ts";
 import { originalEvidence } from "./radar.ts";
 import { observeCareers } from "./careers.ts";
@@ -25,6 +26,7 @@ export async function createResearch(job: ResearchJob, now = new Date(), provide
     findCompany(job.topic),
   ]);
   const channels: ChannelResult[] = [...external, ...techin];
+  if (process.env.RESEARCH_VECTORS_ENABLED==="true") channels.push(await relatedHistory(job.topic,historyStart,now));
   if (job.origin) {
     const evidence = await originalEvidence(job.origin,job.repo);
     channels.push({channel:"触发事件原始证据",status:evidence.length ? "ok" : "unavailable",evidence});

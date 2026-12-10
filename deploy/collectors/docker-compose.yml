@@ -134,6 +134,16 @@ services:
       retries: 30
     restart: unless-stopped
 
+  stream-topic:
+    profiles: ["stream"]
+    image: docker.redpanda.com/redpandadata/redpanda:v25.3.4
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["rpk topic describe techinhot.ingest -X brokers=redpanda:9092 >/dev/null 2>&1 || rpk topic create techinhot.ingest -p 1 -r 1 -X brokers=redpanda:9092"]
+    networks: [collectors-net]
+    depends_on:
+      redpanda:
+        condition: service_healthy
+
   stream-ingest:
     profiles: ["stream"]
     image: docker.redpanda.com/redpandadata/connect:4.50.0
@@ -141,8 +151,8 @@ services:
     volumes: ["./stream-ingest.yaml:/pipeline.yaml:ro"]
     networks: [collectors-net]
     depends_on:
-      redpanda:
-        condition: service_healthy
+      stream-topic:
+        condition: service_completed_successfully
     environment:
       TECHINHOT_API_URL: ${TECHINHOT_API_URL:-http://host.docker.internal:3000}
       INGEST_TOKEN: ${INGEST_TOKEN:-}

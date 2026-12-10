@@ -25,7 +25,7 @@ x-backend: &backend
 
 services:
   db:
-    image: postgres:17-alpine
+    image: ${TECHINHOT_POSTGRES_IMAGE:-postgres:17-alpine}
     restart: unless-stopped
     environment:
       POSTGRES_USER: aihot

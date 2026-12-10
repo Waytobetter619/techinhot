@@ -96,4 +96,5 @@ worker 使用现有 `COLLECT_ENABLED=true` 开关。在同一环境提供有「�
 - 「信源贡献」展示可计价的 Miniflux 信源、可对比的跨源首发、首发领先时间、入选和超支记录。日级结算使用 UTC；未取得可靠成本的日期不能用于判定持续超预算。
 - 已签约渠道可由授权服务向 worker 只读挂载 `SOURCE_PARTNER_SESSIONS_FILE`。内容为 JSON 数组，每项包含 `platform`、固定 HTTPS `endpoint`、每次读取的合同估价 `priceCny` 与 `sessions`。每个会话包含 `account` 标签、ISO `expiresAt`、`header`（Authorization、Cookie 或 X-Api-Key）和 `value`。适配器向固定地址发送 GET，查询参数 `target` 为订阅地址；服务须返回带 `items` 数组的 JSON，元素包含 title、url 及可选 publishedAt、summary。后台只展示标签和有效期；变更文件后下次读取即生效。到期提醒遵守现有飞书内部通知开关。
 - 可选流式部署使用采集器 Compose 的 `stream` 和 `feeder` 两个 profile，并设置 `FEEDER_STREAM_URL=http://redpanda:8082/topics/techinhot.ingest`。Miniflux 将原始批次写入内部 Kafka 兼容日志，消费者交给站内已有预筛、入库和模型流水线。主站落库回执确认后 feeder 标记已读，重复投递按来源和条目 ID 去重。
+- 开启历史语义召回时，使用装有 pgvector 的 PostgreSQL 17 镜像，执行项目迁移后用 psql 在自动提交模式执行 `deploy/research/pgvector.sql`。设置 `RESEARCH_VECTORS_ENABLED=true`、`EMBEDDING_DIMS=1024` 及模型开关和预算。worker 分批索引近三年的历史标题，报告将向量近邻单列为相关材料。首次建索引的耗时与费用随档案量和模型计价变化。
 - arXiv 支持在采集器配置 `ARXIV_TRAINING_JSON` 传入人工标注的正反例，例如包含 `text` 和布尔 `relevant` 的对象数组。配置两类样本后启用本地 TF-IDF 与线性 SVM 排序。可选 `SOURCE_FAST_T1_ENABLED=true` 放宽高频 T1 RSS 的自动轮询下限，实际端到端时效须结合抓取与送达记录验收。
