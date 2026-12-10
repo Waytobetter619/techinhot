@@ -17,6 +17,8 @@ import { requeueFailedArticles, runsOverview } from "@aihot/backend/admin/runs";
 import { resolveDelivery } from "@aihot/backend/notify/deliver";
 import { releaseReceipt } from "@aihot/backend/operations/recover";
 import { replaceContactQr, setTargetEnabled, settingsOverview, updateBudget } from "@aihot/backend/admin/settings";
+import { randomUUID } from "node:crypto";
+import { readReport, recentReports, researchInput, editInput, reviseReport } from "@aihot/backend/research/reports";
 import { listSourceHub, sourceHubLists } from "@aihot/backend/admin/source-hub";
 import { createSource, fetchNow, listSources, previewSource, previewStoredSource, sourceDetail, updateSource } from "@aihot/backend/admin/sources";
 import { sendProblem } from "../http/respond.ts";
@@ -53,6 +55,17 @@ export function registerAdmin(app: FastifyInstance) {
     if (!job) return notFound(req, reply);
     return { state: job.state, result: job.state === "failed" ? { message: (job.output as { message?: string } | null)?.message ?? "探测失败" } : job.output };
   }));
+  app.get("/api/admin/research", adminHandler(async () => recentReports()));
+  app.post("/api/admin/research", adminHandler(async (req, reply, admin) => {
+    const input = researchInput.parse(req.body);
+    const id = randomUUID();
+    const jobId = await enqueue(QUEUES.inspectSource, { ...input, id, kind: "research", actor: actorOf(admin) });
+    return reply.code(202).send({ jobId, id });
+  }));
+  app.get("/api/admin/research/:id", adminHandler(async (req, reply) =>
+    orNotFound(req, reply, await readReport(z.uuid().parse(param(req, "id"))))));
+  app.post("/api/admin/research/:id/revisions", adminHandler(async (req, reply, admin) =>
+    orNotFound(req, reply, await reviseReport(z.uuid().parse(param(req,"id")), editInput.parse(req.body), actorOf(admin)))));
   // Sources
   app.get("/api/admin/sources", adminHandler(async (req) => {
     const f = q(req);

@@ -3,6 +3,8 @@ import type { EngineHooks } from "@aihot/backend/modules";
 import { sql } from "@aihot/backend/db";
 import { guardedFetch, requireOk, HttpStatusError } from "@aihot/backend/lib/http-fetch";
 
+import { techinTimeline } from "@aihot/backend/research/techin";
+import { alertFingerprint, officialActivity, type Activity } from "./official.ts";
 import { patentActivity, patentProjects, type PatentWindow } from "./patents.ts";
 
 const DAY = 86_400_000;
@@ -88,7 +90,7 @@ export async function githubActivity(repo: string, now: Date, read = guardedFetc
   return { commits: [], complete: false }; // A partial baseline must never produce an alert.
 }
 
-export async function scanPaperGithub(now = new Date(), readActivity = githubActivity, readPatents = patentActivity) {
+export async function scanPaperGithub(now = new Date(), readActivity = githubActivity, readPatents = patentActivity, readOfficial = techinTimeline) {
   let projects = new Map<string,string>();
   let patentConfigError: string | undefined;
   try { projects = patentProjects(); }
@@ -113,8 +115,9 @@ export async function scanPaperGithub(now = new Date(), readActivity = githubAct
       catch (error) { status = "patents: " + (error instanceof Error ? error.message.slice(0, 180) : "unavailable"); }
     }
     const patentActive = !!patent && patent.recent.length * 4 > patent.prior;
+    const official = term ? officialActivity(await readOfficial(term, new Date(+now - 35 * DAY), now, ["招投标分析","产业政策分析"]), term, now) : [];
     let snapshot: Snapshot | undefined;
-    try { if (candidates.includes(repo) || patentActive) snapshot = await readActivity(repo, now); }
+    try { if (candidates.includes(repo) || patentActive || official.length) snapshot = await readActivity(repo, now); }
     catch (error) {
       status = error instanceof Error ? error.message.slice(0, 240) : "fetch failed";
       stop = error instanceof HttpStatusError && [403, 429].includes(error.status);
@@ -131,6 +134,23 @@ export async function scanPaperGithub(now = new Date(), readActivity = githubAct
     const paperEvidence = paperActive ? recentPapers.sort((a,b) => +b.at - +a.at || a.id.localeCompare(b.id))[0] : undefined;
     const count = await sql.begin(async tx => {
       let inserted = 0;
+      if (term && official.length) {
+        const channels: Activity[] = [...official];
+        if (paperEvidence) channels.push({ channel: "arXiv", recent: recentPapers.length, prior,
+          latest: { channel: "arXiv", title: paperEvidence.title, at: paperEvidence.at.toISOString(), reference: paperEvidence.id, url: "https://arxiv.org/abs/" + paperEvidence.id } });
+        if (evidence) channels.push({ channel: "GitHub", recent: recent.length, prior: past,
+          latest: { channel: "GitHub", title: repo, at: evidence.at.toISOString(), reference: evidence.sha, url: "https://github.com/" + repo + "/commit/" + evidence.sha } });
+        if (patentActive && patent) {
+          const p = [...patent.recent].sort((a,b) => b.date.localeCompare(a.date) || a.publication.localeCompare(b.publication))[0]!;
+          channels.push({ channel: "专利", recent: patent.recent.length, prior: patent.prior,
+            latest: { channel: "专利", title: p.title, at: p.date, reference: p.publication, url: "https://patents.google.com/patent/" + p.publication } });
+        }
+        if (channels.length >= 2) {
+          const rows = await tx`INSERT INTO official_signal_alerts(repo,fingerprint,project_term,detected_at,channels)
+            VALUES (${repo},${alertFingerprint(channels)},${term},${now},${JSON.stringify(channels)}::jsonb) ON CONFLICT DO NOTHING RETURNING repo`;
+          inserted += rows.length;
+        }
+      }
       if (evidence && paperActive) {
         for (const paper of recentPapers) {
           const result = await tx`INSERT INTO paper_github_alerts

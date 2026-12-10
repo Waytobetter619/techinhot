@@ -24,12 +24,13 @@ interface Cost {
   cost_cny: number | null; native_amount: number | null; currency: string | null; cost_basis: string; included_in_metrics: boolean;
 }
 interface CrossChannelAlert {
+  channels?: { channel:string; recent:number; prior:number; latest:{title:string; reference:string; url?:string} }[];
   alert_key: string; publication: string | null; patent_title: string | null; patent_date: string | null;
   project_term: string | null; patents_7d: number | null; patents_prior_28d: number | null;
   paper_id: string | null; repo: string; paper_title: string | null; paper_at: string | null; commit_sha: string | null; commit_at: string | null;
   papers_7d: number; papers_prior_28d: number; commits_7d: number | null; commits_prior_28d: number | null; detected_at: string;
 }
-const views = { "paper-github": "跨渠道弱信号预警", metrics: "七日指标", sources: "信源主档", "sync-logs": "同步记录", costs: "成本明细" } as const;
+const views = { canaries: "字段巡检", "paper-github": "跨渠道弱信号预警", metrics: "七日指标", sources: "信源主档", "sync-logs": "同步记录", costs: "成本明细" } as const;
 type View = keyof typeof views;
 const statusLabels: Record<string, string> = {
   active: "启用", paused: "暂停", error: "异常", success: "成功", partial: "部分成功", failed: "失败",
@@ -49,6 +50,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   }
   const read = <T,>(list: View) => adminGet<Page<T>>(request, `/api/admin/source-hub/${list}?${query}`);
   switch (search.get("view")) {
+    case "canaries": return { view: "canaries" as const, ...await read<{source_id:string; checked_at:string; status:string; sample_count:number; coverage:Record<string,number>}>("canaries") };
     case "paper-github": return { view: "paper-github" as const, ...await adminGet<Page<CrossChannelAlert>>(request, `/api/admin/source-hub/cross-channel?${query}`) };
     case "sources": return { view: "sources" as const, ...await read<Source>("sources") };
     case "sync-logs": return { view: "sync-logs" as const, ...await read<Sync>("sync-logs") };
@@ -76,6 +78,11 @@ function Status({ value }: { value: string }) {
 
 function Results(data: Route.ComponentProps["loaderData"]) {
   switch (data.view) {
+    case "canaries": return <DataTable rows={data.rows} rowKey={r=>r.source_id + r.checked_at} empty="暂无字段巡检记录" columns={[
+      {key:"source",label:"信源",render:r=>r.source_id},{key:"time",label:"检查时间",render:r=><Time at={r.checked_at}/>},
+      {key:"status",label:"结果",render:r=>({passed:"通过",degraded:"字段缺失",unavailable:"采集失败"})[r.status]},
+      {key:"coverage",label:"样本和字段覆盖率",render:r=>r.sample_count + " 条 · " + Object.entries(r.coverage).map(([k,v])=> k + " " + Math.round(v*100) + "%").join(" · ")}
+    ]}/>;
     case "metrics": return <DataTable rows={data.rows} rowKey={r => r.id} empty="暂无七日指标" columns={[
       { key: "source", label: "信源", render: r => <SourceLink view="sources" id={r.id}>{r.name}</SourceLink> },
       { key: "fetched", label: "采集", align: "right", render: r => num(r.fetched_7d) },
@@ -89,14 +96,17 @@ function Results(data: Route.ComponentProps["loaderData"]) {
       { key: "at", label: "预警时间", render: r => <Time at={r.detected_at} /> },
       { key: "project", label: "关联项目", render: r => <span>{r.repo}</span> },
       { key: "evidence", label: "触发证据", render: r => <div className="space-y-2">
+        {r.channels?.map(c => <div key={c.channel}>{c.channel} · {c.latest.url ? <a className="text-accent" href={c.latest.url}>{c.latest.title}</a> : c.latest.title} · {c.latest.reference}</div>)}
         {r.publication && <div><a className="text-accent" href={`https://patents.google.com/patent/${r.publication}`}>专利 · {r.patent_title}</a><div>{r.publication} · {r.patent_date} · 匹配词 {r.project_term}</div></div>}
         {r.paper_id && <div><a className="text-accent" href={`https://arxiv.org/abs/${r.paper_id}`}>{r.paper_title}</a><div><Time at={r.paper_at} /></div></div>}
+        <Link className="text-accent" to={"/admin/research?" + new URLSearchParams({topic:r.project_term || r.repo.split("/").pop()!,repo:r.repo})}>研判此预警</Link>
         {r.commit_sha && <div><a className="text-accent" href={`https://github.com/${r.repo}/commit/${r.commit_sha}`}>{r.repo} · {r.commit_sha.slice(0,7)}</a><div><Time at={r.commit_at} /></div></div>}
       </div> },
       { key: "counts", label: "近七日 / 前四周周均", render: r => <div>
         {r.publication && <div>专利 {r.patents_7d} / {Number(r.patents_prior_28d) / 4}</div>}
-        <div>论文 {r.papers_7d} / {r.papers_prior_28d / 4}</div>
-        <div>提交 {r.commits_prior_28d === null ? "数据不完整" : `${r.commits_7d} / ${r.commits_prior_28d / 4}`}</div>
+        {r.channels?.map(c => <div key={c.channel}>{c.channel} {c.recent} / {c.prior / 4}</div>)}
+        {!r.channels && <><div>论文 {r.papers_7d} / {r.papers_prior_28d / 4}</div>
+        <div>提交 {r.commits_prior_28d === null ? "数据不完整" : `${r.commits_7d} / ${r.commits_prior_28d / 4}`}</div></>}
       </div> },
     ]} />;
     case "sources": return <DataTable rows={data.rows} rowKey={r => r.id} empty="暂无匹配的信源" columns={[
@@ -135,11 +145,12 @@ export default function SourceHub({ loaderData }: Route.ComponentProps) {
   return <AdminPage title="信源中心" actions={<ButtonLink to="/admin/sources/new">探测 / 新建信源</ButtonLink>}>
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <nav aria-label="信源中心视图" className="flex flex-wrap gap-2">
+        <ButtonLink to="/admin/research">脉络研判与报告</ButtonLink>
         {(Object.keys(views) as View[]).map(view => <Link key={view} to={viewLink(view, sourceId)}
           aria-current={loaderData.view === view ? "page" : undefined}
           className={`rounded-full px-3 py-1.5 text-[13px] ${loaderData.view === view ? "bg-ink text-bg" : "bg-surface text-ink-2 ring-1 ring-line hover:bg-bg-sunk"}`}>{views[view]}</Link>)}
       </nav>
-      {loaderData.view !== "paper-github" && <Form method="get" className="flex flex-wrap items-center gap-2">
+      {loaderData.view !== "paper-github" && loaderData.view !== "canaries" && <Form method="get" className="flex flex-wrap items-center gap-2">
         <input type="hidden" name="view" value={loaderData.view} />
         <Input key={sourceId ?? ""} className="!w-36" name="sourceId" aria-label="信源 ID" placeholder="信源 ID" type="number" min="1" step="1" defaultValue={sourceId ?? ""} />
         <Button type="submit">筛选</Button>
