@@ -14,7 +14,7 @@ async function targets() {
 
 export async function sendResearchCards() {
   if (process.env.RESEARCH_DELIVERY_ENABLED!=="true") return;
-  const rows=await sql`SELECT id,topic FROM research_reports WHERE created_at>now()-interval '1 day' ORDER BY created_at DESC LIMIT 200`;
+  const rows=await sql`SELECT id,topic FROM research_reports WHERE team_id IS NULL AND created_at>now()-interval '1 day' ORDER BY created_at DESC LIMIT 200`;
   for (const t of await targets()) {
     const hook=new URL(t.webhook);
     const allowed=t.platform==="feishu" ? hook.hostname==="open.feishu.cn" && hook.pathname.startsWith("/open-apis/bot/v2/hook/")
@@ -48,7 +48,7 @@ export async function exportFeishu(id:string,version:number) {
   if (process.env.RESEARCH_FEISHU_DOCS_ENABLED!=="true" || !process.env.RESEARCH_FEISHU_FOLDER_TOKEN)
     throw new Error("请启用飞书文档导出并配置授权目录");
   const [r]=await sql`SELECT p.topic,p.evidence,v.body FROM research_reports p JOIN research_revisions v ON v.report_id=p.id
-    WHERE p.id=${id} AND v.version=${version}`;
+    WHERE p.team_id IS NULL AND p.id=${id} AND v.version=${version}`;
   if (!r) return null;
   const token=await tenantToken();
   const claim=await sql`INSERT INTO research_deliveries(report_id,version,target,status) VALUES(${id},${version},'feishu-doc','pending') ON CONFLICT DO NOTHING RETURNING report_id`;

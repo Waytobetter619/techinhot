@@ -57,7 +57,7 @@ export function registerAdmin(app: FastifyInstance) {
     const id = z.uuid().parse(param(req, "id"));
     await ensureQueue(QUEUES.inspectSource);
     const job = await (await getBoss()).getJobById(QUEUES.inspectSource, id);
-    if (!job) return notFound(req, reply);
+    if (!job || (job.data as {team?:unknown}).team) return notFound(req, reply);
     return { state: job.state, result: job.state === "failed" ? { message: (job.output as { message?: string } | null)?.message ?? "探测失败" } : job.output };
   }));
   app.get("/api/admin/research/relations",adminHandler(async req=>{
