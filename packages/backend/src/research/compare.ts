@@ -2,12 +2,14 @@ import {randomUUID} from "node:crypto";
 import {sql} from "../db.ts";
 import {webAddress,type Evidence} from "./techin.ts";
 
-type Source={id:string;topic:string;version:number;evidence:Evidence[];coverage:{channel:string;status:string;count:number}[]};
+type Source={id:string;topic:string;version:number;body:string;evidence:Evidence[];coverage:{channel:string;status:string;count:number}[]};
 export async function compareReports(left:string,right:string,actor:string) {
   if (left===right) throw Object.assign(new Error("请选择两个不同的专题"),{statusCode:400});
   return sql.begin(async tx=>{
-    const rows=await tx<Source[]>`SELECT r.id,r.topic,r.evidence,r.coverage,max(v.version) AS version
-      FROM research_reports r JOIN research_revisions v ON r.id=v.report_id WHERE r.id IN (${left},${right}) AND (r.edition_snapshot IS NULL OR r.edition_snapshot NOT LIKE 'compare/%') GROUP BY r.id`;
+    const rows=await tx<Source[]>`SELECT r.id,r.topic,r.evidence,r.coverage,v.version,v.body
+      FROM research_reports r CROSS JOIN LATERAL (
+        SELECT version,body FROM research_revisions WHERE report_id=r.id ORDER BY version DESC LIMIT 1
+      ) v WHERE r.id IN (${left},${right}) AND (r.edition_snapshot IS NULL OR r.edition_snapshot NOT LIKE 'compare/%')`;
     const a=rows.find(r=>r.id===left),b=rows.find(r=>r.id===right);
     if (!a || !b) return null;
     const key=["compare",a.id,a.version,b.id,b.version].join("/");
@@ -20,13 +22,16 @@ export async function compareReports(left:string,right:string,actor:string) {
         coverage.push({...c,channel:(r.id===left ? "A" : "B")+" · "+r.topic+" · "+c.channel});
         lines.push(c.channel+" · "+(c.status==="unavailable"?"未取得数据":c.count+" 条"+(c.status==="limited"?"（限量）":"")));
       }
-      for (const item of r.evidence) {
-        const n=evidence.push(item);
-        lines.push(item.at.slice(0,10)+" · "+item.title+" ["+n+"]");
-      }
+      const offset=evidence.length;
+      lines.push(r.body.replace(/\[(\d+)\]/g,(citation,index)=>{
+        const n=Number(index);
+        return n>=1 && n<=r.evidence.length ? "["+(offset+n)+"]" : citation;
+      }));
+      evidence.push(...r.evidence);
     }
-    const originals=new Set(a.evidence.flatMap(e=>webAddress(e.url ?? "") ?? []));
-    const shared=new Set(b.evidence.flatMap(e=>e.url && originals.has(e.url)?[e.url]:[]));
+    const links=(r:Source)=>r.evidence.flatMap(e=>webAddress(e.url ?? "") ?? []);
+    const originals=new Set(links(a));
+    const shared=new Set(links(b).filter(url=>originals.has(url)));
     lines.push("## 共同出处",...(shared.size?[...shared]:["两个专题当前保存的证据中没有相同的原文链接。"]));
     const inserted=await tx`INSERT INTO research_reports(id,topic,created_by,created_at,evidence,coverage,edition_snapshot)
       VALUES(${id},${title},${actor},now(),${tx.json(evidence as never)},${tx.json(coverage)},${key})

@@ -8,6 +8,7 @@ export interface Evidence {
   reference: string;
   url?: string;
   relations?: {field:string;value:string}[];
+  engagement?:number;
 }
 
 export interface ChannelResult {
@@ -134,7 +135,8 @@ export function evidenceRelations(row:Record<string,string>,fields:string[]) {
     if (raw.startsWith("[")) {
       try {const list:unknown=JSON.parse(raw);if (Array.isArray(list)) values=list.filter(v=>typeof v==="string");}
       catch { /* Retain the provider's original group label. */ }
-    } else if (field.endsWith("列表") || field.endsWith("集合")) values=raw.split(/[;；、]+/);
+    } else if (field==="发明人名称列表") values=raw.split(/[;；、/]+/);
+    else if (field.endsWith("列表") || field.endsWith("集合")) values=raw.split(/[;；、]+/);
     return [...new Set(values.map(s=>s.trim()).filter(Boolean))].map(value=>({field,value}));
   });
 }

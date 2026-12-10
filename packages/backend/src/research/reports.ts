@@ -45,8 +45,11 @@ export async function createResearch(job: ResearchJob, now = new Date(), provide
   const lines = (recent: boolean) => evidence.flatMap((e,i) => (Date.parse(e.at) >= +start) === recent ?
     [e.at.slice(0,10) + " · " + e.title + " [" + (i+1) + "]",...(e.relations ?? []).map(edge=>"  "+edge.field+" · "+edge.value+" ["+(i+1)+"]")] : []);
   const section = (heading: string, rows: string[]) => [heading, ...(rows.length ? rows : ["未检索到可核对的记录。"]), ""];
+  const ranked=evidence.map((item,i)=>({item,i})).filter(({item})=>item.url && item.engagement!==undefined && Date.parse(item.at)>=+start)
+    .sort((a,b)=>b.item.engagement!-a.item.engagement! || a.i-b.i).slice(0,12)
+    .map(({item,i})=>item.title+" · "+item.engagement+"/100 · "+item.reference+" ["+(i+1)+"]");
   const analysis = await assess(job.topic,evidence,job.id);
-  const body = ["# " + job.topic, ...(analysis.length ? section("## 多视角研判",analysis) : []), ...section("## 近 30 天观测", lines(true)), ...section("## 过去三年历史脉络", lines(false))].join("\n");
+  const body = ["# " + job.topic, ...(analysis.length ? section("## 多视角研判",analysis) : []), ...(ranked.length ? section("## 近 30 天互动线索",ranked) : []), ...section("## 近 30 天观测", lines(true)), ...section("## 过去三年历史脉络", lines(false))].join("\n");
   await sql.begin(async tx => {
     const inserted = await tx`INSERT INTO research_reports (id,topic,repo,created_by,created_at,coverage,evidence)
       VALUES (${job.id},${job.topic},${job.repo ?? null},${job.actor},${now},${JSON.stringify(coverage)}::text::jsonb,${JSON.stringify(evidence)}::text::jsonb)
