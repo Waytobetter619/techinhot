@@ -2,7 +2,7 @@ import { economyList } from "../research/economy.ts";
 import { z } from "zod";
 import { sql } from "../db.ts";
 
-export const sourceHubLists = ["sources", "sync-logs", "costs", "metrics", "paper-github", "cross-channel", "canaries", "outcomes", "economy"] as const;
+export const sourceHubLists = ["sources", "sync-logs", "costs", "metrics", "paper-github", "cross-channel", "canaries", "outcomes", "economy", "sessions"] as const;
 type SourceHubList = typeof sourceHubLists[number];
 
 const positiveInteger = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().positive());
@@ -17,6 +17,7 @@ export async function listSourceHub(list: SourceHubList, query: unknown) {
   const filter = (column: "id" | "source_id") => sourceId === undefined ? sql`` : sql`WHERE ${sql(column)} = ${sourceId}`;
   const window = sql`LIMIT ${pageSize + 1} OFFSET ${(page - 1) * pageSize}`;
   const queries = {
+    sessions: () => sql`SELECT platform,account,expires_at,observed_at,expires_at>now() AS active FROM partner_session_health ORDER BY expires_at,platform,account ${window}`,
     economy: () => economyList(pageSize + 1,(page - 1) * pageSize),
     outcomes: () => sql`SELECT repo,alert_key,horizon_days,detected_at,assessed_at,status,next_event,lead_hours FROM alert_outcomes ORDER BY assessed_at DESC,repo,alert_key,horizon_days ${window}`,
     canaries: () => sql`SELECT source_id, checked_at, status, sample_count, coverage FROM source_canary_results ORDER BY checked_at DESC, source_id ${window}`,

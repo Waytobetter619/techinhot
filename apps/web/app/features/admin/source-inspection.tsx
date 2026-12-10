@@ -60,7 +60,7 @@ export function SourceInspection({ sourceId, useDraft }: {
         rule_applied: "新规则已保存，下轮采集将使用", review: "需人工复核",
       } as Record<string,string>)[result.status ?? ""]].filter(Boolean).join(" · ")}</p>
         {result.samples?.map(s => <div key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.title}</a></div>)}
-        {useDraft && draft && <Button onClick={() => useDraft(result.config ? "web_list" : "rss", draft, result.name)}>填入下方配置</Button>}</>}
+        {useDraft && draft && <Button onClick={() => useDraft(result.channelType === "json_list" ? "json_list" : result.config ? "web_list" : "rss", draft, result.name)}>填入下方配置</Button>}</>}
     </div>
   </Card>;
 }

@@ -1,6 +1,8 @@
 // External collection scripts push items here. They use the ingest token (never an admin session); with
 // INGEST_RATE_LIMIT set, each client's pushes are also limited in the process, for a site with no proxy in
 // front that limits them. The site's modules' reporting clients use the same token (authorized below).
+import { z } from "zod";
+import { receivedMinifluxEntries } from "@aihot/backend/ingest/miniflux";
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { credential } from "@aihot/backend/config";
@@ -37,6 +39,13 @@ export function unauthorized(reply: FastifyReply) {
 }
 
 export function registerIngest(app: FastifyInstance) {
+  app.post("/api/ingest/miniflux/ack",async(req,reply)=>{
+    reply.header("Cache-Control","no-store");
+    if (!authorized(req)) return unauthorized(reply);
+    const batch=z.object({sourceId:z.string().regex(/^miniflux-[1-9]\d*$/),ids:z.array(z.number().int().positive()).min(1).max(50)}).safeParse(req.body);
+    if (!batch.success) return reply.code(400).send({ok:false});
+    return {received:await receivedMinifluxEntries(batch.data.sourceId,batch.data.ids)};
+  });
   app.post("/api/ingest/history", async (req, reply) => {
     reply.header("Cache-Control", "no-store");
     if (!authorized(req)) return unauthorized(reply);

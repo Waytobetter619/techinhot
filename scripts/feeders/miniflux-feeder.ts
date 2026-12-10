@@ -17,6 +17,7 @@ const CONFIG = {
   minifluxApiKey: process.env.MINIFLUX_API_KEY || '',
   techinhotApiUrl: (process.env.TECHINHOT_API_URL || 'http://localhost:3001').replace(/\/+$/, ''),
   techinhotIngestPath: process.env.TECHINHOT_INGEST_PATH || '/api/ingest/items',
+  streamUrl: process.env.FEEDER_STREAM_URL || "",
   ingestToken: process.env.INGEST_TOKEN || '',
   pollIntervalMs: Number(process.env.FEEDER_POLL_INTERVAL_MS || 5 * 60 * 1000),
   batchSize: Number(process.env.FEEDER_BATCH_SIZE || 50),
@@ -73,11 +74,8 @@ type FeedItem = { entry: MinifluxEntry; plainText: string };
 // The ingest API accepts at most 50 items per request.
 const MAX_INGEST_ITEMS = 50;
 
-async function pushToTechinHot(feed: MinifluxFeed, items: FeedItem[], filteredIds: number[]): Promise<void> {
-  const res = await fetch(`${CONFIG.techinhotApiUrl}${CONFIG.techinhotIngestPath}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${CONFIG.ingestToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+async function pushToTechinHot(feed: MinifluxFeed, items: FeedItem[], filteredIds: number[]): Promise<void | false> {
+  const payload = {
       sourceId: `miniflux-${feed.id}`,
       sourceName: feed.title,
       miniflux: {
@@ -90,8 +88,22 @@ async function pushToTechinHot(feed: MinifluxFeed, items: FeedItem[], filteredId
         sourceName: entry.feed.title, sourceUrl: entry.feed.site_url || entry.feed.feed_url,
         category: entry.feed.category?.title || '未分类',
       })),
-    }),
-  });
+    };
+  const headers = { Authorization: "Bearer " + CONFIG.ingestToken, "Content-Type":"application/json" };
+  if (CONFIG.streamUrl) {
+    const ack = await fetch(CONFIG.techinhotApiUrl + "/api/ingest/miniflux/ack", {method:"POST",headers,redirect:"error",
+      body:JSON.stringify({sourceId:payload.sourceId,ids:payload.miniflux.passedIds}),signal:AbortSignal.timeout(12000)});
+    if (!ack.ok) throw new Error("读取入库回执失败 HTTP " + ack.status);
+    if ((await ack.json()).received === true) return;
+    const produced = await fetch(CONFIG.streamUrl, {method:"POST",redirect:"error",signal:AbortSignal.timeout(12000),
+      headers:{"Content-Type":"application/vnd.kafka.json.v2+json"},body:JSON.stringify({records:[{key:payload.sourceId,value:payload}]})});
+    if (!produced.ok) throw new Error("Redpanda 写入失败 HTTP "+produced.status);
+    const record = (await produced.json()).offsets?.[0];
+    if (!record || record.error_code || !Number.isInteger(record.offset) || record.offset<0) throw new Error("Redpanda 未确认写入");
+    // The broker is durable, but Miniflux marks read only after the ingest transaction commits.
+    return false;
+  }
+  const res = await fetch(CONFIG.techinhotApiUrl + CONFIG.techinhotIngestPath, {method:"POST",headers,body:JSON.stringify(payload),redirect:"error"});
   if (!res.ok) throw new Error(`TechinHOT 推送失败 (${res.status}): ${await res.text()}`);
 }
 
@@ -109,10 +121,10 @@ export async function runOnce(): Promise<void> {
         const filteredIds: number[] = [];
         for (const entry of batch) {
           const plainText = stripHtml(entry.content || '');
-          if (filterEntry(entry, plainText).pass) passed.push({ entry, plainText });
+          if (CONFIG.streamUrl || filterEntry(entry, plainText).pass) passed.push({ entry, plainText });
           else filteredIds.push(entry.id);
         }
-        await pushToTechinHot(feed, passed, filteredIds);
+        if (await pushToTechinHot(feed, passed, filteredIds) === false) continue;
         pushedCount += passed.length;
         filteredCount += filteredIds.length;
         const readIds = CONFIG.markFilteredAsRead ? batch.map(entry => entry.id) : passed.map(({ entry }) => entry.id);

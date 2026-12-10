@@ -19,6 +19,8 @@ import { checkAlerts, sendDigest } from "@aihot/backend/operations/alerts";
 import { recoverStaleWork } from "@aihot/backend/operations/recover";
 import { forwardPendingFeedback } from "@aihot/backend/operations/feedback";
 import { backupConfigured, runBackup } from "@aihot/backend/operations/backup";
+import { checkPartnerSessions } from "@aihot/backend/providers/licensed-feed";
+import { enqueueAssessments } from "@aihot/backend/research/schedule";
 import { recordSourceEconomy } from "@aihot/backend/research/economy";
 import { runSourceCanaries } from "@aihot/backend/sources/canary";
 import { sourceHealthWeekly } from "@aihot/backend/operations/reports";
@@ -54,6 +56,8 @@ const ENGINE_SCHEDULES: Scheduled[] = [
   ...(collecting
     ? [
         { name: "sources.schedule", cron: "* * * * *", run: () => scheduleDueSources() },
+        ...(process.env.RESEARCH_AUTO_ENABLED === "true" ? [{name:"research.high-priority",cron:"*/30 * * * *",run:()=>enqueueAssessments()}] : []),
+        { name:"sources.session-health",cron:"0 9 * * *",run:()=>checkPartnerSessions() },
         { name: "sources.canaries", cron: "10 4 * * *", run: () => runSourceCanaries() },
         { name: "sources.adapt-intervals", cron: "20 4 * * *", run: adaptIntervals },
         // X accounts quiet for a day: a renamed one is followed to its new handle (SocialData, paid per lookup).

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { previewStoredSource } from "./preview.ts";
+import { healSource } from "./self-healing-agent.ts";
+import { previewSource, previewStoredSource } from "./preview.ts";
 import { sql } from "../db.ts";
 
 const field = z.enum(["title","url","publishedAt","excerpt"]);
@@ -37,6 +38,16 @@ export async function runSourceCanaries(now = new Date()) {
       const preview = await previewStoredSource(target.sourceId);
       if (!preview) continue;
       result = inspectSamples(target,preview.items);
+      if (result.status === "degraded" && process.env.SOURCE_AUTO_HEAL_ENABLED === "true") {
+        const repaired = await healSource(target.sourceId,"worker:field-canary",async candidate=>{
+          const retry=inspectSamples(target,(await previewSource(candidate)).items);
+          return retry.status==="passed";
+        }).catch(()=>null);
+        if (repaired?.status==="rule_applied") {
+          const updated=await previewStoredSource(target.sourceId);
+          if (updated) result=inspectSamples(target,updated.items);
+        }
+      }
     } catch { result = { status:"unavailable", count:0, coverage:{} }; }
     await sql`INSERT INTO source_canary_results(source_id,checked_on,checked_at,status,sample_count,coverage)
       VALUES(${target.sourceId},${now.toISOString().slice(0,10)},${now},${result.status},${result.count},${JSON.stringify(result.coverage)}::text::jsonb)

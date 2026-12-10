@@ -115,6 +115,8 @@ jobs:
           docker compose ps
           docker compose run --rm --no-deps --entrypoint node setup scripts/smoke.ts --base http://web:3000
           docker compose exec -T db psql -U aihot -d aihot -Atc "select count(*) from sources" | grep -qx "$(node -p "require('./industry/sources.json').sources.length")"
+      - name: Optional collector stream delivery
+        run: python3 tests/collector-stream-smoke.py
       - name: Logs
         if: failure()
         run: docker compose logs --tail 80

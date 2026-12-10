@@ -1,0 +1,19 @@
+input:
+  kafka_franz:
+    seed_brokers: [redpanda:9092]
+    topics: [techinhot.ingest]
+    consumer_group: techinhot-ingest-v1
+    start_from_oldest: true
+
+output:
+  retry:
+    output:
+      http_client:
+        url: '${TECHINHOT_API_URL}/api/ingest/items'
+        verb: POST
+        headers:
+          Content-Type: application/json
+          Authorization: 'Bearer ${INGEST_TOKEN}'
+        timeout: 30s
+        follow_redirects: false
+        max_in_flight: 1

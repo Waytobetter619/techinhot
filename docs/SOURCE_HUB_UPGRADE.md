@@ -83,3 +83,17 @@ worker 使用现有 `COLLECT_ENABLED=true` 开关。在同一环境提供有「�
 后台从 `/api/admin/source-hub/cross-channel` 分页读取统一列表。旧的 `/api/admin/source-hub/paper-github` 继续提供原来的双渠道记录和字段。
 
 **真实数据回放。** 以 2026-08-05 00:00 UTC 为观察时点，Techin 对标题包含 Open3D 的 35 日查询返回一条公告：[CN122492795A](https://patents.google.com/patent/CN122492795A/zh)，公开日 2026-07-31。以完整仓库名独立读取 [Open3D 提交记录](https://github.com/isl-org/Open3D/commit/f564173db2d49aaa9c9d7244b7244df26e5a51e7)。近七日计一项专利申请、九次提交；前 28 日为零项申请、七次提交，对应周均 0 和 1.75。空论文库也生成一条预警。可复查的公告元数据和 16 个提交的哈希与时间保存在模块测试的 `open3d-patent.json`，集成测试从这些公开记录回放。计数范围仅覆盖该项目名和该仓库默认分支。
+
+## 预警、研究报告与回测
+
+正式后台的「信源中心 → 脉络研判与报告」连接当前热点排行、跨渠道预警和数据库中的报告版本。从预警发起的报告保留触发时的原始证据。管理员也可输入公开检索主题与可选的 GitHub 仓库。任务在 worker 执行；启用采集后，主题会提交至已配置的外部数据服务。报告区分近 30 天观测与历史材料，搜索只返回有限样本；未取得数据的渠道单独显示。报告可修订、添加修订说明并查看历史版本，可下载 Word、Markdown 或打印为 PDF。
+
+- Techin MCP 使用服务端的 HTTPS 地址 `TECHIN_MCP_URL` 与 `TECHIN_MCP_API_KEY`。查询涉及企业全景画像、招投标分析、产业政策分析、专利全景画像、上市企业公告和投融资全景分析。网页端只读取任务结果。企业名称、简称、信用代码或证券代码唯一精确匹配后，worker 可根据登记官网寻找招聘页；首次读到的岗位作为基线。以后查询观察到的新岗位记入报告。识别范围包括标准 JobPosting 以及 Greenhouse 和 Lever 职位链接。
+- GitHub 分别统计近 30 天新建与合并 PR。市场信号记录带更新时间和选项名的 Yes 报价。Hacker News 使用帖子创建时间。YouTube 字幕检索需要有字幕下载权限的 `YOUTUBE_CAPTIONS_ACCESS_TOKEN`，证据指向带时间点的视频。未获授权或只取到部分数据时显示渠道覆盖状态。
+- `PATENT_PROJECTS_JSON` 指定项目与监测词。招投标及政策两路按公告日期去重比较；政策仅采用带原文链接的征求意见。数量窗口不完整时跳过该渠道的计数。与独立的第二路异动相遇才生成预警。可在「预警回测」查看 30 天、90 天后匹配到的融资或上市企业公告及按日计算的领先时间。无后续匹配只表示所查数据中未找到相关记录。
+- `RESEARCH_ANALYSIS_ENABLED=true` 搭配现有模型开关启用多视角研判，每条假设要求有可点击来源和可核对的原文摘录。模型调用经过既有预算与回执。`RESEARCH_AUTO_ENABLED=true` 允许 worker 定时将近期弱信号及热榜前 5% 提交给研究任务，按触发事件去重。
+- 「字段巡检」使用 `SOURCE_CANARIES_JSON` 指定真实信源 ID、预期字段、最小样本数与覆盖率。例如 `[{"sourceId":"my-rss","fields":["title","publishedAt","excerpt"],"minSamples":2,"minCoverage":0.9}]`。使用当前采集器配置。已启用网页规则自愈时，候选规则须通过同一巡检才可写回。
+- 「信源贡献」展示可计价的 Miniflux 信源、可对比的跨源首发、首发领先时间、入选和超支记录。日级结算使用 UTC；未取得可靠成本的日期不能用于判定持续超预算。
+- 已签约渠道可由授权服务向 worker 只读挂载 `SOURCE_PARTNER_SESSIONS_FILE`。内容为 JSON 数组，每项包含 `platform`、固定 HTTPS `endpoint`、每次读取的合同估价 `priceCny` 与 `sessions`。每个会话包含 `account` 标签、ISO `expiresAt`、`header`（Authorization、Cookie 或 X-Api-Key）和 `value`。适配器向固定地址发送 GET，查询参数 `target` 为订阅地址；服务须返回带 `items` 数组的 JSON，元素包含 title、url 及可选 publishedAt、summary。后台只展示标签和有效期；变更文件后下次读取即生效。到期提醒遵守现有飞书内部通知开关。
+- 可选流式部署使用采集器 Compose 的 `stream` 和 `feeder` 两个 profile，并设置 `FEEDER_STREAM_URL=http://redpanda:8082/topics/techinhot.ingest`。Miniflux 将原始批次写入内部 Kafka 兼容日志，消费者交给站内已有预筛、入库和模型流水线。主站落库回执确认后 feeder 标记已读，重复投递按来源和条目 ID 去重。
+- arXiv 支持在采集器配置 `ARXIV_TRAINING_JSON` 传入人工标注的正反例，例如包含 `text` 和布尔 `relevant` 的对象数组。配置两类样本后启用本地 TF-IDF 与线性 SVM 排序。可选 `SOURCE_FAST_T1_ENABLED=true` 放宽高频 T1 RSS 的自动轮询下限，实际端到端时效须结合抓取与送达记录验收。

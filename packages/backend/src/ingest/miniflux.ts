@@ -12,6 +12,12 @@ export const minifluxReport = z.object({
 });
 type Report = z.infer<typeof minifluxReport>;
 
+export async function receivedMinifluxEntries(source:string,ids:number[]) {
+  const rows=await sql`SELECT e.entry_id FROM source_sync_entries e JOIN source_registry r ON r.id=e.source_id
+    WHERE r.external_feed_id=${source} AND e.pushed AND e.entry_id=ANY(${ids}::bigint[])`;
+  return ids.every(id=>rows.some(r=>Number(r.entry_id)===id));
+}
+
 export async function registerMinifluxSource(sourceId: string, name: string, report: Report) {
   return sql.begin(async tx => {
     // An operator may already have created the RSS registry row before enabling the feeder.

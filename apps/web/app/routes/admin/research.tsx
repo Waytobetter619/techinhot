@@ -37,6 +37,8 @@ function Revision({ report }: { report: Report }) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   return <Card title={report.topic}>
+    <style>{`@media print { body * {visibility:hidden} .research-print,.research-print * {visibility:visible} .research-print {display:block!important;position:absolute;inset:0 auto auto 0;width:100%;white-space:pre-wrap;color:black;background:white} }`}</style>
+    <article className="research-print hidden">{body+"\n\n证据来源 · v"+version+"\n"+bibliography}</article>
     <div className="flex flex-wrap gap-3">{report.coverage.map(c => <span key={c.channel}>{c.channel} · {c.status === "unavailable" ? "未取得数据" : c.count + " 条" + (c.status === "limited" ? "（限量）" : "")}</span>)}</div>
     <label>历史版本 <select value={version} onChange={e => {const v = report.revisions.find(r => r.version === Number(e.target.value))!; setVersion(v.version); setBody(v.body); setNote("");}}>
       {report.revisions.map(r => <option key={r.version} value={r.version}>v{r.version} · {r.author}</option>)}</select></label>

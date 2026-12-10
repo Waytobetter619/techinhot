@@ -1,3 +1,4 @@
+import { licensedListing, sessionInventory, targetPlatform } from "../providers/licensed-feed.ts";
 import { load } from "cheerio";
 import { z } from "zod";
 import { guardedFetch, requireOk } from "../lib/http-fetch.ts";
@@ -94,8 +95,14 @@ export async function probeSource(input: string) {
       const parsed = nativeFeed(feed.text(), feed.url);
       if (parsed) return { ...route, status: parsed.status, samples: parsed.samples };
     } catch { /* Keep the proposed route available for the operator to configure. */ }
-    return { ...route, note: "渠道已识别，订阅尚未取得有效预览。请检查适配器配置。" };
   }
+  const platform = targetPlatform(input);
+  if (platform && (await sessionInventory()).some(s=>s.platform===platform && s.status==="active")) {
+    const samples = await licensedListing(input,platform,"probe:"+sha256(input));
+    return {level:"L4",channelType:"json_list",status:samples.length?"preview":"empty",samples:samples.slice(0,3),
+      config:{url:input,partnerPlatform:platform,titlePaths:["title"],urlTemplate:"{raw:url}",publishedAtPath:"publishedAt",summaryPaths:["summary"]}};
+  }
+  if (route && "feedUrl" in route) return { ...route, note: "渠道已识别，订阅尚未取得有效预览。请检查适配器配置。" };
   if (route) return route;
   const url = httpUrl(input);
   if (!url) throw new Error("请输入 HTTP(S) 网页地址或 公众号:名称");

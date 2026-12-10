@@ -121,6 +121,34 @@ services:
     networks:
       - collectors-net
 
+  redpanda:
+    profiles: ["stream"]
+    image: docker.redpanda.com/redpandadata/redpanda:v25.3.4
+    command: ["redpanda", "start", "--mode", "dev-container", "--smp", "1", "--kafka-addr", "0.0.0.0:9092", "--advertise-kafka-addr", "redpanda:9092", "--pandaproxy-addr", "0.0.0.0:8082", "--advertise-pandaproxy-addr", "redpanda:8082"]
+    volumes: [stream-log:/var/lib/redpanda/data]
+    networks: [collectors-net]
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "info", "-X", "brokers=localhost:9092"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  stream-ingest:
+    profiles: ["stream"]
+    image: docker.redpanda.com/redpandadata/connect:4.50.0
+    command: ["run", "/pipeline.yaml"]
+    volumes: ["./stream-ingest.yaml:/pipeline.yaml:ro"]
+    networks: [collectors-net]
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    environment:
+      TECHINHOT_API_URL: ${TECHINHOT_API_URL:-http://host.docker.internal:3000}
+      INGEST_TOKEN: ${INGEST_TOKEN:-}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    restart: unless-stopped
+
   miniflux-feeder:
     profiles: ["feeder"]
     image: node:24-alpine
@@ -135,6 +163,7 @@ services:
       MINIFLUX_API_KEY: ${MINIFLUX_API_KEY:-}
       TECHINHOT_API_URL: ${TECHINHOT_API_URL:-http://host.docker.internal:3000}
       INGEST_TOKEN: ${INGEST_TOKEN:-}
+      FEEDER_STREAM_URL: ${FEEDER_STREAM_URL:-}
       FEEDER_WHITELIST: ${FEEDER_WHITELIST:-}
       FEEDER_BLACKLIST: ${FEEDER_BLACKLIST:-抽奖,广告,促销,优惠券,招聘启事,诚聘}
       FEEDER_MARK_FILTERED_READ: ${FEEDER_MARK_FILTERED_READ:-true}
@@ -186,6 +215,9 @@ services:
       - "host.docker.internal:host-gateway"
     networks:
       - collectors-net
+
+volumes:
+  stream-log:
 
 networks:
   collectors-net:
