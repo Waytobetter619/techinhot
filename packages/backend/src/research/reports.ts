@@ -43,7 +43,7 @@ export async function createResearch(job: ResearchJob, now = new Date(), provide
   const evidence = channels.flatMap(c => c.evidence).sort((a,b) => Date.parse(b.at) - Date.parse(a.at));
   const coverage = channels.map(c => ({ channel: c.channel, status: c.status, count: c.evidence.length }));
   const lines = (recent: boolean) => evidence.flatMap((e,i) => (Date.parse(e.at) >= +start) === recent ?
-    [e.at.slice(0,10) + " · " + e.title + " [" + (i+1) + "]"] : []);
+    [e.at.slice(0,10) + " · " + e.title + " [" + (i+1) + "]",...(e.relations ?? []).map(edge=>"  "+edge.field+" · "+edge.value+" ["+(i+1)+"]")] : []);
   const section = (heading: string, rows: string[]) => [heading, ...(rows.length ? rows : ["未检索到可核对的记录。"]), ""];
   const analysis = await assess(job.topic,evidence,job.id);
   const body = ["# " + job.topic, ...(analysis.length ? section("## 多视角研判",analysis) : []), ...section("## 近 30 天观测", lines(true)), ...section("## 过去三年历史脉络", lines(false))].join("\n");
@@ -57,7 +57,7 @@ export async function createResearch(job: ResearchJob, now = new Date(), provide
 }
 
 export async function recentReports() {
-  return sql`SELECT id, topic, repo, created_at FROM research_reports ORDER BY created_at DESC, id LIMIT 100`;
+  return sql`SELECT id, topic, repo, created_at, coalesce(edition_snapshot LIKE 'compare/%',false) AS comparison FROM research_reports ORDER BY created_at DESC, id LIMIT 100`;
 }
 
 export async function readReport(id: string) {

@@ -17,6 +17,7 @@ import { requeueFailedArticles, runsOverview } from "@aihot/backend/admin/runs";
 import { resolveDelivery } from "@aihot/backend/notify/deliver";
 import { releaseReceipt } from "@aihot/backend/operations/recover";
 import { replaceContactQr, setTargetEnabled, settingsOverview, updateBudget } from "@aihot/backend/admin/settings";
+import { compareReports, relatedEvidence } from "@aihot/backend/research/compare";
 import { listEditions, copyEdition } from "@aihot/backend/research/editions";
 import { exportFeishu } from "@aihot/backend/research/delivery";
 import { reportWord } from "@aihot/backend/research/word";
@@ -58,6 +59,14 @@ export function registerAdmin(app: FastifyInstance) {
     const job = await (await getBoss()).getJobById(QUEUES.inspectSource, id);
     if (!job) return notFound(req, reply);
     return { state: job.state, result: job.state === "failed" ? { message: (job.output as { message?: string } | null)?.message ?? "探测失败" } : job.output };
+  }));
+  app.get("/api/admin/research/relations",adminHandler(async req=>{
+    const {field,value}=z.object({field:z.string().min(1).max(100),value:z.string().min(1).max(1000)}).parse(req.query);
+    return relatedEvidence(field,value);
+  }));
+  app.post("/api/admin/research/compare",adminHandler(async(req,reply,admin)=>{
+    const {left,right}=z.object({left:z.uuid(),right:z.uuid()}).parse(req.body);
+    return orNotFound(req,reply,await compareReports(left,right,actorOf(admin)));
   }));
   app.get("/api/admin/research/editions",adminHandler(async()=>listEditions()));
   app.post("/api/admin/research/editions",adminHandler(async(req,reply,admin)=>{

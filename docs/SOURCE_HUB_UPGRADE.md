@@ -101,3 +101,5 @@ worker 使用现有 `COLLECT_ENABLED=true` 开关。在同一环境提供有「�
 - 工商主体优先按企业全称、统一社会信用代码、证券代码或唯一简称解析。已解析主体按中标单位、专利权人或获投企业字段取数，集团持股关系保留数据集、成员信用代码及观察日期。关系变化基于两次已存观察；首次抓取只建立基线。
 - `SOURCE_ECONOMY_CONTROL_ENABLED=true` 允许按日结算调整实时分析队列。持续 14 天超预算且零入选的源延后 1 小时并降低优先级；具有可核对首发和实际入选的源优先处理。硬预算由原有服务预算控制。
 - 按主题推送报告时，在 worker 配置 `RESEARCH_DELIVERY_ENABLED=true`、`RESEARCH_DELIVERY_TARGETS_FILE`。只读 JSON 文件含目标数组，每个目标需要唯一名称 name、平台 platform（feishu 或 wecom）、已授权的机器人 webhook 和 topics 字符串数组。链接回到登录后的报告；数据库留存每次投递结果，同一目标与版本不会重复发送。飞书文档导出需在 API 服务配置已有飞书应用凭据、`RESEARCH_FEISHU_DOCS_ENABLED=true` 和有写权限的目标目录 `RESEARCH_FEISHU_FOLDER_TOKEN`。网络超时后保留待核对状态。
+- 在研究后台打开一个专题，选择另一个已保存的专题，可生成单独的技术对比报告。两边分别保留渠道覆盖、原始引用及共同出处。点击专利发明人、IPC、政策发布单位等字段值，可按原始记录跳转至历史专题；同名人物仅表示各自记录中的署名。
+- 预警误报和漏报的离线核算使用 `npm run signals:evaluate -- /path/to/labels.json`。JSON 数组的每一项包含 repo、start、end、布尔 expected 和人工标注依据 basis。时间用 UTC ISO 格式，左闭右开。同仓库窗口须互不重叠，样本应独立于预警记录选取并覆盖已运行监测的时段。命令只读对照数据库中实际预警，输出混淆矩阵、精确率、召回率及分歧记录。空分母返回 null。

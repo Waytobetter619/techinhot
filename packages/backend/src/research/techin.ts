@@ -7,6 +7,7 @@ export interface Evidence {
   at: string;
   reference: string;
   url?: string;
+  relations?: {field:string;value:string}[];
 }
 
 export interface ChannelResult {
@@ -117,6 +118,27 @@ async function connect(client:Client) {
   }), {timeout:15000});
 }
 
+// Each edge retains its source field and its parent evidence record. A name alone
+// does not identify the same person across unrelated patents.
+const relationFields:Record<string,string[]>={
+  "专利全景画像":["发明人名称列表","第一专利权人名称","IPC主分类号"],
+  "产业政策分析":["发布单位","政策关联产业链节点名称集合"],
+  "招投标分析":["中标单位名称"],
+  "投融资全景分析":["获投企业名称"],
+};
+export function evidenceRelations(row:Record<string,string>,fields:string[]) {
+  return fields.flatMap(field=>{
+    const raw=row[field]?.trim();
+    if (!raw || ["-","null","[]","无","--"].includes(raw)) return [];
+    let values=[raw];
+    if (raw.startsWith("[")) {
+      try {const list:unknown=JSON.parse(raw);if (Array.isArray(list)) values=list.filter(v=>typeof v==="string");}
+      catch { /* Retain the provider's original group label. */ }
+    } else if (field.endsWith("列表") || field.endsWith("集合")) values=raw.split(/[;；、]+/);
+    return [...new Set(values.map(s=>s.trim()).filter(Boolean))].map(value=>({field,value}));
+  });
+}
+
 const datasets = [
   { name: "上市企业公告", title: "公告标题", date:"公告日期", ref:"下载源地址" },
   { name: "投融资全景分析", title:"投资事件名称", date:"投资日期", ref:"新闻来源链接" },
@@ -137,17 +159,18 @@ export async function techinTimeline(topic: string, start: Date, end: Date, name
       try {
         const ownerFields:Record<string,string>={"企业全景画像":"企业名称","招投标分析":"中标单位名称","专利全景画像":"第一专利权人名称","投融资全景分析":"获投企业名称"};
         const ownerField=company && ownerFields[d.name];
-        const fields = [d.title, d.date, d.ref];
+        const related=names ? [] : relationFields[d.name] ?? [];
+        const fields = [d.title, d.date, d.ref,...related];
         const rows:Record<string,string>[]=[];
         let complete=false;
         for (let page=1;page <= (names ? 5 : 1);page++) {
           const result = await client.callTool({ name: "query_detail", arguments: { dataset_name: d.name, fields,
-          filters: [{ field: ownerField || d.title, op: ownerField ? "=" : "like", value: ownerField ? company!.name : topic }, { field: d.date, op: "between",
+            filters: [{ field: ownerField || d.title, op: ownerField ? "=" : "like", value: ownerField ? company!.name : topic }, { field: d.date, op: "between",
             value: [start.toISOString().slice(0, 10), end.toISOString().slice(0, 10)] }],
-          sorts: [{ field: d.date, order: "desc" }], page, page_size: 30 } }, { timeout: 25000 });
-        if (result.isError) return unavailable(d.name);
-        const table = (result.structuredContent as { result?: unknown } | undefined)?.result ?? result.content.find(c => c.type === "text")?.text;
-        if (typeof table !== "string") return unavailable(d.name);
+            sorts: [{ field: d.date, order: "desc" }], page, page_size: 30 } }, { timeout: 25000 });
+          if (result.isError) return unavailable(d.name);
+          const table = (result.structuredContent as { result?: unknown } | undefined)?.result ?? result.content.find(c => c.type === "text")?.text;
+          if (typeof table !== "string") return unavailable(d.name);
           const batch=detailRows(table, fields);
           rows.push(...batch);
           if (batch.length<30) {complete=true;break;}
@@ -155,7 +178,7 @@ export async function techinTimeline(topic: string, start: Date, end: Date, name
         const evidence = rows.flatMap(row => {
           const title = row[d.title]!, at = row[d.date]!, ref = row[d.ref]!;
           if (!title || (!ownerField && !mentionsTopic(title,topic)) || !/^\d{4}-\d{2}-\d{2}$/.test(at) || at < start.toISOString().slice(0,10) || at > end.toISOString().slice(0,10)) return [];
-          return [{ channel: d.name, title, at, reference: ref && ref !== "-" ? ref : title,
+          return [{ channel: d.name, title, at, relations:evidenceRelations(row,related), reference: ref && ref !== "-" ? ref : title,
             url: webAddress(ref) ?? (d.name === "专利全景画像" && /^[A-Z]{2}[A-Z\d]+$/.test(ref) ? "https://patents.google.com/patent/" + ref : undefined) }];
         });
         return { channel: d.name, evidence, status: complete ? "ok" : "limited" } satisfies ChannelResult;

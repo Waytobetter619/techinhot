@@ -5,23 +5,26 @@ import { adminGet } from "../../lib/admin.server";
 import { useAdminAction } from "../../features/admin/action";
 import { AdminPage, Button, Card, Input, Time } from "../../features/admin/ui";
 
-interface Listing { id: string; topic: string; created_at: string }
+interface Listing { id: string; topic: string; created_at: string; comparison?:boolean }
 interface Report extends Listing {
+  edition_snapshot?:string|null;
   coverage: { channel: string; status: string; count: number }[];
-  evidence: { title: string; at: string; channel: string; reference: string; url?: string }[];
+  evidence: { title: string; at: string; channel: string; reference: string; url?: string; relations?:{field:string;value:string}[] }[];
   revisions: { version: number; body: string; author: string; note: string; saved_at: string }[];
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
   const query = new URL(request.url).searchParams;
   const id = query.get("id");
-  const [reports, report, radar, editions] = await Promise.all([
+  const field=query.get("field"),value=query.get("value");
+  const [reports, report, radar, editions, relations] = await Promise.all([
     adminGet<Listing[]>(request, "/api/admin/research"),
     id ? adminGet<Report>(request,"/api/admin/research/" + encodeURIComponent(id)) : null,
     adminGet<{hot:{topic:string;origin:string;sourceCount:number}[]; signals:{topic:string;repo:string;origin:string}[]}>(request,"/api/admin/research/radar"),
     adminGet<{kind:string;key:string;title:string;label:string}[]>(request,"/api/admin/research/editions"),
+    field && value ? adminGet<{id:string;topic:string;title:string;reference:string;at:string}[]>(request,"/api/admin/research/relations?"+new URLSearchParams({field,value})) : [],
   ]);
-  return { reports, report, radar, editions, origin:query.get("origin") ?? "", topic: query.get("topic") ?? "", repo: query.get("repo") ?? "" };
+  return { reports, report, radar, editions, relations, field, value, origin:query.get("origin") ?? "", topic: query.get("topic") ?? "", repo: query.get("repo") ?? "" };
 }
 
 function Revision({ report }: { report: Report }) {
@@ -51,13 +54,15 @@ function Revision({ report }: { report: Report }) {
       <a href={"/api/admin/research/"+report.id+"/word/"+version}>下载已存版本 Word</a><Button disabled={busy} onClick={async()=>{setExportState(await run<{status:string;external_url:string|null}>("POST","/api/admin/research/"+report.id+"/feishu/"+version,{}, {revalidate:false}));}}>生成飞书文档</Button>
       {exportState && <span>{exportState.status==="sent"?"已导出":"待核对投递状态"} {exportState.external_url && <a href={exportState.external_url}>打开文档</a>}</span>}
       <Button onClick={download}>导出 Markdown</Button><Button onClick={()=>window.print()}>打印 / PDF</Button></div>
-    <ol className="mt-4 list-decimal pl-5">{report.evidence.map((e,i) => <li key={i}>{e.url ? <a href={e.url} rel="noreferrer" target="_blank">{e.title}</a> : e.title} · {e.channel} · {e.reference}</li>)}</ol>
+    <ol className="mt-4 list-decimal pl-5">{report.evidence.map((e,i) => <li key={i}>{e.url ? <a href={e.url} rel="noreferrer" target="_blank">{e.title}</a> : e.title} · {e.channel} · {e.reference}
+      {e.relations?.map(edge=><div key={edge.field+edge.value}>{edge.field} · <Link to={"?"+new URLSearchParams({id:report.id,field:edge.field,value:edge.value})}>{edge.value}</Link></div>)}</li>)}</ol>
   </Card>;
 }
 
 export default function Research({ loaderData }: Route.ComponentProps) {
   const { reports, report } = loaderData;
   const [topic,setTopic] = useState(loaderData.topic), [repo,setRepo] = useState(loaderData.repo);
+  const [comparison,setComparison]=useState("");
   const [job,setJob] = useState(""), [status,setStatus] = useState("");
   const { run, busy } = useAdminAction();
   const navigate = useNavigate();
@@ -86,6 +91,15 @@ export default function Research({ loaderData }: Route.ComponentProps) {
       <Input aria-label="GitHub 仓库" placeholder="GitHub 仓库（可选，owner/repo）" value={repo} onChange={e=>setRepo(e.target.value)}/>
       <Button type="submit" disabled={busy || !!job}>检索并生成报告</Button></form><p role="status">{status}</p>
   </Card>{report && <Revision key={report.id + ":" + report.revisions[0].version} report={report}/>}
+    {report && !report.edition_snapshot?.startsWith("compare/") && <Card title="专题对比"><form onSubmit={async e=>{e.preventDefault();
+      const result=await run<{id:string}>("POST","/api/admin/research/compare",{left:report.id,right:comparison},{revalidate:false});
+      if (result) {setComparison("");void navigate("?id="+result.id);}
+    }}><label>与当前专题对比 <select required value={comparison} onChange={e=>setComparison(e.target.value)}><option value="">选择已保存专题</option>
+      {reports.filter(r=>r.id!==report.id && !r.comparison).map(r=><option value={r.id} key={r.id}>{r.topic}</option>)}</select></label>
+      <Button type="submit" disabled={busy || !comparison || comparison===report.id}>保存对比报告</Button></form></Card>}
+    {loaderData.field && loaderData.value && <Card title={loaderData.field+" · "+loaderData.value}>{loaderData.relations.length
+      ? loaderData.relations.map((r,i)=><p key={r.id+i}><Link to={"?id="+r.id}>{r.topic}</Link> · {r.at} · {r.title} · {r.reference}</p>)
+      : <p>暂无关联记录</p>}</Card>}
     <div className="grid gap-4 md:grid-cols-2">
       <Card title="跨渠道弱信号">{loaderData.radar.signals.length ? loaderData.radar.signals.map(s=><p key={s.repo+s.origin}><Link to={"?"+new URLSearchParams(s)}>{s.topic} · {s.repo}</Link></p>) : <p>暂无预警</p>}</Card>
       <Card title="高热产业事件">{loaderData.radar.hot.length ? loaderData.radar.hot.map(s=><p key={s.origin}><Link to={"?"+new URLSearchParams({topic:s.topic,origin:s.origin})}>{s.topic}</Link> · {s.sourceCount} 个来源</p>) : <p>暂无热点排名</p>}</Card>
