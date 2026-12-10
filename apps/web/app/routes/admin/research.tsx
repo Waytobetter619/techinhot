@@ -15,11 +15,12 @@ interface Report extends Listing {
 export async function loader({ request }: Route.LoaderArgs) {
   const query = new URL(request.url).searchParams;
   const id = query.get("id");
-  const [reports, report] = await Promise.all([
+  const [reports, report, radar] = await Promise.all([
     adminGet<Listing[]>(request, "/api/admin/research"),
     id ? adminGet<Report>(request,"/api/admin/research/" + encodeURIComponent(id)) : null,
+    adminGet<{hot:{topic:string;origin:string;sourceCount:number}[]; signals:{topic:string;repo:string;origin:string}[]}>(request,"/api/admin/research/radar"),
   ]);
-  return { reports, report, topic: query.get("topic") ?? "", repo: query.get("repo") ?? "" };
+  return { reports, report, radar, origin:query.get("origin") ?? "", topic: query.get("topic") ?? "", repo: query.get("repo") ?? "" };
 }
 
 function Revision({ report }: { report: Report }) {
@@ -43,7 +44,7 @@ function Revision({ report }: { report: Report }) {
     <textarea className="mt-3 w-full border p-3" rows={14} aria-label="报告正文" value={body} onChange={e => setBody(e.target.value)} readOnly={version !== report.revisions[0].version}/>
     <div className="flex flex-wrap gap-2"><Input value={note} onChange={e=>setNote(e.target.value)} placeholder="本次修订说明" aria-label="修订说明"/>
       <Button disabled={busy || version !== report.revisions[0].version || !body.trim()} onClick={() => void run("POST", "/api/admin/research/" + report.id + "/revisions", { version, body, note })}>保存新版本</Button>
-      <Button onClick={download}>导出 Markdown</Button><Button onClick={()=>window.print()}>打印 / PDF</Button></div>
+      <a href={"/api/admin/research/"+report.id+"/word/"+version}>下载已存版本 Word</a><Button onClick={download}>导出 Markdown</Button><Button onClick={()=>window.print()}>打印 / PDF</Button></div>
     <ol className="mt-4 list-decimal pl-5">{report.evidence.map((e,i) => <li key={i}>{e.url ? <a href={e.url} rel="noreferrer" target="_blank">{e.title}</a> : e.title} · {e.channel} · {e.reference}</li>)}</ol>
   </Card>;
 }
@@ -54,6 +55,7 @@ export default function Research({ loaderData }: Route.ComponentProps) {
   const [job,setJob] = useState(""), [status,setStatus] = useState("");
   const { run, busy } = useAdminAction();
   const navigate = useNavigate();
+  useEffect(()=>{setTopic(loaderData.topic);setRepo(loaderData.repo);},[loaderData.topic,loaderData.repo]);
   useEffect(() => {
     if (!job) return;
     const controller = new AbortController();
@@ -72,11 +74,15 @@ export default function Research({ loaderData }: Route.ComponentProps) {
     return () => {controller.abort();clearTimeout(timer);};
   },[job,navigate]);
   return <AdminPage title="脉络研判与报告"><Card title="近 30 天侦察">
-    <form className="flex flex-wrap gap-2" onSubmit={async e => {e.preventDefault();const result = await run<{jobId:string}>("POST","/api/admin/research",{topic,repo:repo.trim() || undefined},{revalidate:false});
+    <form className="flex flex-wrap gap-2" onSubmit={async e => {e.preventDefault();const result = await run<{jobId:string}>("POST","/api/admin/research",{topic,repo:repo.trim() || undefined,origin:topic===loaderData.topic && repo===loaderData.repo ? loaderData.origin || undefined : undefined},{revalidate:false});
       if (result) {setJob(result.jobId);setStatus("正在查询外部渠道和历史材料…");}}}>
       <Input aria-label="公开检索主题" placeholder="公开检索的企业或技术主题" required minLength={2} maxLength={120} value={topic} onChange={e=>setTopic(e.target.value)}/>
       <Input aria-label="GitHub 仓库" placeholder="GitHub 仓库（可选，owner/repo）" value={repo} onChange={e=>setRepo(e.target.value)}/>
       <Button type="submit" disabled={busy || !!job}>检索并生成报告</Button></form><p role="status">{status}</p>
   </Card>{report && <Revision key={report.id + ":" + report.revisions[0].version} report={report}/>}
+    <div className="grid gap-4 md:grid-cols-2">
+      <Card title="跨渠道弱信号">{loaderData.radar.signals.length ? loaderData.radar.signals.map(s=><p key={s.repo+s.origin}><Link to={"?"+new URLSearchParams(s)}>{s.topic} · {s.repo}</Link></p>) : <p>暂无预警</p>}</Card>
+      <Card title="高热产业事件">{loaderData.radar.hot.length ? loaderData.radar.hot.map(s=><p key={s.origin}><Link to={"?"+new URLSearchParams({topic:s.topic,origin:s.origin})}>{s.topic}</Link> · {s.sourceCount} 个来源</p>) : <p>暂无热点排名</p>}</Card>
+    </div>
     <Card title="已保存报告">{reports.length ? reports.map(r=><p key={r.id}><Link to={"?id="+r.id}>{r.topic}</Link> · <Time at={r.created_at}/></p>) : <p>暂无报告</p>}</Card></AdminPage>;
 }

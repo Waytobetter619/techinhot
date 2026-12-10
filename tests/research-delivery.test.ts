@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { test } from "node:test";
+import { after, test } from "node:test";
+import { closeDb } from "../packages/backend/src/db.ts";
+import { groundedFindings } from "../packages/backend/src/research/analysis.ts";
+import { careerPage, jobPostings } from "../packages/backend/src/research/careers.ts";
+import { captionExcerpts } from "../packages/backend/src/research/youtube.ts";
+import { inspectSamples } from "../packages/backend/src/sources/canary.ts";
+after(closeDb);
 import { createResearch, readReport, reviseReport } from "../packages/backend/src/research/reports.ts";
-import { detailRows } from "../packages/backend/src/research/techin.ts";
+import { detailRows, mentionsTopic } from "../packages/backend/src/research/techin.ts";
 import { markets, pullRequests } from "../packages/backend/src/research/public-signals.ts";
 import { officialActivity } from "../modules/paper-github/official.ts";
 
@@ -27,12 +33,26 @@ test("Techin responses preserve source labels and incomplete official windows ne
   const fields=["政策标题","政策原文URL","发布日期"];
   const text="| 政策标题 | 政策原文URL | 发布日期 |\n| --- | --- | --- |\n| 液冷公开征求意见 | https://example.org/draft | 2026-12-08 |\n\n_Only showing 1 row_";
   const [r]=detailRows(text,fields);
+  assert.equal(mentionsTopic("血液冷藏运输车采购项目","液冷"),false);
+  assert.equal(mentionsTopic("数据中心液冷系统设备采购","液冷"),true);
+  assert.equal(mentionsTopic("Open3DPlus","Open3D"),false);
   assert.equal(r!["发布日期"],"2026-12-08");
   assert.throws(()=>detailRows(text,fields.toReversed()));
   const e={channel:"产业政策分析",title:r!["政策标题"]!,at:r!["发布日期"]!,url:r!["政策原文URL"]!,reference:r!["政策原文URL"]!};
   const counts=officialActivity([{channel:e.channel,status:"ok",evidence:[e,e,{...e,title:"液冷通知",url:"https://example.org/non-draft"}]}],"液冷",now);
   assert.equal(counts.length,1);assert.equal(counts[0]!.recent,1);
   assert.deepEqual(officialActivity([{channel:e.channel,status:"limited",evidence:[e]}],"液冷",now),[]);
+});
+
+test("canaries, caption timestamps, career links and citations verify actual source material", () => {
+  const sample = {title:"Title",url:"https://example.org",excerpt:"",publishedAt:null};
+  assert.equal(inspectSamples({sourceId:"s",fields:["excerpt"],minSamples:1,minCoverage:1},[sample]).status,"degraded");
+  assert.deepEqual(captionExcerpts("WEBVTT\n\n00:01:15.000 --> 00:01:20.000\nResearch topic","topic"),[{text:"Research topic",seconds:75}]);
+  assert.equal(careerPage('<a href="/careers">Careers</a>',"https://example.org"),"https://example.org/careers");
+  assert.deepEqual(jobPostings('<a href="/careers">Careers</a>',"https://example.org/"),[]);
+  const job = '<script type="application/ld+json">{"@type":"JobPosting","title":"Engineer","url":"/vacancy/1"}</script>';
+  assert.equal(jobPostings(job,"https://example.org/careers")[0]?.url,"https://example.org/vacancy/1");
+  assert.throws(()=>groundedFindings({findings:[{perspective:"技术演进",hypothesis:"研判假设",quote:"缺少摘录",citation:1}]},[]));
 });
 
 test("report jobs persist evidence once, expose coverage, and reject stale report revisions", async () => {

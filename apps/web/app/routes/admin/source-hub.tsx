@@ -99,7 +99,7 @@ function Results(data: Route.ComponentProps["loaderData"]) {
         {r.channels?.map(c => <div key={c.channel}>{c.channel} · {c.latest.url ? <a className="text-accent" href={c.latest.url}>{c.latest.title}</a> : c.latest.title} · {c.latest.reference}</div>)}
         {r.publication && <div><a className="text-accent" href={`https://patents.google.com/patent/${r.publication}`}>专利 · {r.patent_title}</a><div>{r.publication} · {r.patent_date} · 匹配词 {r.project_term}</div></div>}
         {r.paper_id && <div><a className="text-accent" href={`https://arxiv.org/abs/${r.paper_id}`}>{r.paper_title}</a><div><Time at={r.paper_at} /></div></div>}
-        <Link className="text-accent" to={"/admin/research?" + new URLSearchParams({topic:r.project_term || r.repo.split("/").pop()!,repo:r.repo})}>研判此预警</Link>
+        <Link className="text-accent" to={"/admin/research?" + new URLSearchParams({topic:r.project_term || r.repo.split("/").pop()!,repo:r.repo,origin:r.alert_key})}>研判此预警</Link>
         {r.commit_sha && <div><a className="text-accent" href={`https://github.com/${r.repo}/commit/${r.commit_sha}`}>{r.repo} · {r.commit_sha.slice(0,7)}</a><div><Time at={r.commit_at} /></div></div>}
       </div> },
       { key: "counts", label: "近七日 / 前四周周均", render: r => <div>

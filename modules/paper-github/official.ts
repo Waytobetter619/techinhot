@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ChannelResult, Evidence } from "@aihot/backend/research/techin";
+import { mentionsTopic, type ChannelResult, type Evidence } from "@aihot/backend/research/techin";
 
 export type Activity = { channel: string; recent: number; prior: number; latest: Evidence };
 export function officialActivity(replies: ChannelResult[], term: string, now: Date): Activity[] {
@@ -12,7 +12,7 @@ export function officialActivity(replies: ChannelResult[], term: string, now: Da
     if (reply.status !== "ok" || !["招投标分析","产业政策分析"].includes(reply.channel)) continue;
     const records = new Map<string,Evidence>();
     for (const e of reply.evidence) {
-      if (e.at < start || e.at > boundary || !e.title.toLowerCase().includes(term.toLowerCase())) continue;
+      if (e.at < start || e.at > boundary || !mentionsTopic(e.title,term)) continue;
       if (reply.channel === "产业政策分析" && (!/征求意见|公开征求/.test(e.title) || !e.url)) continue;
       const key = e.url || e.reference;
       if (!records.has(key) || records.get(key)!.at < e.at) records.set(key,e);

@@ -14,6 +14,19 @@ export interface ChannelResult {
   status: "ok" | "unavailable" | "limited";
 }
 
+// Substring search is intentionally broad upstream. Require both ends of a match
+// to land on word boundaries before treating a title as evidence for a project.
+const segmenter = new Intl.Segmenter("zh",{granularity:"word"});
+export function mentionsTopic(title:string, topic:string) {
+  const haystack = title.normalize("NFKC").toLowerCase();
+  const needle = topic.normalize("NFKC").trim().toLowerCase();
+  if (!needle) return false;
+  const boundaries = new Set([...segmenter.segment(haystack)].map(s=>s.index));
+  boundaries.add(haystack.length);
+  for (const i of boundaries) if (haystack.startsWith(needle,i) && boundaries.has(i+needle.length)) return true;
+  return false;
+}
+
 export function webAddress(value: string): string | undefined {
   try {
     const url = new URL(value);
@@ -41,6 +54,39 @@ export function detailRows(text: string, fields: readonly string[]) {
   return rows;
 }
 
+export async function findCompany(topic:string): Promise<{name:string; website?:string; aliases:string[]} | null> {
+  if (!process.env.TECHIN_MCP_URL || !process.env.TECHIN_MCP_API_KEY) return null;
+  const client = new Client({name:"techinhot-company",version:"1.0.0"});
+  try {
+    await connect(client);
+    const fields=["企业名称","企业简称","统一社会信用代码","最新网址","证券代码"];
+    for (const key of ["企业名称","统一社会信用代码","证券代码","企业简称"]) {
+      const result=await client.callTool({name:"query_detail",arguments:{dataset_name:"企业全景画像",fields,
+        filters:[{field:key,op:"=",value:topic}],page:1,page_size:2}},{timeout:12000});
+      if (result.isError) return null;
+      const raw=result.content.find(c=>c.type==="text")?.text;
+      if (!raw) continue;
+      const rows = detailRows(raw,fields);
+      if (rows.length>1) return null;
+      const row=rows[0];
+      if (row && row[key]?.toLowerCase() === topic.toLowerCase()) {
+        const site=row["最新网址"]?.split(/[;；，,\s]/)[0] ?? "";
+        const website = site.includes(".") ? webAddress(site.includes("://") ? site : "https://" + site) : undefined;
+        return {name:row["企业名称"]!,website,aliases:[row["企业名称"],row["企业简称"]].filter((s):s is string=>!!s && s.length>=2 && s!=="null")};
+      }
+    }
+    return null;
+  } catch {return null;} finally {await client.close();}
+}
+
+async function connect(client:Client) {
+  const url = new URL(process.env.TECHIN_MCP_URL!);
+  if (url.protocol !== "https:" || url.username || url.password) throw new Error("Techin MCP requires HTTPS");
+  await client.connect(new StreamableHTTPClientTransport(url, {
+    requestInit: {headers: {"X-Techin-Api-Key":process.env.TECHIN_MCP_API_KEY!},redirect:"error"},
+  }), {timeout:15000});
+}
+
 const datasets = [
   { name: "招投标分析", title: "招投标公告标题", date: "招投标公告发布日期", ref: "项目编号" },
   { name: "产业政策分析", title: "政策标题", date: "发布日期", ref: "政策原文URL" },
@@ -54,11 +100,7 @@ export async function techinTimeline(topic: string, start: Date, end: Date, name
   if (!process.env.TECHIN_MCP_URL || !process.env.TECHIN_MCP_API_KEY) return selected.map(d => unavailable(d.name));
   const client = new Client({ name: "techinhot-research", version: "1.0.0" });
   try {
-    const url = new URL(process.env.TECHIN_MCP_URL);
-    if (url.protocol !== "https:" || url.username || url.password) throw new Error("Techin MCP requires HTTPS");
-    await client.connect(new StreamableHTTPClientTransport(url, {
-      requestInit: { headers: { "X-Techin-Api-Key": process.env.TECHIN_MCP_API_KEY }, redirect: "error" },
-    }), { timeout: 15000 });
+    await connect(client);
     return await Promise.all(selected.map(async d => {
       try {
         const fields = [d.title, d.date, d.ref];
@@ -72,7 +114,7 @@ export async function techinTimeline(topic: string, start: Date, end: Date, name
         const rows = detailRows(table, fields);
         const evidence = rows.flatMap(row => {
           const title = row[d.title]!, at = row[d.date]!, ref = row[d.ref]!;
-          if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(at) || at < start.toISOString().slice(0,10) || at > end.toISOString().slice(0,10)) return [];
+          if (!title || !mentionsTopic(title,topic) || !/^\d{4}-\d{2}-\d{2}$/.test(at) || at < start.toISOString().slice(0,10) || at > end.toISOString().slice(0,10)) return [];
           return [{ channel: d.name, title, at, reference: ref && ref !== "-" ? ref : title,
             url: webAddress(ref) ?? (d.name === "专利全景画像" && /^[A-Z]{2}[A-Z\d]+$/.test(ref) ? "https://patents.google.com/patent/" + ref : undefined) }];
         });
