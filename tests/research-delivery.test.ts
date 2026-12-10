@@ -41,7 +41,7 @@ test("research reads dated PR counts independently and checks market outcome lab
   assert.equal(hn?.engagement,20);
   const [repo]=await activeRepositories("topic",start,now,async()=>({incomplete_results:false,items:[{full_name:"sample/project",description:null,pushed_at:now.toISOString(),stargazers_count:90}]}));
   assert.equal(repo?.engagement,44);
-  const prices = await markets("topic",start,now,async()=>({events:[{slug:"example",markets:[row,{...row,updatedAt:"2020-01-01"}]}]}));
+  const prices = await markets("topic",start,now,async()=>({events:[{slug:"example",markets:[row,{...row,updatedAt:"2020-01-01"},{...row,outcomePrices:null},{...row,outcomes:"incomplete"}]}]}));
   assert.equal(prices.length,1);assert.match(prices[0]!.reference,/20.0%/);
 });
 

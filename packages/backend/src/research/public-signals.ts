@@ -40,13 +40,19 @@ export async function markets(topic: string, start: Date, end: Date, read = read
   const url = new URL("https://gamma-api.polymarket.com/public-search");
   url.search = new URLSearchParams({ q: topic, limit_per_type: "10" }).toString();
   const market = z.object({ question: z.string(), outcomes: z.string(), outcomePrices: z.string(), updatedAt:z.string(),volumeNum:z.number().nonnegative().nullish() });
-  const data = z.object({ events: z.array(z.object({ slug: z.string(), markets: z.array(market).optional() })).nullish() }).parse(await read(url));
+  const data = z.object({ events: z.array(z.object({ slug: z.string(), markets: z.array(z.unknown()).nullish() })).nullish() }).parse(await read(url));
   const evidence: Evidence[] = [];
   for (const event of data.events ?? []) {
-    for (const item of event.markets ?? []) {
+    for (const raw of event.markets ?? []) {
+      const parsed=market.safeParse(raw);
+      if (!parsed.success) continue;
+      const item=parsed.data;
       if (!(Date.parse(item.updatedAt) >= +start && Date.parse(item.updatedAt) <= +end)) continue;
-      const labels = z.array(z.string()).parse(JSON.parse(item.outcomes));
-      const prices = z.array(z.union([z.number(),z.string().min(1)])).parse(JSON.parse(item.outcomePrices));
+      let labels:string[],prices:(number|string)[];
+      try {
+        labels=z.array(z.string()).parse(JSON.parse(item.outcomes));
+        prices=z.array(z.union([z.number(),z.string().trim().min(1)])).parse(JSON.parse(item.outcomePrices));
+      } catch {continue;}
       const yes = labels.findIndex(label => label.toLowerCase() === "yes");
       const probability = Number(prices[yes]);
       if (yes < 0 || prices.length !== labels.length || !Number.isFinite(probability) || probability < 0 || probability > 1) continue;
