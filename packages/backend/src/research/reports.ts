@@ -2,6 +2,9 @@ import { z } from "zod";
 import { sql } from "../db.ts";
 import { Conflict } from "../audit.ts";
 import { publicSignals, repoPattern } from "./public-signals.ts";
+import { teamBilling } from "../teams/budget.ts";
+import { sourceEvidence } from "../teams/workspace.ts";
+import { listedCondition } from "../publication/scope.ts";
 import { relatedHistory } from "./vector.ts";
 import { assess } from "./analysis.ts";
 import { originalEvidence } from "./radar.ts";
@@ -10,10 +13,18 @@ import { companyRelations, findCompany, techinTimeline, webAddress, type Channel
 
 const DAY = 86400000;
 export const researchInput = z.object({ topic: z.string().trim().min(2).max(120), repo: z.string().trim().regex(repoPattern).optional(), origin:z.string().regex(/^(story|official|patent|paper)\/[\w.-]+$/).max(180).optional() });
-export type ResearchJob = z.infer<typeof researchInput> & { kind: "research"; id: string; actor: string };
+export type ResearchJob = z.infer<typeof researchInput> & { kind: "research"; id: string; actor: string; team?:{id:string;memberId:string;sourceIds:string[]} };
 
 export async function createResearch(job: ResearchJob, now = new Date(), providers = { techinTimeline, publicSignals }) {
-  if ((await sql`SELECT 1 FROM research_reports WHERE id=${job.id}`).length) return { id: job.id };
+  return teamBilling.run(job.team?.id,async()=>{
+    if (job.team && !(await sql`SELECT 1 FROM team_members WHERE id=${job.team.memberId} AND team_id=${job.team.id} AND role='editor' AND revoked_at IS NULL`).length) throw new Error("团队编辑权限已失效");
+    return buildResearch(job,now,providers);
+  });
+}
+
+async function buildResearch(job:ResearchJob,now:Date,providers:{techinTimeline:typeof techinTimeline;publicSignals:typeof publicSignals}) {
+  const team=job.team?.id ?? null;
+  if ((await sql`SELECT 1 FROM research_reports WHERE id=${job.id} AND team_id IS NOT DISTINCT FROM ${team}::uuid`).length) return { id: job.id };
   const start = new Date(+now - 30 * DAY);
   const historyStart = new Date(now);
   historyStart.setUTCFullYear(historyStart.getUTCFullYear() - 3);
@@ -22,6 +33,7 @@ export async function createResearch(job: ResearchJob, now = new Date(), provide
   const [external, techin, articles, history] = await Promise.all([
     providers.publicSignals(job.topic, job.repo, start, now), providers.techinTimeline(job.topic, historyStart, now,undefined,company),
     sql`SELECT title, url, published_at AS at, source_id FROM articles WHERE published_at BETWEEN ${start} AND ${now}
+      ${team ? sql`AND EXISTS (SELECT 1 FROM publications p WHERE p.article_id=articles.id AND ${listedCondition(now)})` : sql``}
       AND EXISTS (SELECT 1 FROM unnest(${terms}::text[]) AS t(term) WHERE position(lower(t.term) in lower(title)) > 0) ORDER BY published_at DESC, id LIMIT 31`,
     sql`SELECT title, url, published_at AS at, source_id FROM techin_history WHERE published_at BETWEEN ${historyStart} AND ${now}
       AND EXISTS (SELECT 1 FROM unnest(${terms}::text[]) AS t(term) WHERE position(lower(t.term) in lower(title)) > 0) ORDER BY published_at DESC, url_key LIMIT 31`,
@@ -29,6 +41,7 @@ export async function createResearch(job: ResearchJob, now = new Date(), provide
   ]);
   const channels: ChannelResult[] = [...external, ...techin];
   if (process.env.RESEARCH_VECTORS_ENABLED==="true") channels.push(await relatedHistory(job.topic,historyStart,now));
+  if (job.team) channels.push(...await sourceEvidence(job.team.id,job.team.sourceIds,now));
   if (job.origin) {
     const evidence = await originalEvidence(job.origin,job.repo);
     channels.push({channel:"触发事件原始证据",status:evidence.length ? "ok" : "unavailable",evidence});
@@ -51,29 +64,29 @@ export async function createResearch(job: ResearchJob, now = new Date(), provide
   const analysis = await assess(job.topic,evidence,job.id);
   const body = ["# " + job.topic, ...(analysis.length ? section("## 多视角研判",analysis) : []), ...(ranked.length ? section("## 近 30 天互动线索",ranked) : []), ...section("## 近 30 天观测", lines(true)), ...section("## 过去三年历史脉络", lines(false))].join("\n");
   await sql.begin(async tx => {
-    const inserted = await tx`INSERT INTO research_reports (id,topic,repo,created_by,created_at,coverage,evidence)
-      VALUES (${job.id},${job.topic},${job.repo ?? null},${job.actor},${now},${JSON.stringify(coverage)}::text::jsonb,${JSON.stringify(evidence)}::text::jsonb)
+    const inserted = await tx`INSERT INTO research_reports (id,team_id,topic,repo,created_by,created_at,coverage,evidence)
+      VALUES (${job.id},${team},${job.topic},${job.repo ?? null},${job.actor},${now},${JSON.stringify(coverage)}::text::jsonb,${JSON.stringify(evidence)}::text::jsonb)
       ON CONFLICT (id) DO NOTHING RETURNING id`;
     if (inserted.length) await tx`INSERT INTO research_revisions(report_id,version,body,author) VALUES (${job.id},1,${body},${job.actor})`;
   });
   return { id: job.id };
 }
 
-export async function recentReports() {
-  return sql`SELECT id, topic, repo, created_at, coalesce(edition_snapshot LIKE 'compare/%',false) AS comparison FROM research_reports ORDER BY created_at DESC, id LIMIT 100`;
+export async function recentReports(team:string|null=null) {
+  return sql`SELECT id, topic, repo, created_at, coalesce(edition_snapshot LIKE 'compare/%',false) AS comparison FROM research_reports WHERE team_id IS NOT DISTINCT FROM ${team}::uuid ORDER BY created_at DESC, id LIMIT 100`;
 }
 
-export async function readReport(id: string) {
-  const [report] = await sql`SELECT * FROM research_reports WHERE id=${id}`;
+export async function readReport(id: string,team:string|null=null) {
+  const [report] = await sql`SELECT * FROM research_reports WHERE id=${id} AND team_id IS NOT DISTINCT FROM ${team}::uuid`;
   if (!report) return null;
   const revisions = await sql`SELECT version, body, author, note, saved_at FROM research_revisions WHERE report_id=${id} ORDER BY version DESC`;
   return { ...report, evidence: report.evidence, revisions };
 }
 
 export const editInput = z.object({ version: z.number().int().positive(), body: z.string().trim().min(1).max(120000), note: z.string().trim().max(2000).default("") });
-export async function reviseReport(id: string, input: z.infer<typeof editInput>, author: string) {
+export async function reviseReport(id: string, input: z.infer<typeof editInput>, author: string,team:string|null=null) {
   return sql.begin(async tx => {
-    if (!(await tx`SELECT id FROM research_reports WHERE id=${id} FOR UPDATE`).length) return null;
+    if (!(await tx`SELECT id FROM research_reports WHERE id=${id} AND team_id IS NOT DISTINCT FROM ${team}::uuid FOR UPDATE`).length) return null;
     const [last] = await tx`SELECT version, body, note, author FROM research_revisions WHERE report_id=${id} ORDER BY version DESC LIMIT 1`;
     if (last.version === input.version + 1 && last.body === input.body && last.note === input.note && last.author === author) return { version: last.version };
     if (last.version !== input.version) throw new Conflict("报告已更新，请核对最新版本后再保存");

@@ -9,6 +9,7 @@ import { serverModules } from "@aihot/backend/modules";
 import { registerSite } from "./routes/site.ts";
 import { registerOg } from "./routes/og.ts";
 import { registerAdminAuth } from "./routes/admin-auth.ts";
+import { registerTeams } from "./routes/teams.ts";
 import { registerAdmin } from "./routes/admin.ts";
 import { registerIngest } from "./routes/ingest.ts";
 import { registerV1, registerV1Fallbacks } from "./routes/v1.ts";
@@ -94,7 +95,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerOg(app);
   registerAdminAuth(app);
   // The admin pages' API, on a site that has the pages; signing in serves every site.
-  if (ADMIN) registerAdmin(app);
+  if (ADMIN) { registerAdmin(app); registerTeams(app); }
   registerIngest(app);
   registerV1(app);
   registerAgent(app);

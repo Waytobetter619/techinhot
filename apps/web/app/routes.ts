@@ -39,6 +39,7 @@ export default [
   route("starred", "routes/starred.tsx"),
   route("agent", "routes/agent.tsx"),
   ...modulePages,
+  route("team", "routes/team.tsx"),
   route("admin/login", "routes/admin-login.tsx"),
   // A site without admin pages (null ADMIN settings) answers 404 here (the layout); signing in serves every site.
   layout("routes/admin/layout.tsx", { id: "admin-layout" }, [
@@ -55,6 +56,7 @@ export default [
     route("admin/models", "routes/admin/models.tsx"),
     route("admin/selectbench", "routes/admin/selectbench.tsx"),
     route("admin/selectbench/:runId", "routes/admin/selectbench-run.tsx"),
+    route("admin/teams", "routes/admin/teams.tsx"),
     route("admin/settings", "routes/admin/settings.tsx"),
     route("admin/audit", "routes/admin/audit.tsx"),
   ]),

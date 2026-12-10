@@ -9,6 +9,7 @@
 //    unknown for billing and is not automatically released or sent again.
 import { sql, type Db } from "../db.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
+import { billedTokens, reserveTeamAttempt, teamBilling } from "../teams/budget.ts";
 import { shutdownSignal } from "../lib/shutdown.ts";
 
 /** The text of a spent budget's error; with `%` for both parts it is the LIKE pattern that finds every saved one. */
@@ -180,7 +181,8 @@ const PENDING_STALE_MS = 10 * 60 * 1000;
 
 export function logicalKeyFor(req: ReceiptRequest): string {
   const identity = sha256(stableJson(req.identity));
-  return [req.service, req.purpose, req.model ?? "-", identity, req.attemptTag ?? "0"].join(":");
+  const team = teamBilling.getStore();
+  return [...(team ? ["team",team] : []),req.service, req.purpose, req.model ?? "-", identity, req.attemptTag ?? "0"].join(":");
 }
 
 export async function receiptState(req: ReceiptRequest): Promise<string | null> {
@@ -315,6 +317,7 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
     await sql.begin(async (tx) => {
       await tx`UPDATE receipts SET status = ${status}, error = ${message}, updated_at = now() WHERE id = ${receiptId}`;
       await tx`UPDATE receipt_attempts SET status = ${status}, error = ${message}, latency_ms = ${Math.round(performance.now() - started)}, finished_at = now() WHERE id = ${attemptId}`;
+      if (teamBilling.getStore() && status === "failed") await tx`UPDATE team_token_attempts SET charged=0 WHERE attempt_id=${attemptId}`;
       if (spendingRefused) await stopForRefusal(tx, providerStopKey(req.service, req.model));
     });
     // The first transport failure needs the same durable identity as a later unknown-result retry.
@@ -341,6 +344,7 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
         cost = ${outcome.cost?.amount ?? null}, currency = ${outcome.cost?.currency ?? null}, cost_basis = ${outcome.cost?.basis ?? null},
         latency_ms = ${Math.round(performance.now() - started)}, finished_at = now()
       WHERE id = ${attemptId}`;
+    if (teamBilling.getStore()) await tx`UPDATE team_token_attempts SET charged=${billedTokens(outcome.usage)} WHERE attempt_id=${attemptId}`;
     // A real answer is the only proof that access is back; it releases a stop without waiting for it.
     await clearStop(tx, providerStopKey(req.service, req.model), attemptId);
   });
@@ -351,6 +355,8 @@ async function startAttempt(tx: Db, receiptId: number, attempt: number, req: Rec
   const [row] = await tx<{ id: number }[]>`
     INSERT INTO receipt_attempts (receipt_id, attempt, service, model, status) VALUES (${receiptId}, ${attempt}, ${req.service}, ${req.model ?? null}, 'pending')
     RETURNING id`;
+  const team = teamBilling.getStore();
+  if (team) await reserveTeamAttempt(tx,team,req.service,req.model,row!.id);
   return row!.id;
 }
 

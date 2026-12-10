@@ -1,5 +1,6 @@
 import { sql } from "../db.ts";
 import { sha256 } from "../lib/ids.ts";
+import { TeamBudgetError } from "../teams/budget.ts";
 import { embedBatch, EMBEDDING_DIMS, EMBEDDING_MODEL, embeddingsAvailable } from "../providers/embeddings.ts";
 import { completeReceipt } from "../providers/receipts.ts";
 import { webAddress, type ChannelResult } from "./techin.ts";
@@ -40,5 +41,8 @@ export async function relatedHistory(topic:string,start:Date,end:Date):Promise<C
     await completeReceipt(sql,receiptId);
     return {channel,status:"ok",evidence:rows.map(r=>({channel,title:r.title,at:r.published_at.toISOString(),
       reference:r.source_id+" · 语义相关材料",url:webAddress(r.url)}))};
-  } catch {return {channel,status:"unavailable",evidence:[]};}
+  } catch (error) {
+    if (error instanceof TeamBudgetError) throw error;
+    return {channel,status:"unavailable",evidence:[]};
+  }
 }

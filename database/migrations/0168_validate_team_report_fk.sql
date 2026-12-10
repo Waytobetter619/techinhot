@@ -1,0 +1,1 @@
+ALTER TABLE research_reports VALIDATE CONSTRAINT research_report_team_fk;

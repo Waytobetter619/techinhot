@@ -101,7 +101,7 @@ function TargetToggle({ t }: { t: AdminSettings["targets"][number] }) {
 
 export default function SettingsAdmin({ loaderData: s }: Route.ComponentProps) {
   return (
-    <AdminPage title="设置" subtitle="不改代码即可替换的运营设置。每次修改都写入审计记录。">
+    <AdminPage title="设置" actions={<a href="/admin/teams">团队权限与月度预算</a>} subtitle="不改代码即可替换的运营设置。每次修改都写入审计记录。">
       <div className="grid gap-5 xl:grid-cols-2">
         <Card title="关于页二维码">
           <div className="space-y-5">
