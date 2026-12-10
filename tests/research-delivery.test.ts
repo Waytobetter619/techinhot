@@ -6,6 +6,7 @@ import { unzipSync, strFromU8 } from "fflate";
 import { scanPaperGithub } from "../modules/paper-github/signals.ts";
 import { matchOutcome } from "../modules/paper-github/outcomes.ts";
 import { recordSourceEconomy, economyList } from "../packages/backend/src/research/economy.ts";
+import { copyEdition } from "../packages/backend/src/research/editions.ts";
 import { reportWord } from "../packages/backend/src/research/word.ts";
 import { groundedFindings } from "../packages/backend/src/research/analysis.ts";
 import { careerPage, jobPostings } from "../packages/backend/src/research/careers.ts";
@@ -72,6 +73,19 @@ test("report jobs persist evidence once, expose coverage, and reject stale repor
   await reviseReport(id,{version:1,body:"核对后的报告",note:"复核来源"},"editor");
   await assert.rejects(reviseReport(id,{version:1,body:"过期编辑",note:""},"other"));
   assert.equal((await readReport(id))!.revisions.length,2);
+});
+
+test("concurrent edition copies keep the source issue and one editable evidence snapshot",async()=>{
+  const content={kind:"weekly",title:"产业周报",overview:"本期观察",themes:[{heading:"开源",summary:"技术变化",storyRefs:[{
+    itemId:"archived-proof",title:"开源实测",sourceName:"上游",sourceUrl:"https://example.org/proof",firstParty:true
+  }]}]};
+  await sql`INSERT INTO reports(kind,key,window_start,window_end,content,generated_at) VALUES
+    ('weekly','2026-W01',now(),now(),${sql.json(content)},now())`;
+  const copies=await Promise.all([copyEdition("weekly","2026-W01","editor"),copyEdition("weekly","2026-W01","editor")]);
+  assert.ok(copies[0]);assert.equal(copies[0].id,copies[1]?.id);
+  const saved=await readReport(copies[0].id);
+  assert.equal(saved?.revisions.length,1);assert.match(saved!.revisions[0]!.body,/开源实测/);
+  assert.equal(saved!.evidence[0].url,"https://example.org/proof");
 });
 
 test("procurement and draft policy independently trigger a single alert; outcomes use later dated evidence", async () => {

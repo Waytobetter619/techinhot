@@ -98,3 +98,6 @@ worker 使用现有 `COLLECT_ENABLED=true` 开关。在同一环境提供有「�
 - 可选流式部署使用采集器 Compose 的 `stream` 和 `feeder` 两个 profile，并设置 `FEEDER_STREAM_URL=http://redpanda:8082/topics/techinhot.ingest`。Miniflux 将原始批次写入内部 Kafka 兼容日志，消费者交给站内已有预筛、入库和模型流水线。主站落库回执确认后 feeder 标记已读，重复投递按来源和条目 ID 去重。
 - 开启历史语义召回时，使用装有 pgvector 的 PostgreSQL 17 镜像，执行项目迁移后用 psql 在自动提交模式执行 `deploy/research/pgvector.sql`。设置 `RESEARCH_VECTORS_ENABLED=true`、`EMBEDDING_DIMS=1024` 及模型开关和预算。worker 分批索引近三年的历史标题，报告将向量近邻单列为相关材料。首次建索引的耗时与费用随档案量和模型计价变化。
 - arXiv 支持在采集器配置 `ARXIV_TRAINING_JSON` 传入人工标注的正反例，例如包含 `text` 和布尔 `relevant` 的对象数组。配置两类样本后启用本地 TF-IDF 与线性 SVM 排序。可选 `SOURCE_FAST_T1_ENABLED=true` 放宽高频 T1 RSS 的自动轮询下限，实际端到端时效须结合抓取与送达记录验收。
+- 工商主体优先按企业全称、统一社会信用代码、证券代码或唯一简称解析。已解析主体按中标单位、专利权人或获投企业字段取数，集团持股关系保留数据集、成员信用代码及观察日期。关系变化基于两次已存观察；首次抓取只建立基线。
+- `SOURCE_ECONOMY_CONTROL_ENABLED=true` 允许按日结算调整实时分析队列。持续 14 天超预算且零入选的源延后 1 小时并降低优先级；具有可核对首发和实际入选的源优先处理。硬预算由原有服务预算控制。
+- 按主题推送报告时，在 worker 配置 `RESEARCH_DELIVERY_ENABLED=true`、`RESEARCH_DELIVERY_TARGETS_FILE`。只读 JSON 文件含目标数组，每个目标需要唯一名称 name、平台 platform（feishu 或 wecom）、已授权的机器人 webhook 和 topics 字符串数组。链接回到登录后的报告；数据库留存每次投递结果，同一目标与版本不会重复发送。飞书文档导出需在 API 服务配置已有飞书应用凭据、`RESEARCH_FEISHU_DOCS_ENABLED=true` 和有写权限的目标目录 `RESEARCH_FEISHU_FOLDER_TOKEN`。网络超时后保留待核对状态。

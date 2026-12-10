@@ -17,6 +17,8 @@ import { requeueFailedArticles, runsOverview } from "@aihot/backend/admin/runs";
 import { resolveDelivery } from "@aihot/backend/notify/deliver";
 import { releaseReceipt } from "@aihot/backend/operations/recover";
 import { replaceContactQr, setTargetEnabled, settingsOverview, updateBudget } from "@aihot/backend/admin/settings";
+import { listEditions, copyEdition } from "@aihot/backend/research/editions";
+import { exportFeishu } from "@aihot/backend/research/delivery";
 import { reportWord } from "@aihot/backend/research/word";
 import { readRadar } from "@aihot/backend/research/radar";
 import { randomUUID } from "node:crypto";
@@ -57,6 +59,11 @@ export function registerAdmin(app: FastifyInstance) {
     if (!job) return notFound(req, reply);
     return { state: job.state, result: job.state === "failed" ? { message: (job.output as { message?: string } | null)?.message ?? "探测失败" } : job.output };
   }));
+  app.get("/api/admin/research/editions",adminHandler(async()=>listEditions()));
+  app.post("/api/admin/research/editions",adminHandler(async(req,reply,admin)=>{
+    const {kind,key}=z.object({kind:z.enum(["daily","weekly","monthly"]),key:z.string().regex(/^[0-9Ww-]{6,12}$/)}).parse(req.body);
+    return orNotFound(req,reply,await copyEdition(kind,key,actorOf(admin)));
+  }));
   app.get("/api/admin/research/radar", adminHandler(async () => readRadar()));
   app.get("/api/admin/research", adminHandler(async () => recentReports()));
   app.post("/api/admin/research", adminHandler(async (req, reply, admin) => {
@@ -67,6 +74,8 @@ export function registerAdmin(app: FastifyInstance) {
   }));
   app.get("/api/admin/research/:id", adminHandler(async (req, reply) =>
     orNotFound(req, reply, await readReport(z.uuid().parse(param(req, "id"))))));
+  app.post("/api/admin/research/:id/feishu/:version",adminHandler(async(req,reply)=>orNotFound(req,reply,
+    await exportFeishu(z.uuid().parse(param(req,"id")),z.coerce.number().int().positive().parse(param(req,"version"))))));
   app.get("/api/admin/research/:id/word/:version", adminHandler(async (req, reply) => {
     const id=z.uuid().parse(param(req,"id"));
     const version=z.coerce.number().int().positive().parse(param(req,"version"));

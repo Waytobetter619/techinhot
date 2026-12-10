@@ -6,7 +6,7 @@ import { relatedHistory } from "./vector.ts";
 import { assess } from "./analysis.ts";
 import { originalEvidence } from "./radar.ts";
 import { observeCareers } from "./careers.ts";
-import { findCompany, techinTimeline, webAddress, type ChannelResult } from "./techin.ts";
+import { companyRelations, findCompany, techinTimeline, webAddress, type ChannelResult } from "./techin.ts";
 
 const DAY = 86400000;
 export const researchInput = z.object({ topic: z.string().trim().min(2).max(120), repo: z.string().trim().regex(repoPattern).optional(), origin:z.string().regex(/^(story|official|patent|paper)\/[\w.-]+$/).max(180).optional() });
@@ -17,13 +17,15 @@ export async function createResearch(job: ResearchJob, now = new Date(), provide
   const start = new Date(+now - 30 * DAY);
   const historyStart = new Date(now);
   historyStart.setUTCFullYear(historyStart.getUTCFullYear() - 3);
-  const [external, techin, articles, history, company] = await Promise.all([
-    providers.publicSignals(job.topic, job.repo, start, now), providers.techinTimeline(job.topic, historyStart, now),
+  const company=await findCompany(job.topic);
+  const terms=[...new Set([job.topic,...company?.aliases ?? []])];
+  const [external, techin, articles, history] = await Promise.all([
+    providers.publicSignals(job.topic, job.repo, start, now), providers.techinTimeline(job.topic, historyStart, now,undefined,company),
     sql`SELECT title, url, published_at AS at, source_id FROM articles WHERE published_at BETWEEN ${start} AND ${now}
-      AND position(lower(${job.topic}) in lower(title)) > 0 ORDER BY published_at DESC, id LIMIT 31`,
+      AND EXISTS (SELECT 1 FROM unnest(${terms}::text[]) AS t(term) WHERE position(lower(t.term) in lower(title)) > 0) ORDER BY published_at DESC, id LIMIT 31`,
     sql`SELECT title, url, published_at AS at, source_id FROM techin_history WHERE published_at BETWEEN ${historyStart} AND ${now}
-      AND position(lower(${job.topic}) in lower(title)) > 0 ORDER BY published_at DESC, url_key LIMIT 31`,
-    findCompany(job.topic),
+      AND EXISTS (SELECT 1 FROM unnest(${terms}::text[]) AS t(term) WHERE position(lower(t.term) in lower(title)) > 0) ORDER BY published_at DESC, url_key LIMIT 31`,
+
   ]);
   const channels: ChannelResult[] = [...external, ...techin];
   if (process.env.RESEARCH_VECTORS_ENABLED==="true") channels.push(await relatedHistory(job.topic,historyStart,now));
@@ -31,6 +33,7 @@ export async function createResearch(job: ResearchJob, now = new Date(), provide
     const evidence = await originalEvidence(job.origin,job.repo);
     channels.push({channel:"触发事件原始证据",status:evidence.length ? "ok" : "unavailable",evidence});
   }
+  if (company?.code && /^[A-Z0-9]{18}$/.test(company.code)) channels.push(await companyRelations(company,now));
   if (company?.website) channels.push(await observeCareers(company.website,now));
   for (const [name, rows] of [["站内资讯", articles], ["Techin 历史舆情", history]] as const) {
     channels.push({ channel: name, status: rows.length > 30 ? "limited" : "ok", evidence: rows.slice(0,30).map(row => ({

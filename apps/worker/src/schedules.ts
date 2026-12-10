@@ -20,6 +20,7 @@ import { recoverStaleWork } from "@aihot/backend/operations/recover";
 import { forwardPendingFeedback } from "@aihot/backend/operations/feedback";
 import { backupConfigured, runBackup } from "@aihot/backend/operations/backup";
 import { checkPartnerSessions } from "@aihot/backend/providers/licensed-feed";
+import { sendResearchCards } from "@aihot/backend/research/delivery";
 import { indexHistory } from "@aihot/backend/research/vector";
 import { enqueueAssessments } from "@aihot/backend/research/schedule";
 import { recordSourceEconomy } from "@aihot/backend/research/economy";
@@ -52,6 +53,7 @@ const ENGINE_SCHEDULES: Scheduled[] = [
   // Feedback that did not reach the internal Feishu chat when it was sent (off with FEISHU_INTERNAL_ENABLED).
   { name: "feedback.forward", cron: "*/10 * * * *", run: () => forwardPendingFeedback() },
   ...(backupConfigured() ? [{ name: "ops.backup", cron: "10 4 * * *", missed: "once" as const, run: () => runBackup() }] : []),
+  ...(process.env.RESEARCH_DELIVERY_ENABLED==="true" ? [{name:"research.deliver-cards",cron:"*/5 * * * *",run:()=>sendResearchCards()}] : []),
   { name: "sources.economy", cron: "15 9 * * *", missed: "once", run: () => recordSourceEconomy() },
   { name: "reports.source-health", cron: "0 9 * * 1", missed: "once", run: () => sourceHealthWeekly() },
   ...(collecting

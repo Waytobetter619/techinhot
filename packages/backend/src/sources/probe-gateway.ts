@@ -1,5 +1,8 @@
 import { licensedListing, sessionInventory, targetPlatform } from "../providers/licensed-feed.ts";
 import { load } from "cheerio";
+import { careerPage } from "../research/careers.ts";
+import { findCompany } from "../research/techin.ts";
+import { pullRequests, repoPattern } from "../research/public-signals.ts";
 import { z } from "zod";
 import { guardedFetch, requireOk } from "../lib/http-fetch.ts";
 import { chatJson } from "../providers/llm.ts";
@@ -88,12 +91,20 @@ export async function deriveRule(html: string, base: string, subject: string) {
 
 export async function probeSource(input: string) {
   const route = platformRoute(input);
+  let research: {title:string;url:string}[]=[];
+  if (route?.name && URL.canParse(input) && new URL(input).hostname==="github.com" && repoPattern.test(route.name)) {
+    const now=new Date();
+    try {
+      const activity=await pullRequests(route.name,new Date(+now-30*86400000),now);
+      research=activity.flatMap(e=>e.url ? [{title:e.title,url:e.url}] : []);
+    } catch { /* Release feeds remain usable while search is unavailable. */ }
+  }
   if (route && "feedUrl" in route && route.feedUrl) {
     try {
       const feed = requireOk(await guardedFetch(route.feedUrl, { timeoutMs: 10000, maxBytes: 2_000_000,
         privateFeedHost: route.channelType === "rsshub", redirectPolicy: "same-origin" }));
       const parsed = nativeFeed(feed.text(), feed.url);
-      if (parsed) return { ...route, status: parsed.status, samples: parsed.samples };
+      if (parsed) return { ...route, status: parsed.status, samples: parsed.samples, research };
     } catch { /* Keep the proposed route available for the operator to configure. */ }
   }
   const platform = targetPlatform(input);
@@ -102,13 +113,15 @@ export async function probeSource(input: string) {
     return {level:"L4",channelType:"json_list",status:samples.length?"preview":"empty",samples:samples.slice(0,3),
       config:{url:input,partnerPlatform:platform,titlePaths:["title"],urlTemplate:"{raw:url}",publishedAtPath:"publishedAt",summaryPaths:["summary"]}};
   }
-  if (route && "feedUrl" in route) return { ...route, note: "渠道已识别，订阅尚未取得有效预览。请检查适配器配置。" };
+  if (route && "feedUrl" in route) return { ...route, research, note: "渠道已识别，订阅尚未取得有效预览。请检查适配器配置。" };
   if (route) return route;
-  const url = httpUrl(input);
-  if (!url) throw new Error("请输入 HTTP(S) 网页地址或 公众号:名称");
+  const url = httpUrl(input) ?? httpUrl((await findCompany(input))?.website ?? "");
+  if (!url) throw new Error("未解析到企业官网，请输入完整企业名称、官网地址或 公众号:名称");
   const page = await readListing(url.href);
   const native = nativeFeed(page.html, page.url);
   if (native) return native;
+  const board=careerPage(page.html,page.url);
+  const derivedSources=board ? [{title:"官网招聘",url:board}] : [];
   const $ = load(page.html);
   const alternate = $('link[rel~="alternate"][type="application/rss+xml"],link[rel~="alternate"][type="application/atom+xml"]').first().attr("href");
   if (alternate) {
@@ -116,12 +129,17 @@ export async function probeSource(input: string) {
     if (feed) {
       const doc = await readListing(feed.href);
       const discovered = nativeFeed(doc.html, doc.url);
-      if (discovered) return discovered;
+      if (discovered) return {...discovered,derivedSources};
     }
   }
   const render = renderAllowed(page.url);
   const html = render ? await renderedListing(page.url) : page.html;
-  const { rule, samples } = await deriveRule(html, page.url, "probe:" + sha256(page.url));
-  return { level: "L3", channelType: "webpage_watch", status: "preview", samples,
-    config: { url: page.url, ...rule, ...(render ? { browserless: true } : {}) } };
+  try {
+    const {rule,samples}=await deriveRule(html,page.url,"probe:"+sha256(page.url));
+    return {level:"L3",channelType:"webpage_watch",status:"preview",samples,derivedSources,
+      config:{url:page.url,...rule,...(render ? {browserless:true} : {})}};
+  } catch (error) {
+    if (!board) throw error;
+    return {level:"L2",status:"mapped",derivedSources,note:"已找到官网招聘入口，可继续探测岗位列表。"};
+  }
 }

@@ -17,7 +17,7 @@ export const feishuInternalEnabled = () => process.env.FEISHU_INTERNAL_ENABLED =
 
 let tokenCache: { token: string; expires: number } | null = null;
 
-async function tenantToken(): Promise<string> {
+export async function tenantToken(): Promise<string> {
   if (tokenCache && tokenCache.expires > Date.now() + 60_000) return tokenCache.token;
   const appId = credential("integrations", "FEISHU_APP_ID");
   const appSecret = credential("integrations", "FEISHU_APP_SECRET");

@@ -52,6 +52,7 @@ export async function licensedListing(target:string,platform:string,subject:stri
   if (process.env.COLLECT_ENABLED!=="true") throw new Error("授权渠道采集未启用");
   const endpoint=new URL(p.endpoint);
   if (endpoint.username || endpoint.password || endpoint.search || endpoint.hash) throw new Error("授权地址须为固定的 HTTPS 接口");
+  if (p.priceCny>0 && !(await sql`SELECT 1 FROM budgets WHERE service=${"licensed-"+platform}`).length) throw new Error("请先为签约渠道设置调用预算");
   const receipt=await paidRequest({service:"licensed-"+platform,purpose:"licensed_listing",subject,
     identity:{target,endpoint:endpoint.href,account:session.account,window:Math.floor(+now/300000)},
     requestSummary:{platform,account:session.account}},async()=>{

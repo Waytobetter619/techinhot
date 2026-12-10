@@ -88,8 +88,21 @@ export async function queueProcessing(articleId: string, opts: { step?: Step; at
     return enqueue(QUEUES.group, { articleId, signalOnly: true }, { singletonKey: articleId, priority: groupingPriority(r) }, opts.db);
   }
   const tagged = !!attemptTag;
+  let priority:number = r.historical ? PRIORITY.history : PRIORITY.live;
+  let startAfter:Date|undefined;
+  if (!tagged && !r.historical && process.env.SOURCE_ECONOMY_CONTROL_ENABLED==="true") {
+    const [policy]=await db`SELECT count(*)=14 AND bool_and(d.over_budget AND d.selected=0) AS reduce,
+      coalesce(sum(d.first_count),0)>0 AND coalesce(sum(d.selected),0)>0 AS early
+      FROM articles a JOIN source_registry s ON s.external_feed_id=a.source_id
+      JOIN source_economy_days d ON d.source_id=s.id WHERE a.id=${articleId}
+      AND d.day >= (now() AT TIME ZONE 'UTC')::date-14 AND d.day < (now() AT TIME ZONE 'UTC')::date`;
+    if (policy.reduce) {
+      priority=PRIORITY.liveSignal;
+      startAfter=new Date(Date.now()+3600000);
+    } else if (policy.early) priority++;
+  }
   return enqueue(QUEUES.analyze, tagged ? { articleId, attemptTag } : { articleId },
-    { singletonKey: tagged ? `manual:analyze:${articleId}:${attemptTag}` : articleId, priority: r.historical ? PRIORITY.history : PRIORITY.live }, opts.db);
+    { singletonKey: tagged ? `manual:analyze:${articleId}:${attemptTag}` : articleId, priority, ...(startAfter ? {startAfter} : {}) }, opts.db);
 }
 
 /**
