@@ -36,7 +36,7 @@ test("team sign-out clears private data before another member signs in",async t=
   });
   const web=await startWebServer(api);t.after(()=>web.stop());
   const browser=await chromium.launch({channel:"chromium"});t.after(()=>browser.close());
-  const page=await browser.newPage();await visit(page,web.origin+"/team");
+  const page=await browser.newPage();page.setDefaultTimeout(15000);await visit(page,web.origin+"/team");
   await page.getByLabel("成员凭据").fill("fixture-A");await page.getByRole("button",{name:"进入工作区"}).click();
   await page.getByRole("button",{name:"浏览信源池"}).click();
   await expect(page.getByText("产业观察")).toBeVisible();

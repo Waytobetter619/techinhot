@@ -2,10 +2,11 @@ import { z } from "zod";
 import { guardedFetch, requireOk } from "../lib/http-fetch.ts";
 import { sql } from "../db.ts";
 import { paidRequest, completeReceipt } from "../providers/receipts.ts";
+import { relayPost } from "../providers/private-relay.ts";
 import { teamBilling } from "./budget.ts";
 import { preview, type Investigation } from "./monitors.ts";
 
-const knowledge = z.object({ origin:z.url({protocol:/^https$/}), kb:z.string().regex(/^[\w-]+$/), key:z.string().min(1) });
+const knowledge = z.object({ origin:z.union([z.url({protocol:/^https$/}),z.literal("relay")]), kb:z.string().regex(/^[\w-]+$/), key:z.string().min(1) });
 function binding(team:string) {
   try {
     const item = knowledge.safeParse(JSON.parse(process.env.WEKNORA_TEAM_BINDINGS || "{}")[team]);
@@ -44,7 +45,8 @@ export async function investigate(job:Investigation) {
     if (job.kind==="preview") return await preview(job);
     const kb=binding(job.team), yuan=job.provider==="yuanbao";
     if (!connectors(job.team)[job.provider]) throw new Error("未绑定");
-    const url=yuan ? "https://api.wsa.cloud.tencent.com/SearchPro" :
+    const relay = !yuan && kb?.origin==="relay";
+    const url=relay ? "relay:"+kb!.kb : yuan ? "https://api.wsa.cloud.tencent.com/SearchPro" :
       new URL("/api/v1/knowledge-bases/"+kb!.kb+"/hybrid-search",kb!.origin).href;
     const body=JSON.stringify(yuan ? {Query:job.query,Cnt:10,Freshness:"d30"} : {query_text:job.query,match_count:10});
     const auth:Record<string,string>=yuan ? {Authorization:"Bearer "+process.env.YUANBAO_SEARCH_KEY} : {"X-API-Key":kb!.key};
@@ -53,6 +55,11 @@ export async function investigate(job:Investigation) {
     // Provider attempts have site limits and use the team's configured reservation ceiling.
     const r=await teamBilling.run(job.team,()=>paidRequest({service:job.provider,purpose:"member_lookup",
       identity:{url,body,member:job.member,window:Math.floor(Date.now()/900000)}},async()=>{
+      if (relay) {
+        const r = await relayPost({service:"knowledge",kb:kb!.kb},kb!.key,body,20000);
+        if (!r.ok) throw new Error("Knowledge service HTTP "+r.status);
+        return {response:searchResults(job.provider,await r.json())};
+      }
       const response=requireOk(await guardedFetch(url,{method:"POST",body,timeoutMs:20000,maxBytes:2000000,
         redirectPolicy:"same-origin",headers:{...auth,"content-type":"application/json"}}));
       return {response:searchResults(job.provider,JSON.parse(response.text()))};

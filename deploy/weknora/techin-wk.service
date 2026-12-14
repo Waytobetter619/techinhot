@@ -1,0 +1,22 @@
+[Unit]
+Description=Isolated TechinHOT knowledge stack
+After=plan-engine.service
+Requires=plan-engine.service
+PartOf=plan-engine.service
+RequiresMountsFor=/srv/plan-data
+Wants=techin-wk-link@in.service techin-wk-link@out.service techin-wk-link@embed.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=/etc/techin-wk-mount
+ExecStartPre=/bin/sh -ec 'test "$(findmnt -nro UUID --mountpoint /srv/plan-data)" = "$DATA_UUID"'
+ExecStart=/bin/sh /srv/plan-data/weknora/run.sh up
+ExecStop=/bin/sh /srv/plan-data/weknora/run.sh down
+TimeoutStartSec=240
+TimeoutStopSec=130
+Restart=on-failure
+RestartSec=20
+
+[Install]
+WantedBy=multi-user.target
