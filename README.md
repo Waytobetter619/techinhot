@@ -6,6 +6,8 @@
 
 项目的监测、研判与交付目标见 [PRD v2](docs/PRD_V2.md)，采集器及运行步骤见[信源中心](docs/SOURCE_HUB_UPGRADE.md)。
 
+[情报工作台与信源池](docs/workbench.md) · 成员从 `/team` 进入，管理员从 `/admin/pool` 维护产业与主题词标签。个人网址先试采、后确认，按成员保存证据和 Wiki 笔记。
+
 ## 内容来自哪里
 
 | 来源 | 说明 |

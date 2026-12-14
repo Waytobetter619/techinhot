@@ -11,6 +11,10 @@ import { recentReports,readReport,editInput,reviseReport,researchInput,type Rese
 import { copyEdition,listEditions } from "@aihot/backend/research/editions";
 import { compareReports,relatedEvidence } from "@aihot/backend/research/compare";
 import { reportWord } from "@aihot/backend/research/word";
+import { intake } from "@aihot/backend/teams/intake";
+import { connectors } from "@aihot/backend/teams/discovery";
+import { follow, confirm, watches, saveNote, type Investigation, type Preview } from "@aihot/backend/teams/monitors";
+import { pool, stream } from "@aihot/backend/publication/monitor";
 import { sendProblem } from "../http/respond.ts";
 import { adminHandler } from "./admin-auth.ts";
 
@@ -36,7 +40,81 @@ function teamRoute(fn:Handler) {
   };
 }
 
+async function investigation(m:TeamMember,req:FastifyRequest) {
+  await ensureQueue(QUEUES.investigate);
+  const job=await (await getBoss()).getJobById<Investigation>(QUEUES.investigate,uuid(req));
+  if (!job || job.data.member!==m.id || job.data.team!==m.team_id || +job.createdOn<Date.now()-1800000) return null;
+  return job;
+}
+
 export function registerTeams(app:FastifyInstance) {
+  app.get("/api/team/pool",teamRoute(async m=>({sources:await pool(),providers:connectors(m.team_id)})));
+  app.get("/api/team/watches",teamRoute(m=>watches(m.id)));
+  app.get("/api/team/stream",teamRoute(async(m,req)=>{
+    const {watch,offset}=z.object({watch:z.uuid().optional(),offset:z.coerce.number().int().min(0).max(100000).default(0)}).parse(req.query);
+    const hits=await stream(m.id,watch ?? null,offset);
+    return {items:hits.slice(0,50),more:hits.length>50};
+  }));
+  app.post("/api/team/watches",teamRoute(async(m,req)=>{
+    const {kind,value}=z.object({kind:z.enum(["topic","source"]),value:z.string().trim().min(1).max(160)}).strict().parse(req.body);
+    return follow(m.id,kind,value);
+  }));
+  app.delete("/api/team/watches/:id",teamRoute(async(m,req)=>
+    (await sql`DELETE FROM member_watches WHERE id=${uuid(req)} AND member_id=${m.id} RETURNING id`)[0]));
+  app.post("/api/team/watches/:id/share",teamRoute(async(m,req)=>
+    (await sql`INSERT INTO shared_watches(watch_id)
+      SELECT id FROM member_watches WHERE id=${uuid(req)} AND member_id=${m.id} AND kind='address'
+      ON CONFLICT(watch_id) DO UPDATE SET shared_at=now() RETURNING watch_id`)[0]));
+  app.get("/api/team/watches/:id/history",teamRoute(async(m,req)=>{
+    const id=uuid(req);
+    if (!(await sql`SELECT id FROM member_watches WHERE id=${id} AND member_id=${m.id}`).length) return null;
+    const [notes,corrections]=await Promise.all([
+      sql`SELECT version,body,saved_at FROM watch_notes WHERE watch_id=${id} ORDER BY version DESC LIMIT 30`,
+      sql`SELECT n.title,n.url,n.revision,n.excerpt,n.observed_at,p.title AS prior_title,p.excerpt AS prior_excerpt
+        FROM watch_evidence n JOIN watch_evidence p ON p.watch_id=n.watch_id AND p.url_key=n.url_key
+        AND p.revision=n.revision-1 WHERE n.watch_id=${id} ORDER BY n.observed_at DESC LIMIT 30`
+    ]);
+    return {notes,corrections};
+  }));
+  app.post("/api/team/watches/:id/notes",teamRoute((m,req)=>{
+    const {version,body}=z.object({version:z.number().int().nonnegative(),body:z.string().trim().min(1).max(8000)}).strict().parse(req.body);
+    return saveNote(m.id,uuid(req),version,body);
+  }));
+  app.post("/api/team/investigations",teamRoute(async(m,req,reply)=>{
+    const input=z.discriminatedUnion("kind",[
+      intake.extend({kind:z.literal("preview")}),
+      z.object({kind:z.literal("lookup"),provider:z.enum(["yuanbao","weknora"]),query:z.string().trim().min(1).max(120)}).strict()
+    ]).parse(req.body);
+    if (process.env.COLLECT_ENABLED!=="true") throw new Conflict("管理员尚未启用采集");
+    if (input.kind==="lookup" && !connectors(m.team_id)[input.provider]) throw new Conflict("团队未连接该服务");
+    const id=await enqueue(QUEUES.investigate,{...input,member:m.id,team:m.team_id},{singletonKey:m.id});
+    if (!id) throw new Conflict("已有任务等待处理");
+    return reply.code(202).send({id});
+  }));
+  app.get("/api/team/investigations/:id",teamRoute(async(m,req)=>{
+    const job=await investigation(m,req);
+    return job && {state:job.state,result:job.state==="completed"?job.output:null};
+  }));
+  app.post("/api/team/investigations/:id/confirm",teamRoute(async(m,req)=>{
+    const job=await investigation(m,req);
+    if (!job || job.data.kind!=="preview" || job.state!=="completed" || !job.output) return null;
+    return confirm(m.id,job.data.url,job.output as Preview);
+  }));
+  app.get("/api/admin/pool",adminHandler(()=>pool(true)));
+  app.patch("/api/admin/pool",adminHandler(async(req,reply,admin)=>{
+    const tags=z.array(z.string().trim().min(1).max(60)).max(30).transform(v=>[...new Set(v)]);
+    const {id,industries,topics}=z.object({id:z.string().min(1).max(160),industries:tags,topics:tags}).strict().parse(req.body);
+    return sql.begin(async tx=>{
+      if (!(await tx`SELECT id FROM sources WHERE id=${id} FOR UPDATE`).length)
+        return sendProblem(req,reply,{status:404,code:"not_found",detail:"信源不存在"});
+      const [before]=await tx`SELECT * FROM pool_labels WHERE source_id=${id}`;
+      const [row]=await tx`INSERT INTO pool_labels(source_id,industries,topics) VALUES(${id},${industries},${topics})
+        ON CONFLICT(source_id) DO UPDATE SET industries=excluded.industries,topics=excluded.topics,updated_at=now()
+        RETURNING *`;
+      await audit(actorOf(admin),"pool.label","source:"+id,null,before,row,{db:tx});
+      return row;
+    });
+  }));
   app.get("/api/team",teamRoute(async m=>({team:m.team_name,name:m.name,role:m.role,budget:await teamBalance(m.team_id)})));
   app.get("/api/team/sources",teamRoute(m=>privateSources(m.team_id)));
   app.post("/api/team/sources",teamRoute(async(m,req)=>{
@@ -45,7 +123,9 @@ export function registerTeams(app:FastifyInstance) {
       ON CONFLICT(team_id,url) DO UPDATE SET name=excluded.name RETURNING id,name,url`;
     return row;
   }));
-  app.delete("/api/team/sources/:id",teamRoute(async(m,req)=>(await sql`DELETE FROM team_sources WHERE id=${uuid(req)} AND team_id=${m.team_id} RETURNING id`)[0]));
+  app.delete("/api/team/sources/:id",teamRoute(async(m,req)=>(await sql`DELETE FROM team_sources WHERE id=${uuid(req)} AND team_id=${m.team_id} RETURNING id`)[0] ??
+    (await sql`DELETE FROM shared_watches sh USING member_watches w,team_members tm
+      WHERE sh.watch_id=${uuid(req)} AND sh.watch_id=w.id AND w.member_id=tm.id AND tm.team_id=${m.team_id} RETURNING sh.watch_id`)[0]));
   app.get("/api/team/reports",teamRoute(m=>recentReports(m.team_id)));
   app.get("/api/team/reports/:id",teamRoute((m,req)=>readReport(uuid(req),m.team_id)));
   app.post("/api/team/reports/:id/revisions",teamRoute((m,req)=>reviseReport(uuid(req),editInput.parse(req.body),m.name,m.team_id)));
@@ -72,7 +152,7 @@ export function registerTeams(app:FastifyInstance) {
   app.post("/api/team/research",teamRoute(async(m,req,reply)=>{
     const {sourceIds,...input}=researchInput.omit({origin:true}).extend({sourceIds:z.array(z.uuid()).max(4).default([])}).strict().parse(req.body);
     const ids=[...new Set(sourceIds)];
-    if (ids.length && (await sql`SELECT id FROM team_sources WHERE team_id=${m.team_id} AND id IN ${sql(ids)}`).length!==ids.length) return null;
+    if (ids.length && (await privateSources(m.team_id)).filter(s=>ids.includes(s.id)).length!==ids.length) return null;
     if ((await teamBalance(m.team_id)).remaining<=0) throw new TeamBudgetError("团队本月可用 Token 不足");
     const id=randomUUID();
     const jobId=await enqueue(QUEUES.inspectSource,{...input,kind:"research",id,actor:m.name,team:{id:m.team_id,memberId:m.id,sourceIds:ids}},{singletonKey:id});

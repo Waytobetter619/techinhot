@@ -45,6 +45,11 @@ export async function readListing(url: string) {
 }
 
 export function nativeFeed(xml: string, url: string) {
+  const feed = feedEntries(xml, url);
+  return feed && { ...feed, samples: feed.samples.slice(0, 3).map(({ title, url }) => ({ title, url })) };
+}
+
+export function feedEntries(xml: string, url: string) {
   const $ = load(xml, { xmlMode: true });
   const root = $.root().children().first()[0]?.tagName?.toLowerCase();
   if (!["rss", "rdf:rdf", "feed", "urlset", "sitemapindex"].includes(root ?? "")) return null;
@@ -55,8 +60,14 @@ export function nativeFeed(xml: string, url: string) {
     const href = link.attr("href") || link.text() || entry.children("loc").text();
     const target = href.trim() && httpUrl(href.trim(), url);
     if (!target) return [];
-    return [{ title: entry.children("title").text().trim() || target.pathname, url: target.href }];
-  }).slice(0, 3);
+    const date = Date.parse(entry.children("pubDate, published, updated, lastmod, dc\\:date").first().text());
+    const description = entry.children("description, summary, content, content\\:encoded").first().text().slice(0, 12000);
+    const fragment = load(description);
+    fragment("script,style").remove();
+    const excerpt = fragment.text().replace(/\s+/g, " ").trim().slice(0, 1500);
+    return [{ title: (entry.children("title").text().trim() || target.pathname).slice(0, 500), url: target.href,
+      published: Number.isFinite(date) ? new Date(date).toISOString() : null, excerpt }];
+  });
   return { level: "L1", channelType: sitemap ? "sitemap" : "rss", status: samples.length ? "preview" : "empty", feedUrl: url, samples };
 }
 
