@@ -1,5 +1,0 @@
-techin-wk-ui:0.9.1 wechatopenai/weknora-ui@sha256:9a78107bc617446657cf1474079512174e170d49f89ac13f33eb05986afaaaf2
-techin-wk-redis:0.9.1 redis@sha256:0a34d7c44fe60c6ba273c0cddc26d1571a5ccd69280623a66b70393231a9eed9
-techin-wk-app:0.9.1 wechatopenai/weknora-app@sha256:10d54c8d022b1fd852a4a3b7e23b5a4d5fddb002614c4e94fbc3280820141e1d
-techin-wk-pg:0.9.1 paradedb/paradedb@sha256:07356fcbfdf68c446a964dd378b6d89af901b7737de6f514da5c2b81a0c23118
-techin-wk-doc:0.9.1 wechatopenai/weknora-docreader@sha256:6a8e7c62bf187cf5c07e1241d08efea4db8715a5c4d25e12ae8db5ee95dead14
