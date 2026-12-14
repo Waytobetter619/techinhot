@@ -5,6 +5,7 @@
 import type { z } from "zod";
 import type { ModelPreset } from "@aihot/contracts/site-config";
 import { PRESETS } from "@aihot/site/models";
+import { relayPost } from "./private-relay.ts";
 import { config, credential } from "../config.ts";
 import { sha256 } from "../lib/ids.ts";
 import {
@@ -176,10 +177,19 @@ function reportedCharge(usage: Record<string, unknown> | null): CallOutcome["cos
 }
 
 async function chatOnce<S extends z.ZodType>(opts: ChatJsonOptions<S>, circuit = false, fallbackFor?: string): Promise<ChatJsonResult<z.infer<S>>> {
-  const spec = MODELS[opts.model];
+  // Opt-in only for monitored addresses. Keep the editorial pipeline and the
+  // other teams' reports on their existing provider, and never replay on a second model.
+  const local = opts.model==="default" && !opts.fallbackModel && !fallbackFor &&
+    opts.subject.startsWith("intake:") && ["monitor_plan","source_extract_rule"].includes(opts.purpose)
+    && Boolean(process.env.MONITOR_RELAY_MODEL);
+  const spec:ModelSpec | undefined = local ? {
+    key:"monitor-relay",service:"monitor-relay",model:process.env.MONITOR_RELAY_MODEL!,
+    apiKeyEnv:"MONITOR_RELAY_KEY",baseUrlEnv:"",jsonMode:true,
+    extra:{chat_template_kwargs:{enable_thinking:false}}
+  } : MODELS[opts.model];
   if (!spec) throw new Error(`Unknown model ${opts.model}`);
   if (!config.modelCallsEnabled) throw new ModelUnavailableError("Model calls are disabled (MODEL_CALLS_ENABLED=false)");
-  const baseUrl = credential("models", spec.baseUrlEnv);
+  const baseUrl = local ? "relay" : credential("models", spec.baseUrlEnv);
   const apiKey = credential("models", spec.apiKeyEnv);
   if (!baseUrl || !apiKey || !spec.model) throw new ModelUnavailableError(`Model ${opts.model} is not configured (${spec.baseUrlEnv}, ${spec.apiKeyEnv}${spec.key === "default" ? ", LLM_MODEL" : ""})`);
 
@@ -207,7 +217,8 @@ async function chatOnce<S extends z.ZodType>(opts: ChatJsonOptions<S>, circuit =
       let res: Response;
       let text: string;
       try {
-        res = await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
+        res = local ? await relayPost({service:"model"},apiKey,JSON.stringify(body),Math.min(timeoutMs,30000))
+          : await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
           body: JSON.stringify(body),
