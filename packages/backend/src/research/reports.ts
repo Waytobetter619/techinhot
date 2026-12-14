@@ -32,9 +32,14 @@ async function buildResearch(job:ResearchJob,now:Date,providers:{techinTimeline:
   const terms=[...new Set([job.topic,...company?.aliases ?? []])];
   const [external, techin, articles, history] = await Promise.all([
     providers.publicSignals(job.topic, job.repo, start, now), providers.techinTimeline(job.topic, historyStart, now,undefined,company),
-    sql`SELECT title, url, published_at AS at, source_id FROM articles WHERE published_at BETWEEN ${start} AND ${now}
-      ${team ? sql`AND EXISTS (SELECT 1 FROM publications p WHERE p.article_id=articles.id AND ${listedCondition(now)})` : sql``}
-      AND EXISTS (SELECT 1 FROM unnest(${terms}::text[]) AS t(term) WHERE position(lower(t.term) in lower(title)) > 0) ORDER BY published_at DESC, id LIMIT 31`,
+    sql`SELECT title,url,published_at AS at,source_id,substring(text_content FROM greatest(1,hit-100) FOR 450) AS excerpt
+      FROM (SELECT a.id,a.title,a.url,a.published_at,a.source_id,
+        CASE WHEN ${!!team} AND p.body_mode IS DISTINCT FROM 'full' THEN p.summary ELSE a.body_text END AS text_content
+        FROM articles a LEFT JOIN publications p ON p.article_id=a.id WHERE a.published_at BETWEEN ${start} AND ${now}
+        ${team ? sql`AND ${listedCondition(now)}` : sql``}) corpus
+      CROSS JOIN LATERAL (SELECT min(nullif(position(lower(t.term) in lower(text_content)),0)) AS hit,
+        bool_or(position(lower(t.term) in lower(title))>0) AS title_hit FROM unnest(${terms}::text[]) AS t(term)) matched
+      WHERE title_hit OR hit IS NOT NULL ORDER BY published_at DESC,id LIMIT 31`,
     sql`SELECT title, url, published_at AS at, source_id FROM techin_history WHERE published_at BETWEEN ${historyStart} AND ${now}
       AND EXISTS (SELECT 1 FROM unnest(${terms}::text[]) AS t(term) WHERE position(lower(t.term) in lower(title)) > 0) ORDER BY published_at DESC, url_key LIMIT 31`,
 
@@ -50,7 +55,7 @@ async function buildResearch(job:ResearchJob,now:Date,providers:{techinTimeline:
   if (company?.website) channels.push(await observeCareers(company.website,now));
   for (const [name, rows] of [["站内资讯", articles], ["Techin 历史舆情", history]] as const) {
     channels.push({ channel: name, status: rows.length > 30 ? "limited" : "ok", evidence: rows.slice(0,30).map(row => ({
-      channel: name, title: row.title, at: row.at.toISOString(), reference: row.source_id, url: webAddress(row.url),
+      channel: name, title: row.title, excerpt:row.excerpt ?? undefined, at: row.at.toISOString(), reference: row.source_id, url: webAddress(row.url),
     })) });
   }
   const evidence = channels.flatMap(c => c.evidence).sort((a,b) => Date.parse(b.at) - Date.parse(a.at));

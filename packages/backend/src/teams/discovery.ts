@@ -1,0 +1,63 @@
+import { z } from "zod";
+import { guardedFetch, requireOk } from "../lib/http-fetch.ts";
+import { sql } from "../db.ts";
+import { paidRequest, completeReceipt } from "../providers/receipts.ts";
+import { teamBilling } from "./budget.ts";
+import { preview, type Investigation } from "./monitors.ts";
+
+const knowledge = z.object({ origin:z.url({protocol:/^https$/}), kb:z.string().regex(/^[\w-]+$/), key:z.string().min(1) });
+function binding(team:string) {
+  try {
+    const item = knowledge.safeParse(JSON.parse(process.env.WEKNORA_TEAM_BINDINGS || "{}")[team]);
+    return item.success ? item.data : undefined;
+  } catch { return undefined; }
+}
+export function connectors(team:string) {
+  return {yuanbao:!!process.env.YUANBAO_SEARCH_KEY,weknora:!!binding(team)};
+}
+
+const page = z.object({title:z.string(),url:z.url({protocol:/^https?$/}),passage:z.string().nullish(),date:z.string().nullish()});
+export function searchResults(provider:"yuanbao"|"weknora",payload:unknown) {
+  if (provider==="yuanbao") {
+    const result=z.object({Response:z.object({Pages:z.array(z.string())})}).parse(payload);
+    return result.Response.Pages.slice(0,10).flatMap(raw=>{
+      try {
+        const p=page.parse(JSON.parse(raw)),url=new URL(p.url);
+        if (url.username || url.password) return [];
+        return [{title:p.title.slice(0,300),url:url.href,excerpt:p.passage?.slice(0,600) ?? "",date:p.date ?? ""}];
+      } catch { return []; }
+    });
+  }
+  const result=z.object({success:z.literal(true),data:z.array(z.object({
+    content:z.string(),knowledge_title:z.string().nullish(),knowledge_id:z.string().nullish()
+  }))}).parse(payload);
+  return result.data.slice(0,10).map(p=>({title:p.knowledge_title || p.knowledge_id || "知识库片段",
+    url:null,excerpt:p.content.slice(0,600),date:""}));
+}
+
+export async function investigate(job:Investigation) {
+  if (process.env.COLLECT_ENABLED!=="true") throw new Error("未启用采集");
+  const member=await sql`SELECT 1 FROM team_members WHERE id=${job.member} AND team_id=${job.team}
+    AND role='editor' AND revoked_at IS NULL`;
+  if (!member.length) throw new Error("成员权限失效");
+  try {
+    if (job.kind==="preview") return await preview(job);
+    const kb=binding(job.team), yuan=job.provider==="yuanbao";
+    if (!connectors(job.team)[job.provider]) throw new Error("未绑定");
+    const url=yuan ? "https://api.wsa.cloud.tencent.com/SearchPro" :
+      new URL("/api/v1/knowledge-bases/"+kb!.kb+"/hybrid-search",kb!.origin).href;
+    const body=JSON.stringify(yuan ? {Query:job.query,Cnt:10,Freshness:"d30"} : {query_text:job.query,match_count:10});
+    const auth:Record<string,string>=yuan ? {Authorization:"Bearer "+process.env.YUANBAO_SEARCH_KEY} : {"X-API-Key":kb!.key};
+    await sql`INSERT INTO budgets(service,per_minute,per_hour,per_day,note)
+      VALUES(${job.provider},10,100,500,'团队扩展检索') ON CONFLICT(service) DO NOTHING`;
+    // Provider attempts have site limits and use the team's configured reservation ceiling.
+    const r=await teamBilling.run(job.team,()=>paidRequest({service:job.provider,purpose:"member_lookup",
+      identity:{url,body,member:job.member,window:Math.floor(Date.now()/900000)}},async()=>{
+      const response=requireOk(await guardedFetch(url,{method:"POST",body,timeoutMs:20000,maxBytes:2000000,
+        redirectPolicy:"same-origin",headers:{...auth,"content-type":"application/json"}}));
+      return {response:searchResults(job.provider,JSON.parse(response.text()))};
+    }));
+    await completeReceipt(sql,r.receiptId);
+    return {results:r.response};
+  } catch { throw new Error("未能取得结果，请检查访问条件、地址或团队额度"); }
+}

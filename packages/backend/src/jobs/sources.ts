@@ -7,9 +7,15 @@ import { healSource } from "../sources/self-healing-agent.ts";
 import { probeSource } from "../sources/probe-gateway.ts";
 import { createResearch } from "../research/reports.ts";
 import { QUEUES, work } from "./queue.ts";
+import { collectWatch } from "../teams/monitors.ts";
+import { investigate } from "../teams/discovery.ts";
 import { registerExtractionJobs } from "./content.ts";
 
 export async function registerSourceJobs(boss: PgBoss) {
+  await work(boss, QUEUES.investigate, { localConcurrency: 2, pollingIntervalSeconds: 1 }, investigate);
+  await work(boss, QUEUES.monitor, { localConcurrency: 4, pollingIntervalSeconds: 2 }, async ({id}) => {
+    if (process.env.COLLECT_ENABLED === "true") return collectWatch(id);
+  });
   await work(boss, QUEUES.inspectSource, { localConcurrency: 1, pollingIntervalSeconds: 1 }, job =>
     {
       if (job.kind === "research") {

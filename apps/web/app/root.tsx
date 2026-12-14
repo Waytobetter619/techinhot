@@ -7,7 +7,10 @@ import { SITE } from "@aihot/site";
 import { RingMark } from "@aihot/site/brand/Logo.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Route } from "./+types/root";
+import "../techin-ui/techin-ui.css";
 import "./app.css";
+import "./techin.css";
+import symbols from "../techin-ui/sprites.svg?raw";
 import { Sidebar } from "./components/shell/Sidebar";
 import { TabBar } from "./components/shell/TabBar";
 import { PullToRefresh } from "./components/shell/PullToRefresh";
@@ -63,6 +66,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <Links />
       </head>
       <body>
+        <div aria-hidden="true" dangerouslySetInnerHTML={{__html:symbols}} />
         {children}
         <ScrollRestoration getKey={(location) => location.key} />
         <Scripts />
@@ -123,7 +127,7 @@ export default function App() {
     return () => document.removeEventListener("touchstart", noop);
   }, []);
   // The admin has its own chrome.
-  if (pathname === "/admin" || pathname.startsWith("/admin/")) return <Outlet />;
+  if (pathname === "/admin" || pathname.startsWith("/admin/") || /^\/team\/?$/.test(pathname)) return <Outlet />;
   return (
     <>
       <SiteShell changelogVersion={meta.changelogVersion}>

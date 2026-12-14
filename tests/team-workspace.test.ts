@@ -11,6 +11,9 @@ import {sql,closeDb} from "@aihot/backend/db";
 import {passwordLogin,SESSION_COOKIE} from "@aihot/backend/admin/auth";
 import {createResearch,type ResearchJob} from "@aihot/backend/research/reports";
 import {getBoss,QUEUES,stopBoss} from "@aihot/backend/jobs/queue";
+import {inspectAddress} from "@aihot/backend/teams/intake";
+import {collectWatch,confirm} from "@aihot/backend/teams/monitors";
+import {investigate,searchResults} from "@aihot/backend/teams/discovery";
 import {sourceEvidence} from "@aihot/backend/teams/workspace";
 import {teamBilling,teamBalance,TeamBudgetError} from "@aihot/backend/teams/budget";
 import {paidRequest,ProviderRejectedError} from "@aihot/backend/providers/receipts";
@@ -104,6 +107,100 @@ test("two team sessions isolate subscriptions, jobs, report revisions, exports a
   assert.equal((await req(reader,"/api/team/sources","POST",{name:"不应创建",url:"https://example.org/2"})).statusCode,403);
   await req(admin,"/api/admin/teams/"+a.id+"/members/"+member.id,"DELETE");
   assert.equal((await req(reader,"/api/team")).statusCode,401);
+});
+
+test("source tags deliver future eligible publications only, withdrawal applies to existing watches",async()=>{
+  const a=await createTeam("甲信源池",10),b=await createTeam("乙信源池",10);
+  const id="pool-example";
+  await sql`INSERT INTO sources(id,name,kind,config) VALUES(${id},'公开机构','rss','{"feedUrl":"https://example.org/public"}')`;
+  const tagged=await req(admin,"/api/admin/pool","PATCH",{id,industries:["新能源"],topics:["新材料","新材料"]});
+  assert.equal(tagged.statusCode,200,tagged.body);
+  assert.deepEqual(tagged.json().topics,["新材料"]);
+  const pool=await req(a.headers,"/api/team/pool");
+  assert.equal(pool.statusCode,200,pool.body);
+  assert.ok(!pool.body.includes("feedUrl"));
+  const watch=await req(a.headers,"/api/team/watches","POST",{kind:"topic",value:"新能源"});
+  assert.equal(watch.statusCode,200,watch.body);
+  assert.equal((await req(b.headers,"/api/team/watches/"+watch.json().id,"DELETE")).statusCode,404);
+  await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,published_at)
+    VALUES(${id},${id},${id},'https://example.org/p','公告',now(),now(),now())`;
+  await sql`INSERT INTO publications(article_id,title,source_id,channel,url,discovered_at,timeline_at,published_at,sort_at,eligible,selected,visible_after)
+    VALUES(${id},'新公告',${id},'news','https://example.org/p',now(),now(),now(),now(),true,true,now()+interval '1 hour')`;
+  const read=async(t:typeof a)=>{const r=await req(t.headers,"/api/team/stream");assert.equal(r.statusCode,200,r.body);return r.json().items;};
+  assert.deepEqual(await read(a),[]);
+  await sql`UPDATE publications SET visible_after=now() WHERE article_id=${id}`;
+  assert.equal((await read(a))[0].title,"新公告");
+  assert.deepEqual(await read(b),[]);
+  const old=process.env.COLLECT_ENABLED;
+  process.env.COLLECT_ENABLED="true";
+  try {
+    const submit=await req(a.headers,"/api/team/investigations","POST",{kind:"preview",url:"https://example.org/public"});
+    assert.equal(submit.statusCode,202,submit.body);
+    const path="/api/team/investigations/"+submit.json().id;
+    const boss=await getBoss();
+    const [job]=await boss.fetch<Parameters<typeof investigate>[0]>(QUEUES.investigate);
+    assert.ok(job);
+    await boss.complete(QUEUES.investigate,job.id,await investigate(job.data));
+    assert.equal((await req(b.headers,path)).statusCode,404);
+    assert.equal((await req(b.headers,path+"/confirm","POST")).statusCode,404);
+    const result=await req(a.headers,path);
+    assert.equal(result.json().result.sourceId,id,result.body);
+    assert.equal((await req(a.headers,path+"/confirm","POST")).statusCode,200);
+    assert.equal((await req(a.headers,"/api/team/watches")).json().length,2);
+  } finally {
+    if(old===undefined) delete process.env.COLLECT_ENABLED; else process.env.COLLECT_ENABLED=old;
+  }
+  await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${id}`;
+  assert.deepEqual(await read(a),[]);
+});
+
+test("trial never subscribes, confirmation ingests beyond sample, refresh only appends changes and sharing is explicit",async()=>{
+  const a=await createTeam("关注甲",100),b=await createTeam("关注乙",100);
+  const url="https://example.org/news";
+  const xml=(suffix="")=>"<rss><channel><title>产业观察</title>"+Array.from({length:7},(_,i)=>
+    "<item><title>固态电池"+(i===6?"招聘":i)+"</title><link>https://example.org/p/"+i+"</link><description>新进展"+(i===4?suffix:"")+"</description><pubDate>2026-06-01T00:00:00Z</pubDate></item>").join("")+"</channel></rss>";
+  const page=async()=>({url,html:xml()});
+  const trial=await inspectAddress({url,intent:"只看固态电池，排除招聘"},page,false);
+  assert.equal(trial.samples.length,3);assert.equal(trial.matched,6);
+  assert.deepEqual((await req(a.headers,"/api/team/watches")).json(),[]);
+  const id=(await confirm(a.memberId,url,trial))!.id;
+  assert.equal((await confirm(a.memberId,url,trial))!.id,id);
+  assert.deepEqual(await collectWatch(id,page),{changed:6});
+  const due=()=>sql`UPDATE member_watches SET next_run=now() WHERE id=${id}`;
+  await due();assert.deepEqual(await collectWatch(id,page),{changed:0});
+  await due();assert.deepEqual(await collectWatch(id,async()=>({url,html:xml("更正")})),{changed:1});
+  await due();assert.deepEqual(await collectWatch(id,async()=>({url,html:""})),{failed:true});
+  const stream=await req(a.headers,"/api/team/stream");
+  assert.equal(stream.statusCode,200,stream.body);
+  assert.equal(stream.json().items.length,6);
+  assert.equal(stream.json().items.filter((r:{revision:number})=>r.revision===2).length,1);
+  const base="/api/team/watches/"+id;
+  const note={body:"跟进量产",version:0};
+  assert.equal((await req(a.headers,base+"/notes","POST",note)).statusCode,200);
+  assert.equal((await req(a.headers,base+"/notes","POST",note)).statusCode,409);
+  assert.equal((await req(a.headers,base+"/history")).json().corrections.length,1);
+  assert.equal((await req(b.headers,base+"/history")).statusCode,404);
+  const other=(await req(admin,"/api/admin/teams/"+a.id+"/members","POST",{name:"另一成员",role:"editor"})).json();
+  const colleague={authorization:"Bearer "+other.token};
+  assert.deepEqual((await req(colleague,"/api/team/stream")).json().items,[]);
+  assert.equal((await req(colleague,base+"/share","POST")).statusCode,404);
+  await assert.rejects(sourceEvidence(a.id,[id],new Date()),/所选信源/);
+  assert.equal((await req(a.headers,base+"/share","POST")).statusCode,200);
+  assert.equal((await sourceEvidence(a.id,[id],new Date()))[0]?.evidence.length,6);
+  await assert.rejects(sourceEvidence(b.id,[id],new Date()),/所选信源/);
+  assert.equal((await req(a.headers,base,"DELETE")).statusCode,200);
+  assert.equal((await sql`SELECT 1 FROM watch_evidence WHERE watch_id=${id}`).length,0);
+});
+
+test("alternate feeds, HTML lists, page changes and provider contracts use actual returned text",async()=>{
+  const url="https://example.org/news";
+  const trial=(html:string)=>inspectAddress({url,intent:""},async u=>({url:u,html:u===url?html:
+    '<feed><entry><title>更新动态</title><link href="/hello"/></entry></feed>'}),false);
+  assert.equal((await trial('<link rel="alternate" type="application/atom+xml" href="/feed">')).plan.target,"https://example.org/feed");
+  assert.equal((await trial('<article><a href="/notice">投资项目公告</a></article>')).plan.mode,"list");
+  assert.equal((await trial("<main>Research and development update</main>")).plan.mode,"page");
+  assert.equal(searchResults("yuanbao",{Response:{Pages:["bad",JSON.stringify({url,title:"研报",passage:"材料"})]}})[0]?.excerpt,"材料");
+  assert.equal(searchResults("weknora",{success:true,data:[{content:"可检索片段"}]})[0]?.excerpt,"可检索片段");
 });
 
 test("team-paid research blocks a concurrent request before the model, reuses replies and isolates the second team's allowance",async()=>{

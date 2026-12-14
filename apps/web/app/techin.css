@@ -1,0 +1,107 @@
+/* Bridge the existing public and administration surfaces to Techin UI 1.1. */
+:root, :root[data-theme] {
+  --bg: var(--ti-bg-page);
+  --bg-sunk: var(--ti-bg-subtle);
+  --bg-muted: var(--ti-bg-muted);
+  --well: var(--ti-bg-subtle);
+  --sidebar: var(--ti-bg-surface);
+  --daybar: var(--ti-bg-page);
+  --surface: var(--ti-bg-surface);
+  --surface-2: var(--ti-bg-subtle);
+  --raised: var(--ti-bg-surface);
+  --ink: var(--ti-text-1);
+  --ink-2: var(--ti-text-1);
+  --ink-3: var(--ti-text-2);
+  --ink-4: var(--ti-text-3);
+  --line: var(--ti-border);
+  --line-soft: var(--ti-border);
+  --line-strong: var(--ti-border-strong);
+  --accent: var(--ti-text-brand);
+  --accent-ink: var(--ti-text-brand);
+  --accent-soft: var(--ti-brand-subtle);
+  --accent-softer: var(--ti-bg-hover);
+  --accent-contrast: var(--ti-text-on-brand);
+  --radius-card: var(--ti-r-diag-lg);
+  --radius-control: var(--ti-r-md);
+}
+.th-brand,.th-kicker,.th-intro .th-row span,.th-row,.th-nav button,.th-nav > div,.th-pick {
+  display:flex;align-items:center;gap:10px;
+}
+.th-brand { gap:6px;flex:none;width:max-content }
+.th-brand b { color:var(--ti-text-brand);font:700 14px var(--ti-font-num);letter-spacing:.04em }
+.th-work { overflow-wrap:anywhere }
+.th-work .ti-icon { display:inline-block }
+.th-work .ti-btn:disabled { opacity:1;color:var(--ti-text-3);background:var(--ti-bg-muted) }
+.th-work .th-option { display:flex;align-items:center;padding:6px;cursor:pointer }
+.th-work .th-option input { accent-color:var(--ti-brand) }
+.th-screen,.th-gate { min-height:100dvh }
+.th-work h1,.th-work h2,.th-work h3 { color:var(--ti-text-1);font-weight:700;line-height:1.4 }
+.th-work h1 { font-size:26px }
+.th-work h2 { font-size:18px }
+.th-work h3 { font-size:16px }
+.th-work p { line-height:1.8 }
+.th-work label { display:grid; gap:8px }
+.th-work form,.th-stack { display:flex;flex-direction:column;gap:16px;min-width:0 }
+.th-work form > button:not(.ti-btn--block),.th-stack > button.ti-btn { align-self:flex-start }
+.th-work input[type=checkbox] { accent-color:var(--ti-brand) }
+.th-work summary { cursor:pointer;color:var(--ti-text-2) }
+.th-work a:hover, .th-work .ti-num { color:var(--ti-text-brand) }
+.th-wrap { width:min(1184px,calc(100% - 72px));margin-inline:auto }
+.th-row { flex-wrap:wrap }
+.th-account { margin-left:auto;color:var(--ti-text-2) }
+.th-grow { flex:1;min-width:0 }
+.th-top,.th-nav { background:var(--ti-bg-surface);border-bottom:1px solid var(--ti-border) }
+.th-top > div,.th-gate header { min-height:72px }
+.th-space { margin-left:14px;padding-left:20px;border-left:1px solid var(--ti-border);font-weight:600 }
+.th-nav > div { overflow:auto;gap:32px }
+.th-nav button { white-space:nowrap;height:52px;border-bottom:3px solid transparent;color:var(--ti-text-2);cursor:pointer }
+.th-nav button[aria-current],.th-nav button:hover { color:var(--ti-text-brand);border-color:var(--ti-brand);font-weight:600 }
+.th-main { padding-block:32px 64px;gap:24px }
+.th-columns { display:grid;grid-template-columns:minmax(0,1fr) minmax(245px,26%);gap:24px }
+.th-grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(min(305px,100%),1fr));gap:18px }
+.th-grid .ti-card > :last-child { margin-top:auto }
+.th-entry { padding:20px 24px;display:grid;gap:10px }
+.th-entry + .th-entry { border-top:1px solid var(--ti-border) }
+.th-entry p,.th-intro p,.th-empty p { color:var(--ti-text-2) }
+.th-work .ti-muted { font-size:13px }
+.th-work .ti-card { min-width:0 }
+.th-emblem { width:40px;height:40px;background:var(--ti-brand-subtle);color:var(--ti-text-brand);display:grid;place-items:center;border-radius:var(--radius-card) }
+.th-emblem .ti-icon { width:22px;height:22px }
+.th-hint,.th-pick { background:var(--ti-bg-subtle);padding:12px 16px;border-radius:var(--radius-control) }
+.th-pick { text-align:left;cursor:pointer }
+.th-pick[aria-pressed=true],.th-pick:hover,.th-hint { background:var(--ti-brand-subtle);color:var(--ti-text-brand) }
+.th-metrics { display:grid;grid-template-columns:repeat(3,1fr);color:var(--ti-text-2) }
+.th-metrics b { display:block;font-size:26px }
+.th-empty { display:grid;justify-items:center;text-align:center;gap:16px;padding:80px 24px }
+.th-gate { background:radial-gradient(ellipse at 20% 55%,var(--ti-brand-subtle),transparent 65%),var(--ti-bg-page);display:flex;flex-direction:column }
+.th-welcome { display:grid;align-items:center;grid-template-columns:1fr minmax(375px,42%);gap:7%;flex:1;padding-block:64px 12vh;max-width:1040px }
+.th-intro h1 { font-size:clamp(36px,4.1vw,60px);line-height:1.25;letter-spacing:-.035em;margin-block:20px 24px }
+.th-intro h1 span { background:var(--ti-gradient-text);background-clip:text;color:transparent }
+.th-kicker { color:var(--ti-text-brand);letter-spacing:.13em;font-weight:600 }
+.th-intro p { max-width:425px;font-size:17px }
+.th-intro .th-row { margin-top:32px;gap:24px;color:var(--ti-text-2) }
+.th-intro .ti-icon { color:var(--ti-text-brand) }
+.th-sign { padding:clamp(24px,3vw,44px);gap:24px;box-shadow:var(--ti-shadow-2) }
+.th-sign h2 { font-size:24px }
+.th-sign .ti-input { height:44px }
+.th-sign form { gap:24px }
+.th-sign [role=alert] { color:var(--ti-danger) }
+@media (max-width:800px) {
+  .th-wrap { width:calc(100% - 32px) }
+  .th-welcome { grid-template-columns:1fr;gap:28px;max-width:490px;padding-block:28px 52px;align-content:center }
+  .th-intro h1 { font-size:32px;margin-block:12px }
+  .th-intro p { font-size:15px }
+  .th-intro .th-row,.th-account { display:none }
+  .th-space { margin:0;padding:0;border:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis }
+  .th-columns { grid-template-columns:minmax(0,1fr);gap:16px }
+  .th-columns aside { grid-row:1 }
+  .th-columns aside section:first-child { flex-direction:row;overflow:auto;align-items:center;white-space:nowrap;gap:8px;padding:12px }
+  .th-columns aside section:last-child { display:none }
+  .th-main { padding-block:20px 48px;gap:16px }
+  .th-main h1 { font-size:21px }
+  .th-nav > div { gap:18px }
+  .th-nav button { gap:6px }
+  .th-entry { padding:16px }
+  .th-work .th-grow:not(h1,a) { flex-basis:100% }
+  .th-work .ti-input,.th-work .ti-textarea { font-size:16px }
+}

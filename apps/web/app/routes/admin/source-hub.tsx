@@ -162,6 +162,7 @@ export default function SourceHub({ loaderData }: Route.ComponentProps) {
   return <AdminPage title="信源中心" actions={<ButtonLink to="/admin/sources/new">探测 / 新建信源</ButtonLink>}>
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <nav aria-label="信源中心视图" className="flex flex-wrap gap-2">
+        <ButtonLink to="/admin/pool">信源池与标签</ButtonLink>
         <ButtonLink to="/admin/research">脉络研判与报告</ButtonLink>
         {(Object.keys(views) as View[]).map(view => <Link key={view} to={viewLink(view, sourceId)}
           aria-current={loaderData.view === view ? "page" : undefined}

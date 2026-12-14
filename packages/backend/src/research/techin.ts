@@ -2,6 +2,7 @@ import { sql } from "../db.ts";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 export interface Evidence {
+  excerpt?: string;
   channel: string;
   title: string;
   at: string;

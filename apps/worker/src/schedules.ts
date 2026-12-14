@@ -5,6 +5,7 @@ import { ensureQueue, recordRun } from "@aihot/backend/jobs/queue";
 import { serverModules, type Scheduled } from "@aihot/backend/modules";
 import { sweepUnprocessed } from "@aihot/backend/jobs/content";
 import { translatePending } from "@aihot/backend/editorial/translate";
+import { scheduleWatches } from "@aihot/backend/teams/monitors";
 import { adaptIntervals, scheduleDueSources } from "@aihot/backend/sources/collect";
 import { scheduleMpReconcile } from "@aihot/backend/sources/mp";
 import { followXRenames } from "@aihot/backend/sources/x-renames";
@@ -58,6 +59,7 @@ const ENGINE_SCHEDULES: Scheduled[] = [
   { name: "reports.source-health", cron: "0 9 * * 1", missed: "once", run: () => sourceHealthWeekly() },
   ...(collecting
     ? [
+        { name: "teams.schedule", cron: "*/5 * * * *", run: scheduleWatches },
         { name: "sources.schedule", cron: "* * * * *", run: () => scheduleDueSources() },
         ...(process.env.RESEARCH_AUTO_ENABLED === "true" ? [{name:"research.high-priority",cron:"*/30 * * * *",run:()=>enqueueAssessments()}] : []),
         ...(process.env.RESEARCH_VECTORS_ENABLED==="true" ? [{name:"research.index-history",cron:"*/5 * * * *",run:()=>indexHistory()}] : []),
