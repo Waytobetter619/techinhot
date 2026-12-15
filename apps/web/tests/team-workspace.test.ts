@@ -16,13 +16,17 @@ import {chromium,expect} from "@playwright/test";
 import {fakeApi,startWebServer,visit} from "./web-server.ts";
 
 test("team sign-out clears private data before another member signs in",async t=>{
-  let confirmed=false;
+  let confirmed=false,reviewed=false;
   const api=fakeApi((url,res,req)=>{
     if(!url.pathname.startsWith("/api/team")) return;
     const team=req.headers.authorization==="Bearer fixture-A"?"甲":req.headers.authorization==="Bearer fixture-B"?"乙":null;
     if(!team){res.statusCode=401;return {detail:"凭据无效"};}
     if(url.pathname==="/api/team") return {team,name:team+"成员",role:team==="甲"?"editor":"reader",
       budget:{month:"2026-12",monthly_tokens:500,spent:100,held:0,remaining:400}};
+    if(url.pathname.endsWith("/knowledge/review")){reviewed=true;return {id:1};}
+    if(url.pathname.endsWith("/knowledge"))return {counts:[],analyzed:2,nodes:[{id:1,name:"芯片",kind:"产业主题",level:"多源线索",
+      decision:reviewed?"跟进":null,finding:"来自两篇资料",next:"核实来源",history:[],links:[{target:"算力",count:1}],
+      docs:[{id:"d1",title:"材料甲",related:["算力"],url:"https://example.org/a"},{id:"d2",title:"材料乙",related:[],url:"https://example.net/b"}]}]};
     if(url.pathname.endsWith("/pool")) return {sources:[{id:"pub",name:"产业观察",industries:["新能源"],topics:["电池"],interval_minutes:30}],providers:{}};
     if(url.pathname.endsWith("/investigations"))return {id:"draft"};
     if(url.pathname.endsWith("/investigations/draft"))return {state:"completed",result:{name:"自动跟踪样例",count:5,matched:4,
@@ -50,6 +54,13 @@ test("team sign-out clears private data before another member signs in",async t=
   await expect(page.getByRole("heading",{name:"我的监测"})).toBeVisible();
   await expect(page.getByText("自动跟踪样例")).toBeVisible();
   await page.setViewportSize({width:375,height:812});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  await page.getByRole("button",{name:"产业图谱"}).click();
+  await expect(page.getByText("材料乙",{exact:false})).toBeVisible();
+  await page.getByRole("link",{name:"算力 · 1 篇"}).click();
+  await expect(page.getByText("材料乙",{exact:false})).toHaveCount(0);
+  await page.getByRole("button",{name:"标记为跟进"}).click();
+  await expect(page.getByText("已标记为跟进")).toBeVisible();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
   await page.getByRole("button",{name:"研究报告"}).click();
   await expect(page.getByRole("checkbox",{name:"甲的内部信源"})).toBeVisible();

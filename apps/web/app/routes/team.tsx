@@ -2,12 +2,13 @@ import {useCallback,useEffect,useState} from "react";
 import {Brand,Button,Card,Icon,Input,request,stamp} from "../features/intelligence/ui";
 import {Discover,type Catalogue} from "../features/intelligence/Discover";
 import {Journal,type Watch} from "../features/intelligence/Journal";
+import {Knowledge} from "../features/intelligence/Knowledge";
 import {Reports} from "../features/intelligence/Reports";
 
 type Budget={month:string;monthly_tokens:number;remaining:number;held:number;spent:number};
 export type Account={team:string;name:string;role:"reader"|"editor";budget:Budget};
 
-const tabs=[["情报动态","home"],["发现信源","layers"],["我的监测","bell"],["情报 Wiki","network"],["研究报告","file-text"]] as const;
+const tabs=[["情报动态","home"],["发现信源","layers"],["我的监测","bell"],["情报 Wiki","network"],["研究报告","file-text"],["产业图谱","network"]] as const;
 
 function Workspace({token,initial,logout}:{token:string;initial:Account;logout:()=>void}) {
   const [tab,go]=useState(initial.role==="reader"?4:0),[watches,setWatches]=useState<Watch[]>([]);
@@ -35,7 +36,7 @@ function Workspace({token,initial,logout}:{token:string;initial:Account;logout:(
       <button key={title} aria-current={i===tab?"page":undefined} onClick={()=>{go(i);setStatus("");}}><Icon name={icon}/>{title}</button>)}</div></nav>
     <main className="th-wrap th-main th-stack">
       {status && <div className="th-hint" role="status">{status} <Button variant="text" onClick={refresh}>刷新</Button></div>}
-      {tab===4 ? <Reports token={token} initial={initial}/> : !ready ? <p aria-busy="true">正在读取个人关注…</p> :
+      {tab===5 ? <Knowledge token={token} editor={editor}/> : tab===4 ? <Reports token={token} initial={initial}/> : !ready ? <p aria-busy="true">正在读取个人关注…</p> :
         tab===0||tab===3 ? <Journal key={tab} token={token} watches={watches} wiki={tab===3} editor={editor} discover={()=>go(1)} refresh={refresh}/> :
         tab===1 ? <Discover token={token} catalogue={catalogue} following={new Set(watches.flatMap(w=>w.source_id?[w.source_id]:[]))} editor={editor} onDone={()=>{void refresh();go(2);}}/> :
         <><div className="th-row"><h1 className="th-grow">我的监测</h1><Button variant="primary" icon="plus" onClick={()=>go(1)}>发现信源</Button></div>

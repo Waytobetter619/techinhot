@@ -12,6 +12,7 @@ import { copyEdition,listEditions } from "@aihot/backend/research/editions";
 import { compareReports,relatedEvidence } from "@aihot/backend/research/compare";
 import { reportWord } from "@aihot/backend/research/word";
 import { intake } from "@aihot/backend/teams/intake";
+import { dashboard,review,reviewInput } from "@aihot/backend/teams/knowledge";
 import { connectors } from "@aihot/backend/teams/discovery";
 import { follow, confirm, watches, saveNote, type Investigation, type Preview } from "@aihot/backend/teams/monitors";
 import { pool, stream } from "@aihot/backend/publication/monitor";
@@ -48,6 +49,8 @@ async function investigation(m:TeamMember,req:FastifyRequest) {
 }
 
 export function registerTeams(app:FastifyInstance) {
+  app.get("/api/team/knowledge",teamRoute(m=>dashboard(m.team_id)));
+  app.post("/api/team/knowledge/review",teamRoute((m,req)=>review(m,reviewInput.parse(req.body))));
   app.get("/api/team/pool",teamRoute(async m=>({sources:await pool(),providers:connectors(m.team_id)})));
   app.get("/api/team/watches",teamRoute(m=>watches(m.id)));
   app.get("/api/team/stream",teamRoute(async(m,req)=>{

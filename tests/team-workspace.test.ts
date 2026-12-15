@@ -13,7 +13,7 @@ import {createResearch,type ResearchJob} from "@aihot/backend/research/reports";
 import {getBoss,QUEUES,stopBoss} from "@aihot/backend/jobs/queue";
 import {inspectAddress} from "@aihot/backend/teams/intake";
 import {collectWatch,confirm} from "@aihot/backend/teams/monitors";
-import {investigate,searchResults} from "@aihot/backend/teams/discovery";
+import {investigate,searchResults,visibleMatches} from "@aihot/backend/teams/discovery";
 import {sourceEvidence} from "@aihot/backend/teams/workspace";
 import {teamBilling,teamBalance,TeamBudgetError} from "@aihot/backend/teams/budget";
 import {paidRequest,ProviderRejectedError} from "@aihot/backend/providers/receipts";
@@ -250,4 +250,81 @@ test("team billing separates cached paid results, charges the originating UTC mo
   await sql`UPDATE team_token_attempts SET month=(month-interval '1 month')::date WHERE team_id=${a.id}`;
   assert.equal((await teamBalance(a.id)).remaining,300);
   await run(a,"new month",accepted);assert.equal((await teamBalance(a.id)).spent,40);
+});
+
+import {createServer} from "node:http";
+import {syncKnowledge} from "@aihot/backend/teams/knowledge-sync";
+
+test("public graph tracks corrections, team decisions, lost acknowledgements and withdrawal",async t=>{
+  const a=await createTeam("图谱",100),b=await createTeam("其他图谱",100);
+  const base="/api/team/knowledge";
+  const settings={WEKNORA_SYNC_TEAM:a.id,WEKNORA_SYNC_KEY:"writer",
+    WEKNORA_TEAM_BINDINGS:JSON.stringify({[a.id]:{origin:"relay",kb:"test",key:"read"}}),COLLECT_ENABLED:"true"};
+  for(const [key,value] of Object.entries(settings)){
+    const old=process.env[key];process.env[key]=value;
+    t.after(()=>{if(old===undefined)delete process.env[key];else process.env[key]=old;});
+  }
+  const socket="/tmp/th-"+randomUUID()+".sock";
+  const remote=new Map<string,{id:string;title:string;type:string;knowledge_base_id:string;parse_status:string}>();
+  let creates=0,updates=0,deletes=0,leaked=false;
+  const service=createServer(async(req,res)=>{
+    if(req.headers["x-api-key"]!=="writer"){res.writeHead(403).end();return;}
+    const url=new URL(req.url!,"http://localhost");
+    const id=url.pathname.split("/").pop()!;
+    let data:unknown;
+    if(req.method==="GET")data=[...remote.values()].filter(d=>d.title.startsWith(url.searchParams.get("keyword")!));
+    else if(req.method==="DELETE"){assert.ok(remote.delete(id));deletes++;data={task_id:"d"};}
+    else {
+      let body="";for await(const chunk of req)body+=chunk;
+      if(body.includes("私人")||body.includes("未公开"))leaked=true;
+      const key=req.method==="POST"?randomUUID():id;
+      if(req.method==="POST")creates++;else{assert.ok(remote.has(id));updates++;}
+      const doc={id:key,title:JSON.parse(body).title,type:"manual",knowledge_base_id:"test",parse_status:"completed"};
+      remote.set(key,doc);data=doc;
+      if(creates===1&&!updates){res.destroy();return;}
+    }
+    res.end(JSON.stringify({success:true,data}));
+  });
+  await new Promise<void>(resolve=>service.listen(socket,resolve));t.after(()=>{service.close();});
+  for(const [i,title] of ["电池芯片预计量产","电池芯片研发报告","未公开"].entries()){
+    const id="kg"+i,url="https://"+id+".example.org/n";
+    await sql`INSERT INTO sources(id,name,kind,config) VALUES(${id},${id},'rss','{}')`;
+    await sql`INSERT INTO articles(id,source_id,identity_key,url,title,body_text,discovered_at,timeline_at,published_at)
+      VALUES(${id},${id},${id},${url},${title},'私人',now(),now(),now())`;
+    await sql`INSERT INTO publications(article_id,title,source_id,channel,url,discovered_at,timeline_at,published_at,sort_at,eligible,selected,visible_after,tags)
+      VALUES(${id},${title},${id},'news',${url},now(),now(),now(),now(),${i!==2},false,now(),ARRAY['芯片','算力'])`;
+  }
+  const run=async()=>{
+    await sql`UPDATE knowledge_exports SET due_at=now() WHERE team_id=${a.id}`;
+    return syncKnowledge(socket);
+  };
+  await assert.rejects(run(),/等待重试/);
+  await run();await run();
+  assert.equal(creates,2);assert.equal(updates,0);assert.equal(leaked,false);
+  const board=async()=> (await req(a.headers,base)).json();
+  const data=await board(),node=data.nodes[0];
+  assert.equal(node.docs.length,2);assert.equal(node.level,"多源线索");assert.equal(node.links[0].count,2);
+  assert.equal(data.counts[0].state,"ready");
+  const hits=[...remote.values()].map(d=>({title:d.title,url:null,excerpt:"摘要",date:""}));
+  assert.equal((await visibleMatches(a.id,"test",hits)).length,2);
+  assert.equal((await visibleMatches(b.id,"test",hits)).length,0);
+  const feedback={id:node.id,decision:"确认"};
+  assert.equal((await req(b.headers,base+"/review","POST",feedback)).statusCode,404);
+  const reader=await req(admin,"/api/admin/teams/"+a.id+"/members","POST",{name:"只读",role:"reader"});
+  assert.equal((await req({authorization:"Bearer "+reader.json().token},base+"/review","POST",feedback)).statusCode,403);
+  assert.equal((await req(a.headers,base+"/review","POST",feedback)).statusCode,200);
+  assert.equal((await board()).nodes[0].decision,"确认");
+  assert.ok(!(await req(b.headers,base)).body.includes("确认"));
+  await sql`UPDATE publications SET title='芯片量产延期' WHERE article_id='kg0'`;
+  assert.equal((await req(a.headers,base+"/review","POST",feedback)).statusCode,409);
+  await run();assert.equal(updates,1);
+  const revised=(await board()).nodes[0];
+  assert.equal(revised.docs.find((d:{id:string})=>d.id==="kg0").change,"修订");
+  assert.ok(!JSON.stringify(revised.history).includes("digest"));
+  assert.equal(revised.level,"优先复核");assert.equal(revised.history[0].decision,"确认");assert.equal(revised.decision,null);
+  await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id='kg0'`;
+  assert.equal((await board()).nodes.length,0);
+  assert.equal((await visibleMatches(a.id,"test",hits)).length,1);
+  await run();await run();
+  assert.equal(deletes,1);assert.equal(remote.size,1);
 });

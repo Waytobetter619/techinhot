@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { guardedFetch, requireOk } from "../lib/http-fetch.ts";
+import { publicKnowledge } from "../publication/knowledge.ts";
 import { sql } from "../db.ts";
 import { paidRequest, completeReceipt } from "../providers/receipts.ts";
 import { relayPost } from "../providers/private-relay.ts";
@@ -7,7 +8,7 @@ import { teamBilling } from "./budget.ts";
 import { preview, type Investigation } from "./monitors.ts";
 
 const knowledge = z.object({ origin:z.union([z.url({protocol:/^https$/}),z.literal("relay")]), kb:z.string().regex(/^[\w-]+$/), key:z.string().min(1) });
-function binding(team:string) {
+export function binding(team:string) {
   try {
     const item = knowledge.safeParse(JSON.parse(process.env.WEKNORA_TEAM_BINDINGS || "{}")[team]);
     return item.success ? item.data : undefined;
@@ -34,6 +35,25 @@ export function searchResults(provider:"yuanbao"|"weknora",payload:unknown) {
   }))}).parse(payload);
   return result.data.slice(0,10).map(p=>({title:p.knowledge_title || p.knowledge_id || "知识库片段",
     url:null,excerpt:p.content.slice(0,600),date:""}));
+}
+
+// Recheck managed titles even on cached provider responses: a delayed
+// remote deletion must not make withdrawn evidence searchable again.
+export async function visibleMatches(team:string,kb:string,raw:unknown) {
+  const hits=z.array(z.object({title:z.string(),url:z.string().nullable(),excerpt:z.string(),date:z.string()})).parse(raw);
+  const managed=/^THK[a-f0-9]{32} ([a-f0-9]{32}) /;
+  if(!hits.some(hit=>managed.test(hit.title)))return hits;
+  const live=await sql`SELECT p.digest,p.title,p.url FROM knowledge_exports e
+    JOIN (${publicKnowledge()}) p ON p.article_id=e.article_id AND p.digest=e.digest
+    WHERE e.team_id=${team} AND e.kb=${kb} AND e.state='ready'
+      AND p.digest=ANY(${hits.map(hit=>managed.exec(hit.title)?.[1]??"")}::text[])`;
+  return hits.filter(hit=>{
+    const match=managed.exec(hit.title);
+    return !match||live.some(r=>r.digest===match[1]);
+  }).map(hit=>{
+    const doc=live.find(r=>r.digest===managed.exec(hit.title)?.[1]);
+    return doc?{...hit,title:doc.title as string,url:doc.url as string}:hit;
+  });
 }
 
 export async function investigate(job:Investigation) {
@@ -65,6 +85,6 @@ export async function investigate(job:Investigation) {
       return {response:searchResults(job.provider,JSON.parse(response.text()))};
     }));
     await completeReceipt(sql,r.receiptId);
-    return {results:r.response};
+    return {results:relay?await visibleMatches(job.team,kb!.kb,r.response):r.response};
   } catch { throw new Error("未能取得结果，请检查访问条件、地址或团队额度"); }
 }
