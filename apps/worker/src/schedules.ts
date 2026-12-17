@@ -5,6 +5,7 @@ import { ensureQueue, recordRun } from "@aihot/backend/jobs/queue";
 import { serverModules, type Scheduled } from "@aihot/backend/modules";
 import { sweepUnprocessed } from "@aihot/backend/jobs/content";
 import { translatePending } from "@aihot/backend/editorial/translate";
+import { assessTeams } from "@aihot/backend/teams/knowledge";
 import { syncKnowledge } from "@aihot/backend/teams/knowledge-sync";
 import { scheduleWatches } from "@aihot/backend/teams/monitors";
 import { adaptIntervals, scheduleDueSources } from "@aihot/backend/sources/collect";
@@ -60,6 +61,7 @@ const ENGINE_SCHEDULES: Scheduled[] = [
   { name: "reports.source-health", cron: "0 9 * * 1", missed: "once", run: () => sourceHealthWeekly() },
   ...(collecting
     ? [
+        { name:"teams.assess", cron:"*/5 * * * *", run:assessTeams },
         ...(process.env.WEKNORA_SYNC_TEAM ? [{ name:"teams.knowledge", cron:"*/5 * * * *", run:()=>syncKnowledge() }] : []),
         { name: "teams.schedule", cron: "*/5 * * * *", run: scheduleWatches },
         { name: "sources.schedule", cron: "* * * * *", run: () => scheduleDueSources() },

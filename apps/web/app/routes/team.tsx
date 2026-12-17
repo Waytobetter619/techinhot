@@ -38,14 +38,14 @@ function Workspace({token,initial,logout}:{token:string;initial:Account;logout:(
       {status && <div className="th-hint" role="status">{status} <Button variant="text" onClick={refresh}>刷新</Button></div>}
       {tab===5 ? <Knowledge token={token} editor={editor}/> : tab===4 ? <Reports token={token} initial={initial}/> : !ready ? <p aria-busy="true">正在读取个人关注…</p> :
         tab===0||tab===3 ? <Journal key={tab} token={token} watches={watches} wiki={tab===3} editor={editor} discover={()=>go(1)} refresh={refresh}/> :
-        tab===1 ? <Discover token={token} catalogue={catalogue} following={new Set(watches.flatMap(w=>w.source_id?[w.source_id]:[]))} editor={editor} onDone={()=>{void refresh();go(2);}}/> :
+        tab===1 ? <Discover token={token} catalogue={catalogue} following={new Set(watches.flatMap(w=>w.source_id&&!w.terms?.length&&!w.exclusions?.length?[w.source_id]:[]))} editor={editor} onDone={()=>{void refresh();go(2);}}/> :
         <><div className="th-row"><h1 className="th-grow">我的监测</h1><Button variant="primary" icon="plus" onClick={()=>go(1)}>发现信源</Button></div>
         <p>个人关注和笔记仅自己可见。公共池统一采集，同一来源可由多人订阅。</p>
         {!watches.length && <p className="th-hint">还没有关注内容。</p>}
         <div className="th-grid">{watches.map(w=><Card title={w.name} key={w.id}>
           <p>{({topic:"公共池 · 主题匹配",source:"公共池 · 统一更新",address:"个人网址 · 半小时检查"})[w.kind]}</p>
-          {w.kind==="address" && <><p>包含 · {w.terms?.join("、")||"全部"}　排除 · {w.exclusions?.join("、")||"无"}</p>
-            <p>{w.failures?"更新失败 "+w.failures+" 次，已安排重试":"最近成功 · "+stamp(w.last_ok)}</p><p>下次检查 · {stamp(w.next_run)}</p></>}
+          {(w.kind==="address"||w.terms?.length||w.exclusions?.length) ? <p>包含 · {w.terms?.join("、")||"全部"}　排除 · {w.exclusions?.join("、")||"无"}</p>:null}
+          {w.kind==="address" && <><p>{w.failures?"更新失败 "+w.failures+" 次，已安排重试":"最近成功 · "+stamp(w.last_ok)}</p><p>下次检查 · {stamp(w.next_run)}</p></>}
           {editor && <div className="th-row">{w.kind==="address" && <Button onClick={()=>void change(w,true)}>分享给团队</Button>}
             <Button variant="ghost" onClick={()=>void change(w,false)}>取消关注</Button></div>}
         </Card>)}</div></>}

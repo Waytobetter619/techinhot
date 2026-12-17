@@ -16,7 +16,7 @@ import {chromium,expect} from "@playwright/test";
 import {fakeApi,startWebServer,visit} from "./web-server.ts";
 
 test("team sign-out clears private data before another member signs in",async t=>{
-  let confirmed=false,reviewed=false;
+  let confirmed=false,reviewed=false,trials=0;
   const api=fakeApi((url,res,req)=>{
     if(!url.pathname.startsWith("/api/team")) return;
     const team=req.headers.authorization==="Bearer fixture-A"?"甲":req.headers.authorization==="Bearer fixture-B"?"乙":null;
@@ -28,9 +28,11 @@ test("team sign-out clears private data before another member signs in",async t=
       decision:reviewed?"跟进":null,finding:"来自两篇资料",next:"核实来源",history:[],links:[{target:"算力",count:1}],
       docs:[{id:"d1",title:"材料甲",related:["算力"],url:"https://example.org/a"},{id:"d2",title:"材料乙",related:[],url:"https://example.net/b"}]}]};
     if(url.pathname.endsWith("/pool")) return {sources:[{id:"pub",name:"产业观察",industries:["新能源"],topics:["电池"],interval_minutes:30}],providers:{}};
-    if(url.pathname.endsWith("/investigations"))return {id:"draft"};
+    if(url.pathname.endsWith("/investigations"))return {id:++trials===1?"empty":"draft"};
+    if(url.pathname.endsWith("/investigations/empty"))return {state:"completed",result:{name:"待调整",count:5,matched:0,samples:[],clarification:"需要更宽的关键词"}};
     if(url.pathname.endsWith("/investigations/draft"))return {state:"completed",result:{name:"自动跟踪样例",count:5,matched:4,
-      plan:{mode:"feed",include:["电池"],exclude:[],assisted:false},samples:[{title:"电池材料进展",url:"https://example.org/one"}]}};
+      attempts:[{label:"网站关联订阅",count:5,matched:4},{label:"文章列表",count:2,matched:1}],
+      recommendation:"网站关联订阅",plan:{mode:"feed",include:[],exclude:[],assisted:false},samples:[{title:"电池材料进展",url:"https://example.org/one"}]}};
     if(url.pathname.endsWith("/draft/confirm")){confirmed=true;return {id:"monitor"};}
     if(url.pathname.endsWith("/watches")) return confirmed && team==="甲"?[{id:"monitor",name:"自动跟踪样例",kind:"address",terms:["电池"]}]:[];
     if(url.pathname.endsWith("/stream")) return {items:[],more:false};
@@ -47,7 +49,13 @@ test("team sign-out clears private data before another member signs in",async t=
   await page.getByRole("button",{name:"添加网址"}).click();
   await expect(page.getByLabel("信源地址")).toBeVisible();
   await page.getByLabel("信源地址").fill("https://example.org/feed");
+  await page.getByLabel("你想收到什么？（选填）").fill("特定关键词");
   await page.getByRole("button",{name:"试采并预览"}).click();
+  await expect(page.getByText("需要更宽的关键词")).toBeVisible();
+  await expect(page.getByRole("button",{name:"确认并持续关注"})).toHaveCount(0);
+  await page.getByRole("button",{name:"先看未筛选样本"}).click();
+  await page.getByText("查看各方式的试采结果").click();
+  await expect(page.getByText("文章列表 · 检查 2 条，符合 1 条")).toBeVisible();
   await expect(page.getByText("电池材料进展")).toBeVisible();
   assert.equal(confirmed,false);
   await page.getByRole("button",{name:"确认并持续关注"}).click();

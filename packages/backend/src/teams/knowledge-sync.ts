@@ -4,7 +4,6 @@ import { sql } from "../db.ts";
 import { publicKnowledge,type PublicItem } from "../publication/knowledge.ts";
 import { manualRequest } from "../providers/private-relay.ts";
 import { binding } from "./discovery.ts";
-import { assess } from "./knowledge.ts";
 
 const document=z.object({id:z.string().regex(/^[\w-]+$/),type:z.literal("manual"),knowledge_base_id:z.string(),
   title:z.string(),parse_status:z.string()});
@@ -51,7 +50,6 @@ export async function syncKnowledge(socket?:string) {
   const target=binding(team);
   if(!target || target.origin!=="relay" || !(await sql`SELECT 1 FROM teams WHERE id=${team}`).length)return;
   const kb=target.kb;
-  const signals=await assess(team);
   await sql`INSERT INTO knowledge_exports(team_id,kb,article_id,digest,state)
     SELECT ${team},${kb},article_id,digest,'queued' FROM (${publicKnowledge()}) pub
     ON CONFLICT(team_id,kb,article_id) DO UPDATE SET digest=excluded.digest,state='queued',
@@ -60,7 +58,7 @@ export async function syncKnowledge(socket?:string) {
   await sql`UPDATE knowledge_exports e SET digest=NULL,state='queued',attempts=0,due_at=now(),updated_at=now()
     WHERE team_id=${team} AND kb=${kb} AND digest IS NOT NULL AND NOT EXISTS (
       SELECT 1 FROM (${publicKnowledge()}) pub WHERE pub.article_id=e.article_id)`;
-  if(!key)return {signals,processed:0};
+  if(!key)return {processed:0};
   const tasks=await sql<Task[]>`SELECT * FROM knowledge_exports WHERE team_id=${team} AND kb=${kb}
     AND due_at<=now() ORDER BY (digest IS NULL) DESC,(state='ready'),due_at,article_id LIMIT 8`;
   let processed=0;
@@ -81,5 +79,5 @@ export async function syncKnowledge(socket?:string) {
       throw new Error("知识库同步未获确认，已保留任务等待重试");
     }
   }
-  return {signals,processed};
+  return {processed};
 }

@@ -12,8 +12,18 @@ async function latest(team:string,db:Tx|typeof sql) {
 
 // Keep the past evidence identifiers and decisions, never a cached copy of a
 // withdrawn quotation. A disappearance is itself a revision, even on re-entry.
-export async function assess(team:string) {
+// All teams see the same public evidence. Compute it once per tick, and
+// keep decisions and version history separate for each active team.
+export async function assessTeams() {
+  if(process.env.COLLECT_ENABLED!=="true")return;
+  const teams=await sql`SELECT DISTINCT team_id FROM team_members WHERE revoked_at IS NULL ORDER BY team_id`;
+  if(!teams.length)return;
   const graph=buildGraph(await recentKnowledge());
+  for(const {team_id} of teams)await assess(team_id,graph);
+  return {teams:teams.length,signals:graph.length};
+}
+
+async function assess(team:string,graph:ReturnType<typeof buildGraph>) {
   await sql.begin(async tx=>{
     const prior=new Map((await latest(team,tx)).map(a=>[a.subject,a.version]));
     for(const node of graph) {
@@ -28,7 +38,6 @@ export async function assess(team:string) {
       await tx`INSERT INTO knowledge_assessments(team_id,subject,version,finding,evidence)
         VALUES(${team},${name},'','当前有效证据不足','[]')`;
   });
-  return graph.length;
 }
 
 export async function dashboard(team:string) {

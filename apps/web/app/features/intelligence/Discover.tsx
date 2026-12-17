@@ -3,8 +3,10 @@ import {Button,Card,Icon,Input,SourceFilter,filterSources,request,type Source} f
 
 type Provider="yuanbao"|"weknora";
 type Sample={title:string;url:string|null;excerpt?:string;date?:string};
-type Trial={name:string;sourceId?:string;count:number;matched:number;samples:Sample[];
-  plan?:{mode:"feed"|"list"|"page";include:string[];exclude:string[];assisted:boolean}};
+type Terms={include:string[];exclude:string[];assisted:boolean};
+type Trial={name:string;filter?:Terms;recommendation?:string;reason?:string;clarification?:string;
+  attempts?:{label:string;count:number;matched:number}[];sourceId?:string;count:number;matched:number;samples:Sample[];
+  plan?:Terms & {mode:"feed"|"list"|"page"|"json"}};
 export type Catalogue={sources:Source[];providers:Record<Provider,boolean>};
 type Props={token:string;catalogue:Catalogue;following:Set<string>;editor:boolean;onDone:()=>void};
 export function Discover({token,catalogue,following,editor,onDone}:Props) {
@@ -44,12 +46,14 @@ export function Discover({token,catalogue,following,editor,onDone}:Props) {
     }
     void poll();return ()=>{active=false;clearTimeout(timer);};
   },[token,job]);
+  const conditions=trial?.filter??trial?.plan;
   return <div className="th-stack">
     <div className="th-row"><h1 className="th-grow">{adding?"添加个人信源":"发现信源"}</h1>
       {editor && <Button disabled={busy} icon={adding?"arrow-right":"plus"} variant={adding?"secondary":"primary"} onClick={()=>adding?showForm(false):open()}>{adding?"返回信源池":"添加网址"}</Button>}</div>
-    {(busy||error) && <p role="status" className="th-hint">{error || (adding?"正在读取公开内容，核对匹配结果…":"正在处理，请稍候…")}</p>}
+    {(busy||error) && <p role="status" className="th-hint">{error || (adding?"正在检查信源池、比较可用样本并核对关注条件…":"正在处理，请稍候…")}</p>}
     {adding ? <>
       <Card title="你想关注哪个网站？">
+        <p className="ti-muted">只需提供公开网址。系统会先查找已有信源，再根据样本选择读取方式。确认后才开始监测。</p>
         <form onSubmit={e=>{e.preventDefault();void send("/investigations",{kind:"preview",url:address.trim(),intent});}}>
           <label>信源地址<Input required type="url" pattern="https://.+" placeholder="https://…" value={address} disabled={busy} onChange={e=>{setAddress(e.target.value);setTrial(null);}}/></label>
           <label>你想收到什么？（选填）<Input maxLength={300} placeholder="例如，只看固态电池、量产，排除招聘" value={intent} disabled={busy} onChange={e=>{setIntent(e.target.value);setTrial(null);}}/></label>
@@ -58,11 +62,21 @@ export function Discover({token,catalogue,following,editor,onDone}:Props) {
         </form>
       </Card>
       {trial && <Card title={trial.name}>
-        <p>{trial.plan ? (trial.plan.assisted?"AI 识别":"自动检测")+" · "+({feed:"跟踪新增条目",list:"跟踪文章列表",page:"跟踪页面正文前 1,500 字的变化"})[trial.plan.mode]+" · 每 30 分钟检查" : "已在公共池，直接复用现有更新"}</p>
-        {trial.plan && <p>包含任一 · {trial.plan.include.join(" / ")||"全部"}　排除 · {trial.plan.exclude.join(" / ")||"无"}</p>}
+        <div className="th-row"><span className="ti-tag ti-tag--brand">{conditions?.assisted?"AI 识别":"自动检测"}</span>
+          <b>{trial.recommendation||(trial.sourceId?"公共信源池":"试采结果")}</b>
+          <span>{trial.sourceId?"随公共池更新":trial.matched?"每 30 分钟检查":""}</span></div>
+        {trial.reason&&<p>{trial.reason}</p>}
+        {conditions&&<p>包含任一 · {conditions.include.join(" / ")||"全部"}　排除 · {conditions.exclude.join(" / ")||"无"}</p>}
+        {!!trial.attempts?.length&&trial.attempts.length>1&&<details className="th-hint">
+          <summary>查看各方式的试采结果</summary>
+          {trial.attempts.map((a,i)=><p key={i}>{a.label} · {a.count?"检查 "+a.count+" 条，符合 "+a.matched+" 条":"未取得有效样本"}</p>)}
+        </details>}
         <strong>本次检查 {trial.count} 条，符合 {trial.matched} 条</strong>
         {trial.samples.map(s=><div className="th-entry" key={s.url}><a className="ti-link" href={s.url!} target="_blank" rel="noreferrer">{s.title} <Icon name="arrow-up-right"/></a><p>{s.excerpt?.slice(0,180)}</p></div>)}
-        {trial.matched ? <Button variant="primary" icon="check" disabled={busy} onClick={()=>void send("/investigations/"+trial.id+"/confirm")}>确认并持续关注</Button>:<p>没有符合的内容。请修改上方需求，再次试采。</p>}
+        {trial.matched ? <Button variant="primary" icon="check" disabled={busy} onClick={()=>void send("/investigations/"+trial.id+"/confirm")}>确认并持续关注</Button>:<div className="th-hint th-stack" role="status">
+          <p>{trial.clarification||"没有符合的内容。请修改上方需求，再次试采。"}</p>
+          {!!intent&&trial.count>0&&<Button disabled={busy} onClick={()=>{setIntent("");void send("/investigations",{kind:"preview",url:address.trim(),intent:""});}}>先看未筛选样本</Button>}
+        </div>}
       </Card>}
     </> : <>
       <section className="ti-card ti-card--pad th-stack">
