@@ -429,3 +429,82 @@ test("AI can choose a verified reading mode, never supply the actual sample or t
     await local.close();
   }
 });
+
+import {consumeReview} from "@aihot/backend/teams/search-review";
+import type {Investigation} from "@aihot/backend/teams/monitors";
+
+test("candidate discovery uses existing tags and reviewed model output without fetching or following leads",async t=>{
+  const a=await createTeam("推荐甲",4000),b=await createTeam("推荐乙",4000);
+  const settings={COLLECT_ENABLED:"false",LLM_API_KEY:"fixture",LLM_MODEL:"team-model",TEAM_MODEL_TOKEN_CEILINGS:'{"llm/team-model":2500}'};
+  const local=await stub(async()=>({choices:[{message:{content:JSON.stringify({
+    keywords:["低空航空"],leads:[{name:"测试协会",reason:"核实技术更新",query:"测试协会 官网",url:"https://never-fetch.invalid/"}]})}}],
+    usage:{total_tokens:25}}));
+  t.after(()=>local.close());
+  for(const [key,value] of Object.entries({...settings,LLM_BASE_URL:local.url})){
+    const old=process.env[key];process.env[key]=value;
+    t.after(()=>{if(old===undefined)delete process.env[key];else process.env[key]=old;});
+  }
+  await sql`INSERT INTO sources(id,name,kind,config,tags) VALUES ('air-pool','行业观察','rss','{}',ARRAY['低空航空'])`;
+  await req(a.headers,"/api/team/watches","POST",{kind:"topic",value:"低空航空"});
+  const suggestions=async(owner:typeof a)=>(await req(owner.headers,"/api/team/pool")).json().suggested;
+  assert.equal((await suggestions(a))[0].id,"air-pool");
+  assert.deepEqual(await suggestions(b),[]);
+  assert.equal(local.hits(),0);
+  const task=await req(a.headers,"/api/team/investigations","POST",{kind:"suggest",query:"飞行器创新"});
+  assert.equal(task.statusCode,202,task.body);
+  const boss=await getBoss();
+  const [job]=await boss.fetch<Investigation>(QUEUES.investigate);
+  assert.ok(job&&job.data.kind==="suggest");
+  const r=await investigate(job.data);
+  await boss.complete(QUEUES.investigate,job.id,r);
+  assert.ok("leads" in r&&r.assisted);
+  assert.equal(r.candidates[0]?.id,"air-pool");
+  assert.equal(r.leads[0]?.name,"测试协会");
+  assert.ok(!JSON.stringify(r).includes("never-fetch"));
+  assert.equal((await req(a.headers,"/api/team/investigations/"+job.id+"/confirm","POST")).statusCode,404);
+  assert.equal((await req(a.headers,"/api/team/watches")).json().length,1);
+  assert.equal((await sql`SELECT id FROM yuanbao_reviews WHERE member_id=${a.memberId}`).length,0);
+  assert.equal((await teamBalance(a.id)).spent,25);
+});
+
+test("Yuanbao requires a fresh single-use human review of the exact outbound query",async t=>{
+  const a=await createTeam("核验甲",500),b=await createTeam("核验乙",500);
+  for(const [key,value] of Object.entries({YUANBAO_SEARCH_KEY:"fixture",COLLECT_ENABLED:"true"})){
+    const old=process.env[key];process.env[key]=value;
+    t.after(()=>{if(old===undefined)delete process.env[key];else process.env[key]=old;});
+  }
+  const path="/api/team/investigations",query="公开技术报道";
+  const prepare=async()=> (await req(a.headers,"/api/team/search-reviews","POST",{query})).json();
+  const reader=await req(admin,"/api/admin/teams/"+a.id+"/members","POST",{name:"搜索只读",role:"reader"});
+  const headers={authorization:"Bearer "+reader.json().token};
+  assert.equal((await req(headers,"/api/team/search-reviews","POST",{query})).statusCode,403);
+  const legacy={kind:"lookup",provider:"yuanbao",query};
+  assert.equal((await req(a.headers,path,"POST",legacy)).statusCode,400);
+  const review=await prepare();
+  assert.ok(review.id&&review.query===query);
+  const boss=await getBoss();
+  assert.equal((await boss.fetch(QUEUES.investigate)).length,0);
+  const submit={...legacy,reviewId:review.id,confirmed:true};
+  assert.equal((await req(b.headers,path,"POST",submit)).statusCode,409);
+  assert.equal((await req(a.headers,path,"POST",{...submit,query:"不同搜索词"})).statusCode,409);
+  assert.equal((await req(a.headers,path,"POST",{...submit,confirmed:false})).statusCode,400);
+  const expired=await prepare();
+  await sql`UPDATE yuanbao_reviews SET expires_at=now()-interval '1 hour' WHERE id=${expired.id}`;
+  assert.equal((await req(a.headers,path,"POST",{...submit,reviewId:expired.id})).statusCode,409);
+  const results=await Promise.all([req(a.headers,path,"POST",submit),req(a.headers,path,"POST",submit)]);
+  assert.deepEqual(results.map(r=>r.statusCode).sort(),[202,409]);
+  const [task]=await boss.fetch<Investigation>(QUEUES.investigate);
+  assert.ok(task&&task.data.kind==="lookup"&&task.data.provider==="yuanbao");
+  await assert.rejects(consumeReview({...task.data,query:"篡改"}));
+  await consumeReview(task.data);
+  await assert.rejects(consumeReview(task.data));
+  await boss.complete(QUEUES.investigate,task.id,{results:[]});
+  const fresh=await prepare();
+  assert.equal((await req(a.headers,path,"POST",{...submit,reviewId:fresh.id})).statusCode,202);
+  const [next]=await boss.fetch<Investigation>(QUEUES.investigate);
+  assert.ok(next&&next.data.kind==="lookup"&&next.data.provider==="yuanbao");
+  await sql`UPDATE team_members SET revoked_at=now() WHERE id=${a.memberId}`;
+  await assert.rejects(consumeReview(next.data));
+  await boss.complete(QUEUES.investigate,next.id,{results:[]});
+  assert.equal((await teamBalance(a.id)).spent,0);
+});

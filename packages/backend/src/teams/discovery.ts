@@ -4,6 +4,8 @@ import { publicKnowledge } from "../publication/knowledge.ts";
 import { sql } from "../db.ts";
 import { paidRequest, completeReceipt } from "../providers/receipts.ts";
 import { relayPost } from "../providers/private-relay.ts";
+import { consumeReview,yuanbaoBody } from "./search-review.ts";
+import { suggest } from "./recommendations.ts";
 import { teamBilling } from "./budget.ts";
 import { preview, type Investigation } from "./monitors.ts";
 
@@ -57,18 +59,20 @@ export async function visibleMatches(team:string,kb:string,raw:unknown) {
 }
 
 export async function investigate(job:Investigation) {
-  if (process.env.COLLECT_ENABLED!=="true") throw new Error("未启用采集");
+  if (job.kind!=="suggest" && process.env.COLLECT_ENABLED!=="true") throw new Error("未启用采集");
   const member=await sql`SELECT 1 FROM team_members WHERE id=${job.member} AND team_id=${job.team}
     AND role='editor' AND revoked_at IS NULL`;
   if (!member.length) throw new Error("成员权限失效");
   try {
+    if (job.kind==="suggest") return await suggest(job.team,job.member,job.query);
     if (job.kind==="preview") return await preview(job);
     const kb=binding(job.team), yuan=job.provider==="yuanbao";
     if (!connectors(job.team)[job.provider]) throw new Error("未绑定");
+    if (job.provider==="yuanbao") await consumeReview(job);
     const relay = !yuan && kb?.origin==="relay";
     const url=relay ? "relay:"+kb!.kb : yuan ? "https://api.wsa.cloud.tencent.com/SearchPro" :
       new URL("/api/v1/knowledge-bases/"+kb!.kb+"/hybrid-search",kb!.origin).href;
-    const body=JSON.stringify(yuan ? {Query:job.query,Cnt:10,Freshness:"d30"} : {query_text:job.query,match_count:10});
+    const body=yuan ? yuanbaoBody(job.query) : JSON.stringify({query_text:job.query,match_count:10});
     const auth:Record<string,string>=yuan ? {Authorization:"Bearer "+process.env.YUANBAO_SEARCH_KEY} : {"X-API-Key":kb!.key};
     await sql`INSERT INTO budgets(service,per_minute,per_hour,per_day,note)
       VALUES(${job.provider},10,100,500,'团队扩展检索') ON CONFLICT(service) DO NOTHING`;

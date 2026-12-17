@@ -16,7 +16,7 @@ import {chromium,expect} from "@playwright/test";
 import {fakeApi,startWebServer,visit} from "./web-server.ts";
 
 test("team sign-out clears private data before another member signs in",async t=>{
-  let confirmed=false,reviewed=false,trials=0;
+  let confirmed=false,reviewed=false,trials=0,discovery=false,searches=0,prepared=false;
   const api=fakeApi((url,res,req)=>{
     if(!url.pathname.startsWith("/api/team")) return;
     const team=req.headers.authorization==="Bearer fixture-A"?"甲":req.headers.authorization==="Bearer fixture-B"?"乙":null;
@@ -27,8 +27,16 @@ test("team sign-out clears private data before another member signs in",async t=
     if(url.pathname.endsWith("/knowledge"))return {counts:[],analyzed:2,nodes:[{id:1,name:"芯片",kind:"产业主题",level:"多源线索",
       decision:reviewed?"跟进":null,finding:"来自两篇资料",next:"核实来源",history:[],links:[{target:"算力",count:1}],
       docs:[{id:"d1",title:"材料甲",related:["算力"],url:"https://example.org/a"},{id:"d2",title:"材料乙",related:[],url:"https://example.net/b"}]}]};
-    if(url.pathname.endsWith("/pool")) return {sources:[{id:"pub",name:"产业观察",industries:["新能源"],topics:["电池"],interval_minutes:30}],providers:{}};
-    if(url.pathname.endsWith("/investigations"))return {id:++trials===1?"empty":"draft"};
+    if(url.pathname.endsWith("/pool")) return {sources:[{id:"pub",name:"产业观察",industries:["新能源"],topics:["电池"],interval_minutes:30}],providers:{yuanbao:true}};
+    if(url.pathname.endsWith("/search-reviews")){prepared=true;return {id:"review",query:"测试协会 官网"};}
+    if(url.pathname.endsWith("/investigations")){
+      if(!discovery){discovery=true;return {id:"suggestions"};}
+      if(prepared){searches++;prepared=false;return {id:"search"};}
+      return {id:++trials===1?"empty":"draft"};
+    }
+    if(url.pathname.endsWith("/investigations/suggestions"))return {state:"completed",result:{assisted:true,
+      candidates:[],keywords:["芯片"],leads:[{name:"测试协会",reason:"核实行业新闻",query:"测试协会 官网"}]}};
+    if(url.pathname.endsWith("/investigations/search"))return {state:"completed",result:{results:[]}};
     if(url.pathname.endsWith("/investigations/empty"))return {state:"completed",result:{name:"待调整",count:5,matched:0,samples:[],clarification:"需要更宽的关键词"}};
     if(url.pathname.endsWith("/investigations/draft"))return {state:"completed",result:{name:"自动跟踪样例",count:5,matched:4,
       attempts:[{label:"网站关联订阅",count:5,matched:4},{label:"文章列表",count:2,matched:1}],
@@ -46,6 +54,21 @@ test("team sign-out clears private data before another member signs in",async t=
   await page.getByLabel("成员凭据").fill("fixture-A");await page.getByRole("button",{name:"进入工作区"}).click();
   await page.getByRole("button",{name:"浏览信源池"}).click();
   await expect(page.getByText("产业观察")).toBeVisible();
+  await page.getByLabel("搜索信源").fill("芯片");
+  await page.getByRole("button",{name:"AI 发现信源"}).click();
+  await expect(page.getByText("测试协会 · 尚未核验")).toBeVisible();
+  await page.getByRole("button",{name:"填入检索词"}).click();
+  await expect(page.getByLabel("搜索信源")).toHaveValue("测试协会 官网");
+  assert.equal(trials+searches,0);
+  await page.getByRole("button",{name:"核验元宝搜索"}).click();
+  await expect(page.getByRole("button",{name:"确认并搜索一次"})).toBeDisabled();
+  await page.getByRole("button",{name:"取消搜索"}).click();
+  assert.equal(searches,0);
+  await page.getByRole("button",{name:"核验元宝搜索"}).click();
+  await page.getByRole("checkbox",{name:"我已核对搜索词，允许本次外部查询"}).check();
+  await page.getByRole("button",{name:"确认并搜索一次"}).click();
+  await expect(page.getByText("扩展结果 · 0")).toBeVisible();
+  assert.equal(searches,1);assert.equal(trials,0);
   await page.getByRole("button",{name:"添加网址"}).click();
   await expect(page.getByLabel("信源地址")).toBeVisible();
   await page.getByLabel("信源地址").fill("https://example.org/feed");

@@ -11,7 +11,9 @@ import { teamBilling } from "./budget.ts";
 import { matches,inspectAddress,understand,type Plan,type Filter } from "./intake.ts";
 
 export type Investigation = { member:string; team:string } & (
-  {kind:"preview";url:string;intent:string} | {kind:"lookup";query:string;provider:"yuanbao"|"weknora"}
+  {kind:"preview";url:string;intent:string} | {kind:"suggest";query:string} |
+  {kind:"lookup";query:string;provider:"weknora"} |
+  {kind:"lookup";query:string;provider:"yuanbao";reviewId:string;confirmed:true}
 );
 export type Preview = Awaited<ReturnType<typeof inspectAddress>> | NonNullable<Awaited<ReturnType<typeof poolPreview>>>;
 
