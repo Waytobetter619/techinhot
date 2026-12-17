@@ -23,6 +23,14 @@ test("team sign-out clears private data before another member signs in",async t=
     if(!team){res.statusCode=401;return {detail:"凭据无效"};}
     if(url.pathname==="/api/team") return {team,name:team+"成员",role:team==="甲"?"editor":"reader",
       budget:{month:"2026-12",monthly_tokens:500,spent:100,held:0,remaining:400}};
+    if(url.pathname.endsWith("/industry")){
+      const event={record_key:"doc",event_key:"event",actor:"宁德时代",category:"投资扩产",stage:"投资建设",
+        status:"计划或预期",title:"企业官网公告",url:"https://example.org/catl",source:"企业官网",revision:1,amount:5000000000,currency:"CNY",
+        evidence_field:"title",quote:"CATL 拟投资50亿元新建工厂",details:{amount_text:"50亿元",partners:[]},
+        related:[{name:"宁德时代",kind:"企业",key:"catl"}]};
+      return {summary:{entities:1,events:1,documents:1},
+        entities:[{entity_key:"catl",kind:"企业",name:"宁德时代",aliases:["CATL"],documents:1,url:event.url}],events:[event]};
+    }
     if(url.pathname.endsWith("/knowledge/review")){reviewed=true;return {id:1};}
     if(url.pathname.endsWith("/knowledge"))return {counts:[],analyzed:2,nodes:[{id:1,name:"芯片",kind:"产业主题",level:"多源线索",
       decision:reviewed?"跟进":null,finding:"来自两篇资料",next:"核实来源",history:[],links:[{target:"算力",count:1}],
@@ -85,6 +93,14 @@ test("team sign-out clears private data before another member signs in",async t=
   await expect(page.getByRole("heading",{name:"我的监测"})).toBeVisible();
   await expect(page.getByText("自动跟踪样例")).toBeVisible();
   await page.setViewportSize({width:375,height:812});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  await page.getByRole("button",{name:"产业台账"}).click();
+  await expect(page.getByText("宁德时代 · 投资建设")).toBeVisible();
+  await page.getByRole("button",{name:/实体名录/}).click();
+  await expect(page.getByText("原文写法 · CATL")).toBeVisible();
+  await page.getByRole("button",{name:"查看相关事件"}).click();
+  await expect(page.getByLabel("查找实体或别名")).toHaveValue("宁德时代");
+  await expect(page.getByText(/标题摘录 · CATL/)).toBeVisible();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
   await page.getByRole("button",{name:"产业图谱"}).click();
   await expect(page.getByText("材料乙",{exact:false})).toBeVisible();

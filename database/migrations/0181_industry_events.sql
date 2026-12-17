@@ -1,0 +1,20 @@
+CREATE TABLE industry_events (
+  record_key text NOT NULL REFERENCES industry_documents(record_key) ON DELETE CASCADE,
+  event_key text NOT NULL,
+  category text NOT NULL,
+  stage text NOT NULL,
+  status text NOT NULL,
+  actor_key text,
+  entity_keys text[] NOT NULL,
+  amount numeric,
+  currency text,
+  capacity numeric,
+  capacity_unit text,
+  time_expression text,
+  details jsonb NOT NULL,
+  evidence_field text NOT NULL,
+  quote text NOT NULL,
+  confidence text NOT NULL,
+  PRIMARY KEY(record_key,event_key),
+  FOREIGN KEY (record_key,actor_key) REFERENCES industry_entities(record_key,entity_key) ON DELETE CASCADE
+);

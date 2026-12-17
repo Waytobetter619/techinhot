@@ -128,7 +128,8 @@ test("source tags deliver future eligible publications only, withdrawal applies 
     VALUES(${id},'新公告',${id},'news','https://example.org/p',now(),now(),now(),now(),true,true,now()+interval '1 hour')`;
   const read=async(t:typeof a)=>{const r=await req(t.headers,"/api/team/stream");assert.equal(r.statusCode,200,r.body);return r.json().items;};
   assert.deepEqual(await read(a),[]);
-  await sql`UPDATE publications SET visible_after=now() WHERE article_id=${id}`;
+  // Postgres timestamps have finer precision than the application's JS clock.
+  await sql`UPDATE publications SET visible_after=now()-interval '1 second' WHERE article_id=${id}`;
   assert.equal((await read(a))[0].title,"新公告");
   assert.deepEqual(await read(b),[]);
   const old=process.env.COLLECT_ENABLED;
@@ -507,4 +508,103 @@ test("Yuanbao requires a fresh single-use human review of the exact outbound que
   await assert.rejects(consumeReview(next.data));
   await boss.complete(QUEUES.investigate,next.id,{results:[]});
   assert.equal((await teamBalance(a.id)).spent,0);
+});
+
+import {extractIndustry} from "@aihot/backend/teams/industry-extract";
+import {structureIndustry} from "@aihot/backend/teams/industry";
+
+test("industry extraction distinguishes organizations, products, project plans, money and counterevidence",()=>{
+  const title="CATL 拟投资50亿元在合肥建设年产20GWh的固态电池生产基地，预计2028年投产。";
+  const result=extractIndustry(title,"宁德时代否认已经量产。");
+  const firm=result.entities.find(i=>i.name==="宁德时代");
+  assert.deepEqual(firm?.aliases,["CATL","宁德时代"]);
+  assert.ok(result.entities.some(e=>e.kind==="技术"&&e.name==="固态电池"));
+  const capital=result.events.find(e=>e.category==="投资扩产")!;
+  assert.equal(capital.actor_key,firm?.key);
+  assert.equal(capital.status,"计划或预期");
+  assert.equal(capital.amount,5000000000);
+  assert.equal(capital.currency,"CNY");
+  assert.equal(capital.capacity,20);
+  assert.equal(capital.capacity_unit,"GWh/年");
+  assert.equal(capital.details.place,"合肥");
+  assert.equal(capital.time_expression,null);
+  assert.ok(result.events.some(e=>e.time_expression==="2028年"&&e.status==="计划或预期"&&e.stage==="投产量产"));
+  assert.ok(result.events.some(e=>e.status==="否认或未实现"&&e.evidence_field==="summary"));
+  assert.equal(result.events.filter(e=>e.amount!==null).length,1);
+  const english=extractIndustry("CATL plans to invest $2 billion in a battery factory.","");
+  assert.equal(english.events[0]?.amount,2000000000);
+  assert.equal(english.events[0]?.currency,"USD");
+  const deal=extractIndustry("测试公司以21亿美元估值融资2亿美元","初创公司 ExampleCorp 获得2亿美元C轮融资，估值达21亿美元。");
+  assert.equal(deal.events[0]?.amount,200000000);assert.equal(deal.events[0]?.details.round,"C轮");
+  assert.equal(extractIndustry("比亚迪宣布完成融资，估值为20亿元。","").events[0]?.amount,null);
+  assert.equal(extractIndustry("比亚迪拟投资30至50亿元新建产线。","").events[0]?.amount,null);
+  assert.equal(extractIndustry("华为中标2.5亿元的设备采购项目","").events[0]?.amount,250000000);
+  assert.equal(extractIndustry("华为计划招聘200名工程师","").events[0]?.category,"人才招聘");
+  assert.equal(extractIndustry("微软、谷歌出现在同一份市场综述","").events.length,0);
+  assert.ok(!extractIndustry("ChatGPT 推出新版本","").entities.some(e=>e.name==="OpenAI"));
+  const partners=extractIndustry("Google 暂停与 Mercor 的合作","").events[0]!;
+  const denied=extractIndustry("宁德时代与比亚迪未签署合作协议","").events[0]!;
+  assert.equal(denied.status,"否认或未实现");assert.deepEqual(denied.details.partners,[]);
+  assert.equal(partners.status,"中止或延期");assert.equal(partners.details.partners.length,1);
+  const releases=extractIndustry("OpenAI 发布 ChatGPT 桌面版，另一项更新推迟。","");
+  assert.equal(releases.events[0]?.status,"来源陈述");
+  for(const e of result.entities)for(const m of e.mentions)
+    assert.equal((m.field==="title"?title:"宁德时代否认已经量产。").slice(m.start,m.end),m.text);
+});
+
+test("materialized personal events are scoped, idempotent, revision-safe and disappear on unsubscribe",async t=>{
+  const a=await createTeam("台账甲",0),b=await createTeam("台账乙",0);
+  const old=process.env.COLLECT_ENABLED;
+  t.after(()=>{if(old===undefined)delete process.env.COLLECT_ENABLED;else process.env.COLLECT_ENABLED=old;});
+  process.env.COLLECT_ENABLED="true";
+  const url="https://example.org/industry";
+  const page=(title:string)=>async()=>({url,html:"<rss><channel><item><title>"+title+"</title><link>https://example.org/project</link></item></channel></rss>"});
+  const first=page("CATL 计划投资20亿元在合肥建设新工厂");
+  const draft=await inspectAddress({url,intent:""},first,false);
+  const id=(await confirm(a.memberId,url,draft))!.id;
+  await collectWatch(id,first);
+  const ledger=async(owner:typeof a,query="")=>{
+    const r=await req(owner.headers,"/api/team/industry?scope=personal&q=CATL"+query);
+    assert.equal(r.statusCode,200,r.body);return r.json();
+  };
+  await structureIndustry();
+  const mine=await ledger(a,"&category="+encodeURIComponent("投资扩产"));
+  assert.equal(mine.summary.events,1);assert.equal(mine.events[0].actor,"宁德时代");
+  assert.ok(Number.isFinite(Date.parse(mine.events[0].processed_at)));
+  assert.equal(mine.events[0].amount,2000000000);
+  assert.equal((await ledger(b)).summary.entities,0);
+  assert.equal((await structureIndustry())?.documents,0);
+  await sql`UPDATE member_watches SET next_run=now() WHERE id=${id}`;
+  await collectWatch(id,page("CATL 取消投资20亿元的建厂项目"));
+  assert.equal((await ledger(a)).summary.events,0);
+  await structureIndustry();
+  const updated=await ledger(a);
+  assert.equal(updated.events[0].status,"中止或延期");assert.equal(updated.events[0].revision,2);
+  assert.equal(updated.summary.events,1);
+  await req(a.headers,"/api/team/watches/"+id,"DELETE");
+  assert.equal((await ledger(a)).summary.entities,0);
+  assert.equal((await sql`SELECT 1 FROM industry_documents WHERE watch_id=${id}`).length,0);
+});
+
+test("industry ledger honors embargo, edits without revision increments, and immediate withdrawal",async t=>{
+  const a=await createTeam("台账丙",0),id="industry-news";
+  const prior=process.env.COLLECT_ENABLED;
+  t.after(()=>{if(prior===undefined)delete process.env.COLLECT_ENABLED;else process.env.COLLECT_ENABLED=prior;});
+  process.env.COLLECT_ENABLED="true";
+  await sql`INSERT INTO sources(id,name,kind,config) VALUES(${id},'企业公告','rss','{}')`;
+  await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,published_at)
+    VALUES(${id},${id},${id},'https://example.org/policy','公告',now(),now(),now())`;
+  await sql`INSERT INTO publications(article_id,title,source_id,channel,url,discovered_at,timeline_at,published_at,sort_at,eligible,selected,visible_after)
+    VALUES(${id},'工信部发布政策征求意见稿',${id},'news','https://example.org/policy',now(),now(),now(),now(),true,true,now()+interval '1 hour')`;
+  const read=async()=> (await req(a.headers,"/api/team/industry?scope=public&q="+encodeURIComponent("工信部"))).json();
+  await structureIndustry();assert.equal((await read()).summary.events,0);
+  await sql`UPDATE publications SET visible_after=now()-interval '1 second' WHERE article_id=${id}`;
+  await structureIndustry();
+  assert.equal((await read()).events[0].category,"政策监管");
+  await sql`UPDATE publications SET title='工信部发布新规征求意见' WHERE article_id=${id}`;
+  assert.equal((await read()).summary.events,0);
+  await structureIndustry();assert.equal((await read()).summary.events,1);
+  await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${id}`;
+  assert.equal((await read()).summary.entities,0);
+  assert.equal((await structureIndustry())?.removed,1);
 });
