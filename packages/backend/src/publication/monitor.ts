@@ -10,21 +10,46 @@ export function pool(admin = false) {
     ORDER BY s.enabled DESC,s.name,s.id`;
 }
 
-export async function poolPreview(url:string) {
-  const [source] = await sql`SELECT id,name FROM sources WHERE enabled AND participation_mode='editorial'
-    AND kind IN ('rss','web_list') AND coalesce(config->>'feedUrl',config->>'url')=${url} ORDER BY id LIMIT 1`;
-  if (!source) return null;
-  const samples = await sql`SELECT p.title,p.url,p.published_at AS published,p.summary AS excerpt
-    FROM publications p WHERE p.source_id=${source.id} AND ${listedCondition(new Date())}
-    ORDER BY p.timeline_at DESC,p.article_id LIMIT 3`;
-  if (!samples.length) return null;
-  return {sourceId:source.id as string,name:source.name as string,samples,matched:samples.length,count:samples.length};
+export async function poolSource(url:string) {
+  const [source]=await sql<{id:string;name:string}[]>`SELECT id,name FROM sources
+    WHERE enabled AND participation_mode='editorial' AND kind IN ('rss','web_list','json_list')
+      AND coalesce(config->>'feedUrl',config->>'url')=ANY(${[url,new URL(url).href]}::text[])
+    ORDER BY id LIMIT 1`;
+  return source;
+}
+
+// Trial and ongoing delivery use the exact same predicates. In particular,
+// a publisher's general industry labels must not defeat a personal exclusion.
+function matchesFilter(){
+  return sql`(w.source_filter IS NULL OR (
+    (jsonb_array_length(w.source_filter->'include')=0 OR EXISTS (
+      SELECT FROM jsonb_array_elements_text(w.source_filter->'include') AS word
+      WHERE position(lower(word) in lower(concat_ws(' ',p.title,p.summary)))>0))
+    AND NOT EXISTS (
+      SELECT FROM jsonb_array_elements_text(w.source_filter->'exclude') AS word
+      WHERE position(lower(word) in lower(concat_ws(' ',p.title,p.summary)))>0)
+  ))`;
+}
+
+export async function poolPreview(source:{id:string;name:string},filter:{include:string[];exclude:string[];assisted:boolean}){
+  const rows=await sql`WITH recent AS (
+    SELECT p.title,p.url,p.published_at,p.summary,p.timeline_at,p.article_id
+    FROM publications p JOIN sources s ON p.source_id=s.id WHERE s.enabled AND s.participation_mode='editorial'
+      AND p.source_id=${source.id} AND ${listedCondition(new Date())}
+    ORDER BY p.timeline_at DESC,p.article_id LIMIT 100
+  ) SELECT p.title,p.url,p.published_at AS published,p.summary AS excerpt,${matchesFilter()} AS hit
+    FROM recent p CROSS JOIN (SELECT ${sql.json(filter)}::jsonb AS source_filter) w
+    ORDER BY p.timeline_at DESC,p.article_id`;
+  const hits=rows.filter(r=>r.hit);
+  return {sourceId:source.id,name:source.name,filter,samples:hits.slice(0,3),matched:hits.length,count:rows.length,
+    recommendation:"公共信源池",reason:"复用公共池的采集结果，按你的条件分发。",
+    clarification:hits.length?undefined:rows.length?"近期内容没有命中，请调整关注词或排除词。":"当前没有已公开的样本，请稍后再试。"};
 }
 
 export async function stream(member:string,watch:string|null,offset:number) {
   // Re-evaluate public entries on every read so withdrawal and embargo take effect immediately.
   return sql`WITH mine AS (
-      SELECT id,kind,name,source_id,watch_key FROM member_watches
+      SELECT id,kind,name,source_id,watch_key,source_filter FROM member_watches
       WHERE member_id=${member} AND (${watch}::uuid IS NULL OR id=${watch})
     ), hits AS (
       SELECT w.id AS watch,w.name,p.url,p.title,p.summary AS excerpt,p.published_at AS published,
@@ -32,6 +57,7 @@ export async function stream(member:string,watch:string|null,offset:number) {
       FROM mine w JOIN publications p ON (w.source_id=p.source_id OR w.kind='topic')
       JOIN sources s ON s.id=p.source_id LEFT JOIN pool_labels l ON l.source_id=s.id
       WHERE s.enabled AND s.participation_mode='editorial' AND ${listedCondition(new Date())}
+        AND ${matchesFilter()}
         AND (w.kind='source' OR position(w.watch_key in lower(concat_ws(' ',p.title,p.summary,
           array_to_string(p.tags,' '),array_to_string(l.industries,' '),array_to_string(coalesce(l.topics,s.tags),' '))))>0)
       UNION ALL

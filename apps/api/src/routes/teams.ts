@@ -12,6 +12,10 @@ import { copyEdition,listEditions } from "@aihot/backend/research/editions";
 import { compareReports,relatedEvidence } from "@aihot/backend/research/compare";
 import { reportWord } from "@aihot/backend/research/word";
 import { intake } from "@aihot/backend/teams/intake";
+import { industryLedger,industryQuery } from "@aihot/backend/teams/industry";
+import { dashboard,review,reviewInput } from "@aihot/backend/teams/knowledge";
+import { proactive } from "@aihot/backend/teams/recommendations";
+import { approveSearch,prepareReview,searchQuery } from "@aihot/backend/teams/search-review";
 import { connectors } from "@aihot/backend/teams/discovery";
 import { follow, confirm, watches, saveNote, type Investigation, type Preview } from "@aihot/backend/teams/monitors";
 import { pool, stream } from "@aihot/backend/publication/monitor";
@@ -48,7 +52,13 @@ async function investigation(m:TeamMember,req:FastifyRequest) {
 }
 
 export function registerTeams(app:FastifyInstance) {
-  app.get("/api/team/pool",teamRoute(async m=>({sources:await pool(),providers:connectors(m.team_id)})));
+  app.get("/api/team/industry",teamRoute((m,req)=>industryLedger(m.id,industryQuery.parse(req.query))));
+  app.get("/api/team/knowledge",teamRoute(m=>dashboard(m.team_id)));
+  app.post("/api/team/knowledge/review",teamRoute((m,req)=>review(m,reviewInput.parse(req.body))));
+  app.get("/api/team/pool",teamRoute(async m=>{
+    const sources=await pool();
+    return {sources,providers:connectors(m.team_id),suggested:await proactive(m.id,sources)};
+  }));
   app.get("/api/team/watches",teamRoute(m=>watches(m.id)));
   app.get("/api/team/stream",teamRoute(async(m,req)=>{
     const {watch,offset}=z.object({watch:z.uuid().optional(),offset:z.coerce.number().int().min(0).max(100000).default(0)}).parse(req.query);
@@ -80,15 +90,28 @@ export function registerTeams(app:FastifyInstance) {
     const {version,body}=z.object({version:z.number().int().nonnegative(),body:z.string().trim().min(1).max(8000)}).strict().parse(req.body);
     return saveNote(m.id,uuid(req),version,body);
   }));
+  app.post("/api/team/search-reviews",teamRoute(async(m,req)=>{
+    const {query}=z.object({query:searchQuery}).strict().parse(req.body);
+    if(process.env.COLLECT_ENABLED!=="true"||!connectors(m.team_id).yuanbao)throw new Conflict("元宝搜索暂不可用");
+    return prepareReview(m,query);
+  }));
   app.post("/api/team/investigations",teamRoute(async(m,req,reply)=>{
-    const input=z.discriminatedUnion("kind",[
+    const input=z.union([
       intake.extend({kind:z.literal("preview")}),
-      z.object({kind:z.literal("lookup"),provider:z.enum(["yuanbao","weknora"]),query:z.string().trim().min(1).max(120)}).strict()
+      z.object({kind:z.literal("suggest"),query:searchQuery}).strict(),
+      z.object({kind:z.literal("lookup"),provider:z.literal("weknora"),query:searchQuery}).strict(),
+      z.object({kind:z.literal("lookup"),provider:z.literal("yuanbao"),query:searchQuery,
+        reviewId:z.uuid(),confirmed:z.literal(true)}).strict()
     ]).parse(req.body);
-    if (process.env.COLLECT_ENABLED!=="true") throw new Conflict("管理员尚未启用采集");
+    if (input.kind!=="suggest" && process.env.COLLECT_ENABLED!=="true") throw new Conflict("管理员尚未启用采集");
     if (input.kind==="lookup" && !connectors(m.team_id)[input.provider]) throw new Conflict("团队未连接该服务");
-    const id=await enqueue(QUEUES.investigate,{...input,member:m.id,team:m.team_id},{singletonKey:m.id});
-    if (!id) throw new Conflict("已有任务等待处理");
+    const task:Investigation={...input,member:m.id,team:m.team_id};
+    const id=await sql.begin(async tx=>{
+      if(task.kind==="lookup"&&task.provider==="yuanbao")await approveSearch(tx,task);
+      const jobId=await enqueue(QUEUES.investigate,task,{singletonKey:m.id},tx);
+      if(!jobId)throw new Conflict("已有任务等待处理");
+      return jobId;
+    });
     return reply.code(202).send({id});
   }));
   app.get("/api/team/investigations/:id",teamRoute(async(m,req)=>{
