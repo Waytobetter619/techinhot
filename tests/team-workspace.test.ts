@@ -34,9 +34,19 @@ async function createTeam(name:string,monthly_tokens:number) {
   const r=await req(admin,"/api/admin/teams","POST",{name,monthly_tokens});
   assert.equal(r.statusCode,200,r.body);
   const id=r.json().id as string;
-  const member=await req(admin,"/api/admin/teams/"+id+"/members","POST",{name:name+"成员",role:"editor"});
+  const member=await provision(id,name+"成员","editor");
+  return {id,memberId:member.id,headers:{authorization:"Bearer "+member.token}};
+}
+async function provision(id:string,name:string,role:"reader"|"editor"){
+  const username=randomUUID(),password=randomUUID();
+  const member=await req(admin,"/api/admin/teams/"+id+"/members","POST",{name,role,username,password});
   assert.equal(member.statusCode,200,member.body);
-  return {id,memberId:member.json().id as string,headers:{authorization:"Bearer "+member.json().token}};
+  assert.equal(member.json().token,undefined);
+  assert.equal(member.json().password_hash,undefined);
+  const signed=await req({},"/api/team/login","POST",{username:username.toUpperCase(),password});
+  assert.equal(signed.statusCode,200,signed.body);
+  assert.equal(signed.json().account.role,role);
+  return {...member.json(),token:signed.json().token};
 }
 after(async()=>{await app.close();await stopBoss();await closeDb();});
 
@@ -48,8 +58,31 @@ test("every team workspace and provisioning endpoint requires authentication",as
   registerTeams(server);
   try {
     assert.ok(routes.length>0);
-    for (const route of routes) assert.equal((await server.inject(route)).statusCode,401,route.method+" "+route.url);
+    for (const route of routes) {
+      const status=route.url==="/api/team/login"?400:route.url==="/api/team/logout"?200:401;
+      assert.equal((await server.inject(route)).statusCode,status,route.method+" "+route.url);
+    }
   } finally {await server.close();}
+});
+
+test("legacy member upgrade, reset, sign-out and revocation preserve membership boundaries",async()=>{
+  const a=await createTeam(randomUUID(),100),id=a.memberId;
+  const path="/api/admin/teams/"+a.id+"/members/"+id;
+  const login=(password:string)=>req({},"/api/team/login","POST",{username:id,password});
+  await sql`UPDATE team_members SET username=NULL,password_hash=NULL WHERE id=${id}`;
+  const password=randomUUID();
+  assert.equal((await req(admin,path,"PATCH",{password,username:id})).statusCode,200);
+  assert.equal((await req(a.headers,"/api/team")).statusCode,401);
+  assert.equal((await login("wrong-pass")).statusCode,401);
+  const result=await login(password);
+  assert.equal(result.statusCode,200);
+  const headers={authorization:"Bearer "+result.json().token};
+  assert.equal((await req(headers,"/api/team")).statusCode,200);
+  assert.equal((await req(headers,"/api/team/logout","POST")).statusCode,200);
+  assert.equal((await req(headers,"/api/team")).statusCode,401);
+  await req(admin,path,"DELETE");
+  assert.equal((await req(admin,path,"PATCH",{password})).statusCode,404);
+  assert.equal((await login(password)).statusCode,401);
 });
 
 test("two team sessions isolate subscriptions, jobs, report revisions, exports and edition copies",async()=>{
@@ -100,7 +133,7 @@ test("two team sessions isolate subscriptions, jobs, report revisions, exports a
   const copies=await Promise.all([edition(a),edition(b),edition(a)]);
   assert.ok(copies.every(r=>r.statusCode===200));
   assert.equal(copies[0].json().id,copies[2].json().id);assert.notEqual(copies[0].json().id,copies[1].json().id);
-  const member=(await req(admin,"/api/admin/teams/"+a.id+"/members","POST",{name:"观察",role:"reader"})).json();
+  const member=await provision(a.id,"观察","reader");
   const reader={authorization:"Bearer "+member.token};
   assert.equal((await req(reader,"/api/team/reports/"+ar.id)).statusCode,200);
   assert.equal((await req(reader,"/api/team/reports/"+br.id)).statusCode,404);
@@ -128,9 +161,15 @@ test("source tags deliver future eligible publications only, withdrawal applies 
     VALUES(${id},'新公告',${id},'news','https://example.org/p',now(),now(),now(),now(),true,true,now()+interval '1 hour')`;
   const read=async(t:typeof a)=>{const r=await req(t.headers,"/api/team/stream");assert.equal(r.statusCode,200,r.body);return r.json().items;};
   assert.deepEqual(await read(a),[]);
+  const pulse=async(t:typeof a)=>(await req(t.headers,"/api/team/pulse")).json();
+  assert.equal((await pulse(a)).week,0);
+  assert.equal((await req({},"/api/site/pulse")).json().week,0);
   // Postgres timestamps have finer precision than the application's JS clock.
   await sql`UPDATE publications SET visible_after=now()-interval '1 second' WHERE article_id=${id}`;
   assert.equal((await read(a))[0].title,"新公告");
+  assert.equal((await pulse(a)).hours.at(-1),1);
+  assert.equal((await pulse(b)).week,0);
+  assert.equal((await req({},"/api/site/pulse")).json().latest[0].title,"新公告");
   assert.deepEqual(await read(b),[]);
   const old=process.env.COLLECT_ENABLED;
   process.env.COLLECT_ENABLED="true";
@@ -196,7 +235,7 @@ test("trial never subscribes, confirmation ingests beyond sample, refresh only a
   assert.equal((await req(a.headers,base+"/notes","POST",note)).statusCode,409);
   assert.equal((await req(a.headers,base+"/history")).json().corrections.length,1);
   assert.equal((await req(b.headers,base+"/history")).statusCode,404);
-  const other=(await req(admin,"/api/admin/teams/"+a.id+"/members","POST",{name:"另一成员",role:"editor"})).json();
+  const other=await provision(a.id,"另一成员","editor");
   const colleague={authorization:"Bearer "+other.token};
   assert.deepEqual((await req(colleague,"/api/team/stream")).json().items,[]);
   assert.equal((await req(colleague,base+"/share","POST")).statusCode,404);
@@ -339,8 +378,8 @@ test("public graph tracks corrections, team decisions, lost acknowledgements and
   assert.equal((await visibleMatches(b.id,"test",hits)).length,0);
   const feedback={id:node.id,decision:"确认"};
   assert.equal((await req(b.headers,base+"/review","POST",feedback)).statusCode,404);
-  const reader=await req(admin,"/api/admin/teams/"+a.id+"/members","POST",{name:"只读",role:"reader"});
-  assert.equal((await req({authorization:"Bearer "+reader.json().token},base+"/review","POST",feedback)).statusCode,403);
+  const reader=await provision(a.id,"只读","reader");
+  assert.equal((await req({authorization:"Bearer "+reader.token},base+"/review","POST",feedback)).statusCode,403);
   assert.equal((await req(a.headers,base+"/review","POST",feedback)).statusCode,200);
   assert.equal((await board()).nodes[0].decision,"确认");
   assert.ok(!(await req(b.headers,base)).body.includes("确认"));
@@ -476,8 +515,8 @@ test("Yuanbao requires a fresh single-use human review of the exact outbound que
   }
   const path="/api/team/investigations",query="公开技术报道";
   const prepare=async()=> (await req(a.headers,"/api/team/search-reviews","POST",{query})).json();
-  const reader=await req(admin,"/api/admin/teams/"+a.id+"/members","POST",{name:"搜索只读",role:"reader"});
-  const headers={authorization:"Bearer "+reader.json().token};
+  const reader=await provision(a.id,"搜索只读","reader");
+  const headers={authorization:"Bearer "+reader.token};
   assert.equal((await req(headers,"/api/team/search-reviews","POST",{query})).statusCode,403);
   const legacy={kind:"lookup",provider:"yuanbao",query};
   assert.equal((await req(a.headers,path,"POST",legacy)).statusCode,400);

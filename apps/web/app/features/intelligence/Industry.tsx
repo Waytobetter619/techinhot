@@ -1,4 +1,5 @@
 import { useEffect,useState } from "react";
+import {useLocation} from "react-router";
 import { Button,Card,Input,request,stamp } from "./ui";
 
 type Entity={name:string;entity_key:string;kind:string;aliases:string[];documents:number;url:string};
@@ -18,7 +19,8 @@ const lists={
 };
 
 export function Industry({token}:{token:string}){
-  const [filters,setFilters]=useState(empty),[offset,page]=useState(0),[data,setData]=useState<Ledger>();
+  const {state}=useLocation();
+  const [filters,setFilters]=useState({...empty,q:typeof state?.entity==="string"?state.entity:""}),[offset,page]=useState(0),[data,setData]=useState<Ledger>();
   const [entities,toggle]=useState(false),[error,warn]=useState(""),[tick,reload]=useState(0);
   useEffect(()=>{
     let active=true;

@@ -5,7 +5,7 @@ import { sql } from "@aihot/backend/db";
 import { actorOf } from "@aihot/backend/admin/auth";
 import { audit,Conflict } from "@aihot/backend/audit";
 import { QUEUES,enqueue,ensureQueue,getBoss } from "@aihot/backend/jobs/queue";
-import { authenticateMember,issueMember,memberInput,monthlyLimit,privateSources,sourceInput,teamName,type TeamMember } from "@aihot/backend/teams/workspace";
+import { authenticateMember,issueMember,loginInput,loginMember,logoutMember,memberInput,memberUsername,memberPassword,monthlyLimit,privateSources,resetMemberPassword,sourceInput,teamName,type TeamMember } from "@aihot/backend/teams/workspace";
 import { teamBalance,TeamBudgetError } from "@aihot/backend/teams/budget";
 import { recentReports,readReport,editInput,reviseReport,researchInput,type ResearchJob } from "@aihot/backend/research/reports";
 import { copyEdition,listEditions } from "@aihot/backend/research/editions";
@@ -18,7 +18,7 @@ import { proactive } from "@aihot/backend/teams/recommendations";
 import { approveSearch,prepareReview,searchQuery } from "@aihot/backend/teams/search-review";
 import { connectors } from "@aihot/backend/teams/discovery";
 import { follow, confirm, watches, saveNote, type Investigation, type Preview } from "@aihot/backend/teams/monitors";
-import { pool, stream } from "@aihot/backend/publication/monitor";
+import { pool, publicStream, stream, monitorPulse } from "@aihot/backend/publication/monitor";
 import { sendProblem } from "../http/respond.ts";
 import { adminHandler } from "./admin-auth.ts";
 
@@ -29,7 +29,7 @@ function teamRoute(fn:Handler) {
     reply.header("Cache-Control","private, no-store");
     const problem=(status:number,code:string,detail:string)=>sendProblem(req,reply,{status,code,detail});
     const member=await authenticateMember(req.headers.authorization);
-    if (!member) return problem(401,"unauthorized","请使用有效的团队成员凭据");
+    if (!member) return problem(401,"unauthorized","请重新登录团队账号");
     if (req.method!=="GET" && req.method!=="HEAD" && member.role!=="editor") return problem(403,"forbidden","需要团队编辑权限");
     try {
       const value=await fn(member,req,reply);
@@ -52,6 +52,24 @@ async function investigation(m:TeamMember,req:FastifyRequest) {
 }
 
 export function registerTeams(app:FastifyInstance) {
+  app.post("/api/team/login",async(req,reply)=>{
+    reply.header("Cache-Control","private, no-store");
+    try {
+      const {username,password}=loginInput.parse(req.body);
+      const session=await loginMember(username,password);
+      if (!session) return sendProblem(req,reply,{status:401,code:"invalid_credentials",detail:"账号或密码错误"});
+      const m=session.member;
+      return {token:session.token,account:{team:m.team_name,name:m.name,username:m.username,role:m.role,budget:await teamBalance(m.team_id)}};
+    } catch (error) {
+      if (error instanceof z.ZodError) return sendProblem(req,reply,{status:400,code:"invalid_request",detail:"请输入账号和密码"});
+      throw error;
+    }
+  });
+  app.post("/api/team/logout",async(req,reply)=>{
+    reply.header("Cache-Control","private, no-store");
+    await logoutMember(req.headers.authorization);
+    return {ok:true};
+  });
   app.get("/api/team/industry",teamRoute((m,req)=>industryLedger(m.id,industryQuery.parse(req.query))));
   app.get("/api/team/knowledge",teamRoute(m=>dashboard(m.team_id)));
   app.post("/api/team/knowledge/review",teamRoute((m,req)=>review(m,reviewInput.parse(req.body))));
@@ -60,9 +78,18 @@ export function registerTeams(app:FastifyInstance) {
     return {sources,providers:connectors(m.team_id),suggested:await proactive(m.id,sources)};
   }));
   app.get("/api/team/watches",teamRoute(m=>watches(m.id)));
+  app.get("/api/team/pulse",teamRoute((m,req)=>{
+    const {watch}=z.object({watch:z.uuid().optional()}).parse(req.query);
+    return monitorPulse({member:m.id,watch:watch??null});
+  }));
   app.get("/api/team/stream",teamRoute(async(m,req)=>{
-    const {watch,offset}=z.object({watch:z.uuid().optional(),offset:z.coerce.number().int().min(0).max(100000).default(0)}).parse(req.query);
-    const hits=await stream(m.id,watch ?? null,offset);
+    const {watch,offset,scope,days}=z.object({
+      days:z.coerce.number().int().refine(n=>[0,1,7].includes(n)).default(0),
+      watch:z.uuid().optional(),
+      offset:z.coerce.number().int().min(0).max(100000).default(0),
+      scope:z.enum(["mine","public"]).default("mine")
+    }).parse(req.query);
+    const hits=scope==="public"?await publicStream(offset):await stream(m.id,watch ?? null,offset,days);
     return {items:hits.slice(0,50),more:hits.length>50};
   }));
   app.post("/api/team/watches",teamRoute(async(m,req)=>{
@@ -138,7 +165,7 @@ export function registerTeams(app:FastifyInstance) {
       return row;
     });
   }));
-  app.get("/api/team",teamRoute(async m=>({team:m.team_name,name:m.name,role:m.role,budget:await teamBalance(m.team_id)})));
+  app.get("/api/team",teamRoute(async m=>({team:m.team_name,name:m.name,username:m.username,role:m.role,budget:await teamBalance(m.team_id)})));
   app.get("/api/team/sources",teamRoute(m=>privateSources(m.team_id)));
   app.post("/api/team/sources",teamRoute(async(m,req)=>{
     const {name,url}=sourceInput.parse(req.body);
@@ -211,14 +238,30 @@ export function registerTeams(app:FastifyInstance) {
       return teamBalance(id,tx);
     });
   }));
-  app.get("/api/admin/teams/:id/members",adminHandler(async req=>sql`SELECT id,name,role,revoked_at FROM team_members WHERE team_id=${uuid(req)} ORDER BY name,id`));
+  app.get("/api/admin/teams/:id/members",adminHandler(async req=>sql`SELECT id,name,username,role,revoked_at FROM team_members WHERE team_id=${uuid(req)} ORDER BY name,id`));
   app.post("/api/admin/teams/:id/members",adminHandler(async(req,reply,admin)=>{
-    const member=await issueMember(uuid(req),memberInput.parse(req.body),actorOf(admin));
-    return member ?? sendProblem(req,reply,{status:404,code:"not_found",detail:"团队不存在"});
+    try {
+      const member=await issueMember(uuid(req),memberInput.parse(req.body),actorOf(admin));
+      return member ?? sendProblem(req,reply,{status:404,code:"not_found",detail:"团队不存在"});
+    } catch (error) {
+      if (error instanceof Conflict) return sendProblem(req,reply,{status:409,code:"conflict",detail:error.message});
+      throw error;
+    }
+  }));
+  app.patch("/api/admin/teams/:id/members/:member",adminHandler(async(req,reply,admin)=>{
+    const {password,username}=z.object({password:memberPassword,username:memberUsername.optional()}).strict().parse(req.body);
+    try {
+      const member=await resetMemberPassword(uuid(req),uuid(req,"member"),password,actorOf(admin),username);
+      return member ?? sendProblem(req,reply,{status:404,code:"not_found",detail:"成员不存在、已停用或缺少账号"});
+    } catch(error){
+      if((error as {code?:string}).code==="23505") return sendProblem(req,reply,{status:409,code:"conflict",detail:"该登录账号已存在"});
+      throw error;
+    }
   }));
   app.delete("/api/admin/teams/:id/members/:member",adminHandler(async(req,reply,admin)=>sql.begin(async tx=>{
     const [r]=await tx`UPDATE team_members SET revoked_at=coalesce(revoked_at,now()) WHERE team_id=${uuid(req)} AND id=${uuid(req,"member")} RETURNING id`;
     if (!r) return sendProblem(req,reply,{status:404,code:"not_found",detail:"成员不存在"});
+    await tx`DELETE FROM team_sessions WHERE member_id=${r.id}`;
     await audit(actorOf(admin),"team.revoke",r.id,null,null,null,{db:tx});
     return r;
   })));

@@ -47,10 +47,15 @@ export function meta({ loaderData }: Route.MetaArgs) {
   }), feedLink(r.kind)];
 }
 
+import {useTeam} from "../features/intelligence/session";
+import {Link as CopyLink} from "react-router";
+
 export default function ReportDetailPage() {
+  const {session}=useTeam();
   const { report, index, today } = useLoaderData<typeof loader>();
   return (
     <ReportLayout kind={report.kind} index={index} current={report.key} today={today} outline={reportOutline(report)}>
+      {session?.account.role==="editor"&&<CopyLink className="o-login" to={"/team?view=reports&edition="+encodeURIComponent(report.kind+"/"+report.key)}>转为团队报告 →</CopyLink>}
       <ReportPaper report={report} index={index} />
     </ReportLayout>
   );

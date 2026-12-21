@@ -38,10 +38,14 @@ export function meta({ loaderData, location }: Route.MetaArgs) {
   }), feedLink(kind)];
 }
 
+import {useTeam} from "../features/intelligence/session";
+import {Link as CopyLink} from "react-router";
 export default function ReportLatestPage() {
+  const {session}=useTeam();
   const { kind, report, index, today } = useLoaderData<typeof loader>();
   return (
     <ReportLayout kind={kind} index={index} current={report?.key ?? null} today={today} outline={report ? reportOutline(report) : []}>
+      {report&&session?.account.role==="editor"&&<CopyLink className="o-login" to={"/team?view=reports&edition="+encodeURIComponent(report.kind+"/"+report.key)}>转为团队报告 →</CopyLink>}
       {report ? <ReportPaper report={report} index={index} /> : <EmptyState title={subjectAfter("还没有发布", REPORT_NAMES[kind])}>第一期发布后会出现在这里。</EmptyState>}
     </ReportLayout>
   );

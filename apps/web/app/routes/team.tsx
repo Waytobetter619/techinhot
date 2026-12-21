@@ -1,18 +1,25 @@
 import {useCallback,useEffect,useState} from "react";
-import {Brand,Button,Card,Icon,Input,request,stamp} from "../features/intelligence/ui";
+import {Link,Navigate,useSearchParams} from "react-router";
+import {AccountPanel,PersonalNav} from "../components/shell/Sidebar";
+import {sections,useTeam} from "../features/intelligence/session";
+import {Button,Card,Icon,Input,request,stamp} from "../features/intelligence/ui";
 import {Discover,type Catalogue} from "../features/intelligence/Discover";
 import {Journal,type Watch} from "../features/intelligence/Journal";
 import {Industry} from "../features/intelligence/Industry";
 import {Knowledge} from "../features/intelligence/Knowledge";
+import {Overview} from "../features/intelligence/Overview";
 import {Reports} from "../features/intelligence/Reports";
 
 type Budget={month:string;monthly_tokens:number;remaining:number;held:number;spent:number};
 export type Account={team:string;name:string;role:"reader"|"editor";budget:Budget};
 
-const tabs=[["情报动态","home"],["发现信源","layers"],["我的监测","bell"],["情报 Wiki","network"],["研究报告","file-text"],["产业图谱","network"],["产业台账","layers"]] as const;
-
-function Workspace({token,initial,logout}:{token:string;initial:Account;logout:()=>void}) {
-  const [tab,go]=useState(initial.role==="reader"?4:0),[watches,setWatches]=useState<Watch[]>([]);
+function Workspace({token,initial}:{token:string;initial:Account}) {
+  const [params,setParams]=useSearchParams();
+  const tab=Math.max(0,sections.findIndex(([key])=>key===params.get("view")));
+  function go(i:number){setParams({view:sections[i][0]});}
+  const [sourceSub,setSourceSub]=useState<"discover"|"watches">("discover");
+  const [wikiSub,setWikiSub]=useState<"wiki"|"graph">("wiki");
+  const [watches,setWatches]=useState<Watch[]>([]);
   const [catalogue,setCatalogue]=useState<Catalogue>({sources:[],providers:{yuanbao:false,weknora:false}});
   const [status,setStatus]=useState(""),[ready,setReady]=useState(false);
   const editor=initial.role==="editor";
@@ -28,52 +35,77 @@ function Workspace({token,initial,logout}:{token:string;initial:Account;logout:(
     try {await request(token,"/watches/"+w.id+(share?"/share":""),share?"POST":"DELETE");await refresh();if(share)setStatus("已加入团队共享信源");}
     catch(e){setStatus((e as Error).message);}
   }
-  return <div className="ti-app th-work th-screen">
-    <header className="th-top"><div className="th-wrap th-row"><a href="/" aria-label="回到首页"><Brand/></a>
-      <span className="th-space">{initial.team}</span>
-      <div className="th-row th-account"><Icon name="user"/>{initial.name} · {editor?"编辑":"只读"}</div>
-      <Button variant="ghost" icon="log-out" onClick={logout}>退出团队</Button></div></header>
-    <nav className="th-nav" aria-label="情报工作台"><div className="th-wrap">{tabs.map(([title,icon],i)=>
-      <button key={title} aria-current={i===tab?"page":undefined} onClick={()=>{go(i);setStatus("");}}><Icon name={icon}/>{title}</button>)}</div></nav>
-    <main className="th-wrap th-main th-stack">
+  if(ready&&!params.has("view")&&!watches.length)return <Navigate to="/" replace/>;
+  function openSources(sub:"discover"|"watches"="discover"){setSourceSub(sub);go(1);setStatus("");}
+  return <div className="th-work th-stack">
+    <div className="o-mobile wide:hidden"><PersonalNav/><AccountPanel/></div>
       {status && <div className="th-hint" role="status">{status} <Button variant="text" onClick={refresh}>刷新</Button></div>}
-      {tab===6 ? <Industry token={token}/> : tab===5 ? <Knowledge token={token} editor={editor}/> : tab===4 ? <Reports token={token} initial={initial}/> : !ready ? <p aria-busy="true">正在读取个人关注…</p> :
-        tab===0||tab===3 ? <Journal key={tab} token={token} watches={watches} wiki={tab===3} editor={editor} discover={()=>go(1)} refresh={refresh}/> :
-        tab===1 ? <Discover token={token} catalogue={catalogue} following={new Set(watches.flatMap(w=>w.source_id&&!w.terms?.length&&!w.exclusions?.length?[w.source_id]:[]))} editor={editor} onDone={()=>{void refresh();go(2);}}/> :
-        <><div className="th-row"><h1 className="th-grow">我的监测</h1><Button variant="primary" icon="plus" onClick={()=>go(1)}>发现信源</Button></div>
-        <p>个人关注和笔记仅自己可见。公共池统一采集，同一来源可由多人订阅。</p>
-        {!watches.length && <p className="th-hint">还没有关注内容。</p>}
-        <div className="th-grid">{watches.map(w=><Card title={w.name} key={w.id}>
-          <p>{({topic:"公共池 · 主题匹配",source:"公共池 · 统一更新",address:"个人网址 · 半小时检查"})[w.kind]}</p>
-          {(w.kind==="address"||w.terms?.length||w.exclusions?.length) ? <p>包含 · {w.terms?.join("、")||"全部"}　排除 · {w.exclusions?.join("、")||"无"}</p>:null}
-          {w.kind==="address" && <><p>{w.failures?"更新失败 "+w.failures+" 次，已安排重试":"最近成功 · "+stamp(w.last_ok)}</p><p>下次检查 · {stamp(w.next_run)}</p></>}
-          {editor && <div className="th-row">{w.kind==="address" && <Button onClick={()=>void change(w,true)}>分享给团队</Button>}
-            <Button variant="ghost" onClick={()=>void change(w,false)}>取消关注</Button></div>}
-        </Card>)}</div></>}
-    </main>
+      {tab===4 ? <Reports token={token} initial={initial}/> :
+        tab===2 ? <Industry token={token}/> :
+        !ready ? <p aria-busy="true">加载中…</p> :
+        tab===0 ? <Overview token={token} watches={watches} onRefreshAll={refresh}/> :
+        tab===1 ? <>
+          <div className="ti-segmented" role="group" aria-label="信源与监测视图">
+            <button type="button" aria-pressed={sourceSub==="discover"} onClick={()=>setSourceSub("discover")}>发现信源</button>
+            <button type="button" aria-pressed={sourceSub==="watches"} onClick={()=>setSourceSub("watches")}>我的监测 · {watches.length}</button>
+          </div>
+          {sourceSub==="discover"
+            ? <Discover token={token} catalogue={catalogue} following={new Set(watches.flatMap(w=>w.source_id&&!w.terms?.length&&!w.exclusions?.length?[w.source_id]:[]))} editor={editor} onDone={()=>{void refresh();setSourceSub("watches");}}/>
+            : <><div className="th-row"><h1 className="th-grow">我的监测</h1>{editor&&<Button variant="primary" icon="plus" onClick={()=>setSourceSub("discover")}>发现信源</Button>}</div>
+              {!watches.length && <p className="th-hint">还没有关注内容。</p>}
+              <div className="th-grid">{watches.map(w=><Card title={w.name} key={w.id}>
+                <p>{({topic:"公共池 · 主题匹配",source:"公共池 · 统一更新",address:"个人网址 · 半小时检查"})[w.kind]}</p>
+                {(w.kind==="address"||w.terms?.length||w.exclusions?.length) ? <p>包含 · {w.terms?.join("、")||"全部"}　排除 · {w.exclusions?.join("、")||"无"}</p>:null}
+                {w.kind==="address" && <><p>{w.failures?"更新失败 "+w.failures+" 次，已安排重试":"最近成功 · "+stamp(w.last_ok)}</p><p>下次检查 · {stamp(w.next_run)}</p></>}
+                {editor && <div className="th-row">{w.kind==="address" && <Button onClick={()=>void change(w,true)}>分享给团队</Button>}
+                  <Button variant="ghost" onClick={()=>void change(w,false)}>取消关注</Button></div>}
+              </Card>)}</div></>}
+        </> :
+        <>
+          <div className="ti-segmented" role="group" aria-label="知识视图">
+            <button type="button" aria-pressed={wikiSub==="wiki"} onClick={()=>setWikiSub("wiki")}>专题档案</button>
+            <button type="button" aria-pressed={wikiSub==="graph"} onClick={()=>setWikiSub("graph")}>产业图谱</button>
+          </div>
+          {wikiSub==="graph"
+            ? <Knowledge token={token} editor={editor}/>
+            : <Journal key="wiki" token={token} watches={watches} wiki={true} editor={editor} discover={()=>openSources("discover")} refresh={refresh}/>}
+        </>}
   </div>;
 }
 
 export default function TeamPage() {
-  const [session,setSession]=useState<{token:string;account:Account}|null>(null),[error,setError]=useState("");
-  const [busy,setBusy]=useState(false);
-  if(session) return <Workspace token={session.token} initial={session.account} logout={()=>{setSession(null);setError("");}}/>;
-  return <main className="ti-app th-work th-gate">
-    <header className="th-wrap th-row"><a href="/" className="th-grow"><Brand/></a><a className="ti-link" href="/">浏览公开动态 <Icon name="arrow-right"/></a></header>
+  const {session,checking,login}=useTeam();
+  const [error,setError]=useState(""),[busy,setBusy]=useState(false);
+  if(checking)return <p aria-busy="true">正在恢复登录状态…</p>;
+  if(session)return <Workspace key={session.token} token={session.token} initial={session.account}/>;
+  return <div className="th-work th-gate">
+    <Link to="/" className="ti-link">← 浏览公开动态</Link>
     <div className="th-wrap th-welcome"><div className="th-intro">
       <span className="th-kicker"><Icon name="network"/>产业情报工作台</span>
       <h1>追踪产业变化<br/><span>让判断有据可查</span></h1>
       <p>关注一个方向，或贴上一个网址。持续收集动态，把每次变化整理成有出处的专题档案。</p>
       <div className="th-row">{[["layers","多源订阅"],["history","变化追踪"],["file-text","团队研报"]].map(([icon,title])=><span key={title}><Icon name={icon}/>{title}</span>)}</div></div>
       <section className="ti-card ti-card--raised th-sign th-stack">
-        <span className="th-emblem"><Icon name="lock"/></span><h2>进入团队空间</h2>
+        <span className="th-emblem"><Icon name="lock"/></span><h2>登录团队空间</h2>
         <form onSubmit={async e=>{
-          e.preventDefault();const token=String(new FormData(e.currentTarget).get("token") ?? "").trim();
-          setBusy(true);try {setSession({token,account:await request<Account>(token,"")});}catch(e){setError((e as Error).message);}finally{setBusy(false);}
-        }}><label>成员凭据<Input type="password" autoComplete="off" name="token" required aria-label="成员凭据" placeholder="输入团队管理员签发的凭据"/></label>
-          <Button variant="primary" className="ti-btn--block ti-btn--lg" type="submit" disabled={busy}>进入工作区<Icon name="arrow-right"/></Button></form>
+          e.preventDefault();
+          const form=new FormData(e.currentTarget);
+          const username=String(form.get("username") ?? "").trim();
+          const password=String(form.get("password") ?? "");
+          setBusy(true);setError("");
+          try {
+            const res=await fetch("/api/team/login",{method:"POST",cache:"no-store",credentials:"omit",
+              headers:{"content-type":"application/json"},body:JSON.stringify({username,password})});
+            const data=await res.json();
+            if(!res.ok) throw new Error(data.detail || "账号或密码错误");
+            login({token:data.token,account:data.account});
+          }catch(err){setError((err as Error).message);}finally{setBusy(false);}
+        }}>
+          <label>账号<Input required autoComplete="username" name="username" aria-label="账号" placeholder="输入登录账号"/></label>
+          <label>密码<Input type="password" required autoComplete="current-password" name="password" aria-label="密码" placeholder="输入登录密码"/></label>
+          <Button variant="primary" className="ti-btn--block ti-btn--lg" type="submit" disabled={busy}>进入工作区<Icon name="arrow-right"/></Button>
+        </form>
         {error && <p role="alert">{error}</p>}
-        <p className="ti-muted"><Icon name="shield"/> 本页不保存凭据，刷新后需重新登录。</p>
       </section></div>
-  </main>;
+  </div>;
 }

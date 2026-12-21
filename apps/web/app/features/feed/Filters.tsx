@@ -47,14 +47,9 @@ export function CategoryTabs({ base, category, channel = "all", layoutId, classN
   return <PillTabs items={filterOptions(base, params, "全部").map(o => ({ ...o, prefetchOnPress: true }))} active={filterKey(category, channel)} layoutId={layoutId} label="筛选" className={className} />;
 }
 
-/**
- * The phone bar of 精选 and 全部: the brand, the 精选 | 全部 switch (a filter in use carries over), and
- * buttons for the filter sheet and search.
- */
+/** Scope switching is shared with the monitoring header. */
 export function FeedBar({ base, category, channel }: { base: "/" | "/all"; category: CategoryKey | null; channel: ChannelKey }) {
-  const [params] = useSearchParams();
   const [sheet, setSheet] = useState(false);
-  const scope = (to: string) => hrefWith(to, params, { q: null, tab: null, search: null });
   const filtered = filterKey(category, channel) !== "all";
   return (
     <>
@@ -64,18 +59,7 @@ export function FeedBar({ base, category, channel }: { base: "/" | "/all"; categ
             <Wordmark size={17} />
           </Link>
         }
-        center={
-          <PillTabs
-            size="sm"
-            layoutId="feed-scope"
-            label="看精选或全部"
-            active={base === "/" ? "featured" : "all"}
-            items={[
-              { key: "featured", label: "精选", to: scope("/"), resetScroll: true, prefetchOnPress: true },
-              { key: "all", label: "全部", to: scope("/all"), resetScroll: true, prefetchOnPress: true },
-            ]}
-          />
-        }
+        center={<span className="text-sm font-semibold text-ink-2">{base==="/"?"AI 精选":"全部动态"}</span>}
         actions={
           <>
             <BarButton label={filtered ? "筛选（已选）" : "筛选"} on={filtered} onClick={() => setSheet(true)}>

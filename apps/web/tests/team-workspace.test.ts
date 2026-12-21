@@ -17,8 +17,15 @@ import {fakeApi,startWebServer,visit} from "./web-server.ts";
 
 test("team sign-out clears private data before another member signs in",async t=>{
   let confirmed=false,reviewed=false,trials=0,discovery=false,searches=0,prepared=false;
-  const api=fakeApi((url,res,req)=>{
+  const api=fakeApi(async (url,res,req)=>{
     if(!url.pathname.startsWith("/api/team")) return;
+    if(url.pathname==="/api/team/login"){
+      const body=JSON.parse(await new Promise<string>(r=>{let d="";req.on("data",c=>d+=c);req.on("end",()=>r(d));}));
+      if(body.username==="user-a"&&body.password==="pass123") return {token:"fixture-A",account:{team:"甲",name:"甲成员",username:"user-a",role:"editor",budget:{month:"2026-12",monthly_tokens:500,spent:100,held:0,remaining:400}}};
+      if(body.username==="user-b"&&body.password==="pass123") return {token:"fixture-B",account:{team:"乙",name:"乙成员",username:"user-b",role:"reader",budget:{month:"2026-12",monthly_tokens:500,spent:100,held:0,remaining:400}}};
+      res.statusCode=401;return {detail:"账号或密码错误"};
+    }
+    if(url.pathname==="/api/team/logout") return {ok:true};
     const team=req.headers.authorization==="Bearer fixture-A"?"甲":req.headers.authorization==="Bearer fixture-B"?"乙":null;
     if(!team){res.statusCode=401;return {detail:"凭据无效"};}
     if(url.pathname==="/api/team") return {team,name:team+"成员",role:team==="甲"?"editor":"reader",
@@ -51,6 +58,7 @@ test("team sign-out clears private data before another member signs in",async t=
       recommendation:"网站关联订阅",plan:{mode:"feed",include:[],exclude:[],assisted:false},samples:[{title:"电池材料进展",url:"https://example.org/one"}]}};
     if(url.pathname.endsWith("/draft/confirm")){confirmed=true;return {id:"monitor"};}
     if(url.pathname.endsWith("/watches")) return confirmed && team==="甲"?[{id:"monitor",name:"自动跟踪样例",kind:"address",terms:["电池"]}]:[];
+    if(url.pathname.endsWith("/pulse"))return {hours:Array(24).fill(4),week:200,sources:3,topics:[],ranking:[],latest:[]};
     if(url.pathname.endsWith("/stream")) return {items:[],more:false};
     if(url.pathname.endsWith("/sources")) return [{id:"s",name:team+"的内部信源",url:"https://example.org/"}];
     if(url.pathname.endsWith("/reports")) return [{id:"r",topic:team+"的专题"}];
@@ -58,9 +66,12 @@ test("team sign-out clears private data before another member signs in",async t=
   });
   const web=await startWebServer(api);t.after(()=>web.stop());
   const browser=await chromium.launch({channel:"chromium"});t.after(()=>browser.close());
-  const page=await browser.newPage();page.setDefaultTimeout(15000);await visit(page,web.origin+"/team");
-  await page.getByLabel("成员凭据").fill("fixture-A");await page.getByRole("button",{name:"进入工作区"}).click();
-  await page.getByRole("button",{name:"浏览信源池"}).click();
+  const page=await browser.newPage();page.setDefaultTimeout(15000);await visit(page,web.origin+"/team?view=mine");
+  await page.getByLabel("账号").fill("user-a");await page.getByLabel("密码").fill("pass123");await page.getByRole("button",{name:"进入工作区"}).click();
+  await expect(page.getByRole("heading",{name:"个人监测态势"})).toBeVisible();
+  await expect(page.getByRole("group",{name:"情报范围"}).getByRole("link",{name:"全部动态"})).toHaveAttribute("href","/all");
+  await expect(page.getByText("200条")).toBeVisible();
+  await page.getByRole("link",{name:"信源与监测",exact:true}).click();
   await expect(page.getByText("产业观察")).toBeVisible();
   await page.getByLabel("搜索信源").fill("芯片");
   await page.getByRole("button",{name:"AI 发现信源"}).click();
@@ -94,7 +105,7 @@ test("team sign-out clears private data before another member signs in",async t=
   await expect(page.getByText("自动跟踪样例")).toBeVisible();
   await page.setViewportSize({width:375,height:812});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
-  await page.getByRole("button",{name:"产业台账"}).click();
+  await page.getByRole("link",{name:"产业台账",exact:true}).click();
   await expect(page.getByText("宁德时代 · 投资建设")).toBeVisible();
   await page.getByRole("button",{name:/实体名录/}).click();
   await expect(page.getByText("原文写法 · CATL")).toBeVisible();
@@ -102,6 +113,7 @@ test("team sign-out clears private data before another member signs in",async t=
   await expect(page.getByLabel("查找实体或别名")).toHaveValue("宁德时代");
   await expect(page.getByText(/标题摘录 · CATL/)).toBeVisible();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  await page.getByRole("link",{name:"情报 Wiki",exact:true}).click();
   await page.getByRole("button",{name:"产业图谱"}).click();
   await expect(page.getByText("材料乙",{exact:false})).toBeVisible();
   await page.getByRole("link",{name:"算力 · 1 篇"}).click();
@@ -109,13 +121,15 @@ test("team sign-out clears private data before another member signs in",async t=
   await page.getByRole("button",{name:"标记为跟进"}).click();
   await expect(page.getByText("已标记为跟进")).toBeVisible();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
-  await page.getByRole("button",{name:"研究报告"}).click();
+  await page.getByRole("link",{name:"研究报告",exact:true}).click();
   await expect(page.getByRole("checkbox",{name:"甲的内部信源"})).toBeVisible();
   await page.getByRole("button",{name:"退出团队"}).click();
   await expect(page.getByText("甲的专题")).toHaveCount(0);
-  await page.getByLabel("成员凭据").fill("fixture-B");await page.getByRole("button",{name:"进入工作区"}).click();
+  await page.getByLabel("账号").fill("user-b");await page.getByLabel("密码").fill("pass123");await page.getByRole("button",{name:"进入工作区"}).click();
   await expect(page.getByRole("button",{name:"乙的专题"})).toBeVisible();
   await expect(page.getByText("甲的内部信源")).toHaveCount(0);
   await expect(page.getByRole("button",{name:"保存订阅"})).toHaveCount(0);
-  await page.reload();await expect(page.getByLabel("成员凭据")).toBeVisible();
+  await page.reload();await expect(page.getByRole("button",{name:"乙的专题"})).toBeVisible();
+  await page.getByRole("button",{name:"退出团队"}).click();
+  await page.reload();await expect(page.getByLabel("账号")).toBeVisible();
 });
