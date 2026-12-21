@@ -284,7 +284,8 @@ export function resolvedTheme(pref: ThemePreference = getThemePreference()): "li
   }
 }
 
-const THEME_COLOR = { light: "#faf9f6", dark: "#13191c" } as const;
+// Theme-color metadata needs resolved colors before the stylesheet loads. Match --ti-bg-page.
+export const THEME_COLOR = { light: "oklch(97.6% .004 295)", dark: "oklch(16.8% .009 292)" } as const;
 
 /** Puts a theme on the page: the document's data-theme and the browser's theme colour. */
 export function applyTheme(theme: "light" | "dark", followsSystem: boolean) {

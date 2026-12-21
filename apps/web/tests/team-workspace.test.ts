@@ -38,6 +38,17 @@ test("guests see public metrics and members without watches land on the shared h
       await visit(page,web.origin+"/");
       await expect(page.getByText("163条",{exact:true})).toBeVisible();
       assert.deepEqual(requests,[]);
+      const nav=page.getByRole("navigation",{name:"主导航"});
+      await expect(nav.getByRole("link",{name:"情报总览"})).toHaveAttribute("aria-current","page");
+      await expect(nav.getByRole("link",{name:/全部动态|我的关注|AI 精选/})).toHaveCount(0);
+      const scopes=page.getByRole("group",{name:"情报范围"});
+      await expect(scopes.getByRole("link",{name:"AI 精选"})).toHaveAttribute("aria-current","page");
+      await expect(scopes.getByRole("link",{name:"我的关注"})).toHaveAttribute("href","/team?view=mine");
+      await page.getByRole("link",{name:"更多与设置"}).click();
+      await expect(page.getByRole("link",{name:/Agent 接入/})).toBeVisible();
+      await expect(page.getByRole("link",{name:"意见反馈"})).toBeVisible();
+      await nav.getByRole("link",{name:"情报总览"}).click();
+      await expect(page.getByText("163条",{exact:true})).toBeVisible();
       await page.getByRole("link",{name:"登录团队账号"}).click();
       await page.getByLabel("账号").fill("fixture");
       await page.getByLabel("密码").fill("fixture-pass");
@@ -116,6 +127,10 @@ test("team sign-out clears private data before another member signs in",async t=
   await expect(page.getByText("200条")).toBeVisible();
   await page.getByRole("link",{name:"信源与监测",exact:true}).click();
   await expect(page.getByText("产业观察")).toBeVisible();
+  await expect(page.getByRole("navigation",{name:"主导航"}).getByRole("link",{name:"信源与监测"})).toHaveAttribute("aria-current","page");
+  await page.setViewportSize({width:768,height:960});
+  await expect(page.getByRole("navigation",{name:"主导航"}).getByRole("link",{name:"信源",exact:true})).toHaveAttribute("aria-current","page");
+  await page.setViewportSize({width:1280,height:800});
   await page.getByLabel("搜索信源").fill("芯片");
   await page.getByRole("button",{name:"AI 发现信源"}).click();
   await expect(page.getByText("测试协会 · 尚未核验")).toBeVisible();

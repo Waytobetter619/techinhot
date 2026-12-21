@@ -3,9 +3,9 @@ import { sourceInitial } from "../../lib/format";
 
 /** Round avatar for X accounts (or a source icon); a tinted initial when there is no image. */
 export function SourceAvatar({ name, iconUrl, avatarUrl, iconSrcSet, avatarSrcSet, size = 18 }: { name: string; iconUrl?: string | null; avatarUrl?: string | null; iconSrcSet?: string; avatarSrcSet?: string; size?: number }) {
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string>();
   const src = avatarUrl ?? iconUrl;
-  if (src && !failed) {
+  if (src && failed !== src) {
     return (
       <img
         src={src}
@@ -16,19 +16,19 @@ export function SourceAvatar({ name, iconUrl, avatarUrl, iconSrcSet, avatarSrcSe
         width={size}
         height={size}
         loading="lazy"
-        onError={() => setFailed(true)}
+        // SSR images can finish before React attaches its error listener.
+        ref={image=>{if(image?.complete && !image.naturalWidth)setFailed(src);}}
+        onError={() => setFailed(src)}
         className="shrink-0 rounded-full bg-bg-sunk object-cover"
         style={{ width: size, height: size }}
       />
     );
   }
-  let h = 0;
-  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360;
   return (
     <span
       aria-hidden="true"
-      className="inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white"
-      style={{ width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.5)), background: `oklch(0.6 0.07 ${h})` }}
+      className="inline-flex shrink-0 items-center justify-center rounded-full font-semibold bg-accent-soft text-accent"
+      style={{ width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.5)) }}
     >
       {sourceInitial(name)}
     </span>

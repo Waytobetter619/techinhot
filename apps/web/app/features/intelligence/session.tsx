@@ -43,8 +43,3 @@ export function TeamProvider({children}:{children:ReactNode}) {
   }
   return <Team.Provider value={{session,checking,login,logout}}>{children}</Team.Provider>;
 }
-
-export const sections=[
-  ["mine","我的关注","home"],["sources","信源与监测","layers"],["ledger","产业台账","trend"],
-  ["wiki","情报 Wiki","network"],["reports","研究报告","file-text"]
-] as const;
