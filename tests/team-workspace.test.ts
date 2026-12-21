@@ -13,7 +13,7 @@ import {createResearch,type ResearchJob} from "@aihot/backend/research/reports";
 import {getBoss,QUEUES,stopBoss} from "@aihot/backend/jobs/queue";
 import {inspectAddress} from "@aihot/backend/teams/intake";
 import {collectWatch,confirm} from "@aihot/backend/teams/monitors";
-import {investigate,searchResults} from "@aihot/backend/teams/discovery";
+import {investigate,searchResults,visibleMatches} from "@aihot/backend/teams/discovery";
 import {sourceEvidence} from "@aihot/backend/teams/workspace";
 import {teamBilling,teamBalance,TeamBudgetError} from "@aihot/backend/teams/budget";
 import {paidRequest,ProviderRejectedError} from "@aihot/backend/providers/receipts";
@@ -34,9 +34,19 @@ async function createTeam(name:string,monthly_tokens:number) {
   const r=await req(admin,"/api/admin/teams","POST",{name,monthly_tokens});
   assert.equal(r.statusCode,200,r.body);
   const id=r.json().id as string;
-  const member=await req(admin,"/api/admin/teams/"+id+"/members","POST",{name:name+"成员",role:"editor"});
+  const member=await provision(id,name+"成员","editor");
+  return {id,memberId:member.id,headers:{authorization:"Bearer "+member.token}};
+}
+async function provision(id:string,name:string,role:"reader"|"editor"){
+  const username=randomUUID(),password=randomUUID();
+  const member=await req(admin,"/api/admin/teams/"+id+"/members","POST",{name,role,username,password});
   assert.equal(member.statusCode,200,member.body);
-  return {id,memberId:member.json().id as string,headers:{authorization:"Bearer "+member.json().token}};
+  assert.equal(member.json().token,undefined);
+  assert.equal(member.json().password_hash,undefined);
+  const signed=await req({},"/api/team/login","POST",{username:username.toUpperCase(),password});
+  assert.equal(signed.statusCode,200,signed.body);
+  assert.equal(signed.json().account.role,role);
+  return {...member.json(),token:signed.json().token};
 }
 after(async()=>{await app.close();await stopBoss();await closeDb();});
 
@@ -48,8 +58,31 @@ test("every team workspace and provisioning endpoint requires authentication",as
   registerTeams(server);
   try {
     assert.ok(routes.length>0);
-    for (const route of routes) assert.equal((await server.inject(route)).statusCode,401,route.method+" "+route.url);
+    for (const route of routes) {
+      const status=route.url==="/api/team/login"?400:route.url==="/api/team/logout"?200:401;
+      assert.equal((await server.inject(route)).statusCode,status,route.method+" "+route.url);
+    }
   } finally {await server.close();}
+});
+
+test("legacy member upgrade, reset, sign-out and revocation preserve membership boundaries",async()=>{
+  const a=await createTeam(randomUUID(),100),id=a.memberId;
+  const path="/api/admin/teams/"+a.id+"/members/"+id;
+  const login=(password:string)=>req({},"/api/team/login","POST",{username:id,password});
+  await sql`UPDATE team_members SET username=NULL,password_hash=NULL WHERE id=${id}`;
+  const password=randomUUID();
+  assert.equal((await req(admin,path,"PATCH",{password,username:id})).statusCode,200);
+  assert.equal((await req(a.headers,"/api/team")).statusCode,401);
+  assert.equal((await login("wrong-pass")).statusCode,401);
+  const result=await login(password);
+  assert.equal(result.statusCode,200);
+  const headers={authorization:"Bearer "+result.json().token};
+  assert.equal((await req(headers,"/api/team")).statusCode,200);
+  assert.equal((await req(headers,"/api/team/logout","POST")).statusCode,200);
+  assert.equal((await req(headers,"/api/team")).statusCode,401);
+  await req(admin,path,"DELETE");
+  assert.equal((await req(admin,path,"PATCH",{password})).statusCode,404);
+  assert.equal((await login(password)).statusCode,401);
 });
 
 test("two team sessions isolate subscriptions, jobs, report revisions, exports and edition copies",async()=>{
@@ -100,7 +133,7 @@ test("two team sessions isolate subscriptions, jobs, report revisions, exports a
   const copies=await Promise.all([edition(a),edition(b),edition(a)]);
   assert.ok(copies.every(r=>r.statusCode===200));
   assert.equal(copies[0].json().id,copies[2].json().id);assert.notEqual(copies[0].json().id,copies[1].json().id);
-  const member=(await req(admin,"/api/admin/teams/"+a.id+"/members","POST",{name:"观察",role:"reader"})).json();
+  const member=await provision(a.id,"观察","reader");
   const reader={authorization:"Bearer "+member.token};
   assert.equal((await req(reader,"/api/team/reports/"+ar.id)).statusCode,200);
   assert.equal((await req(reader,"/api/team/reports/"+br.id)).statusCode,404);
@@ -128,8 +161,15 @@ test("source tags deliver future eligible publications only, withdrawal applies 
     VALUES(${id},'新公告',${id},'news','https://example.org/p',now(),now(),now(),now(),true,true,now()+interval '1 hour')`;
   const read=async(t:typeof a)=>{const r=await req(t.headers,"/api/team/stream");assert.equal(r.statusCode,200,r.body);return r.json().items;};
   assert.deepEqual(await read(a),[]);
-  await sql`UPDATE publications SET visible_after=now() WHERE article_id=${id}`;
+  const pulse=async(t:typeof a)=>(await req(t.headers,"/api/team/pulse")).json();
+  assert.equal((await pulse(a)).week,0);
+  assert.equal((await req({},"/api/site/pulse")).json().week,0);
+  // Postgres timestamps have finer precision than the application's JS clock.
+  await sql`UPDATE publications SET visible_after=now()-interval '1 second' WHERE article_id=${id}`;
   assert.equal((await read(a))[0].title,"新公告");
+  assert.equal((await pulse(a)).hours.at(-1),1);
+  assert.equal((await pulse(b)).week,0);
+  assert.equal((await req({},"/api/site/pulse")).json().latest[0].title,"新公告");
   assert.deepEqual(await read(b),[]);
   const old=process.env.COLLECT_ENABLED;
   process.env.COLLECT_ENABLED="true";
@@ -147,11 +187,26 @@ test("source tags deliver future eligible publications only, withdrawal applies 
     assert.equal(result.json().result.sourceId,id,result.body);
     assert.equal((await req(a.headers,path+"/confirm","POST")).statusCode,200);
     assert.equal((await req(a.headers,"/api/team/watches")).json().length,2);
+    const filtered=await investigate({kind:"preview",member:b.memberId,team:b.id,url:"https://example.org/public",intent:"只看公告，排除培训"});
+    assert.ok("sourceId" in filtered);
+    assert.equal(filtered.matched,1);
+    const sub=await confirm(b.memberId,"https://example.org/public",filtered);
+    assert.ok(sub);
+    assert.equal((await read(b)).length,1);
+    const watch=(await req(b.headers,"/api/team/watches")).json()[0];
+    assert.deepEqual(watch.terms,["公告"]);
+    assert.equal(watch.kind,"source");assert.equal(watch.next_run,null);
+    await sql`UPDATE publications SET title='培训公告' WHERE article_id=${id}`;
+    assert.equal((await read(b)).length,0);
+    assert.ok((await read(a)).length);
+    await sql`UPDATE publications SET title='最新公告' WHERE article_id=${id}`;
+    assert.equal((await read(b)).length,1);
   } finally {
     if(old===undefined) delete process.env.COLLECT_ENABLED; else process.env.COLLECT_ENABLED=old;
   }
   await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${id}`;
   assert.deepEqual(await read(a),[]);
+  assert.deepEqual(await read(b),[]);
 });
 
 test("trial never subscribes, confirmation ingests beyond sample, refresh only appends changes and sharing is explicit",async()=>{
@@ -180,7 +235,7 @@ test("trial never subscribes, confirmation ingests beyond sample, refresh only a
   assert.equal((await req(a.headers,base+"/notes","POST",note)).statusCode,409);
   assert.equal((await req(a.headers,base+"/history")).json().corrections.length,1);
   assert.equal((await req(b.headers,base+"/history")).statusCode,404);
-  const other=(await req(admin,"/api/admin/teams/"+a.id+"/members","POST",{name:"另一成员",role:"editor"})).json();
+  const other=await provision(a.id,"另一成员","editor");
   const colleague={authorization:"Bearer "+other.token};
   assert.deepEqual((await req(colleague,"/api/team/stream")).json().items,[]);
   assert.equal((await req(colleague,base+"/share","POST")).statusCode,404);
@@ -250,4 +305,345 @@ test("team billing separates cached paid results, charges the originating UTC mo
   await sql`UPDATE team_token_attempts SET month=(month-interval '1 month')::date WHERE team_id=${a.id}`;
   assert.equal((await teamBalance(a.id)).remaining,300);
   await run(a,"new month",accepted);assert.equal((await teamBalance(a.id)).spent,40);
+});
+
+import {createServer} from "node:http";
+import {assessTeams} from "@aihot/backend/teams/knowledge";
+import {syncKnowledge} from "@aihot/backend/teams/knowledge-sync";
+
+test("public graph tracks corrections, team decisions, lost acknowledgements and withdrawal",async t=>{
+  const a=await createTeam("图谱",100),b=await createTeam("其他图谱",100);
+  const base="/api/team/knowledge";
+  const settings={WEKNORA_SYNC_TEAM:a.id,WEKNORA_SYNC_KEY:"writer",
+    WEKNORA_TEAM_BINDINGS:JSON.stringify({[a.id]:{origin:"relay",kb:"test",key:"read"}}),COLLECT_ENABLED:"true"};
+  for(const [key,value] of Object.entries(settings)){
+    const old=process.env[key];process.env[key]=value;
+    t.after(()=>{if(old===undefined)delete process.env[key];else process.env[key]=old;});
+  }
+  const socket="/tmp/th-"+randomUUID()+".sock";
+  const remote=new Map<string,{id:string;title:string;type:string;knowledge_base_id:string;parse_status:string}>();
+  let creates=0,updates=0,deletes=0,leaked=false;
+  const service=createServer(async(req,res)=>{
+    if(req.headers["x-api-key"]!=="writer"){res.writeHead(403).end();return;}
+    const url=new URL(req.url!,"http://localhost");
+    const id=url.pathname.split("/").pop()!;
+    let data:unknown;
+    if(req.method==="GET")data=[...remote.values()].filter(d=>d.title.startsWith(url.searchParams.get("keyword")!));
+    else if(req.method==="DELETE"){assert.ok(remote.delete(id));deletes++;data={task_id:"d"};}
+    else {
+      let body="";for await(const chunk of req)body+=chunk;
+      if(body.includes("私人")||body.includes("未公开"))leaked=true;
+      const key=req.method==="POST"?randomUUID():id;
+      if(req.method==="POST")creates++;else{assert.ok(remote.has(id));updates++;}
+      const doc={id:key,title:JSON.parse(body).title,type:"manual",knowledge_base_id:"test",parse_status:"completed"};
+      remote.set(key,doc);data=doc;
+      if(creates===1&&!updates){res.destroy();return;}
+    }
+    res.end(JSON.stringify({success:true,data}));
+  });
+  await new Promise<void>(resolve=>service.listen(socket,resolve));t.after(()=>{service.close();});
+  for(const [i,title] of ["电池芯片预计量产","电池芯片研发报告","未公开"].entries()){
+    const id="kg"+i,url="https://"+id+".example.org/n";
+    await sql`INSERT INTO sources(id,name,kind,config) VALUES(${id},${id},'rss','{}')`;
+    await sql`INSERT INTO articles(id,source_id,identity_key,url,title,body_text,discovered_at,timeline_at,published_at)
+      VALUES(${id},${id},${id},${url},${title},'私人',now(),now(),now())`;
+    await sql`INSERT INTO publications(article_id,title,source_id,channel,url,discovered_at,timeline_at,published_at,sort_at,eligible,selected,visible_after,tags)
+      VALUES(${id},${title},${id},'news',${url},now(),now(),now(),now(),${i!==2},false,now(),ARRAY['芯片','算力'])`;
+  }
+  // Local assessment must not depend on a single designated export tenant.
+  delete process.env.WEKNORA_TEAM_BINDINGS;
+  delete process.env.WEKNORA_SYNC_TEAM;
+  delete process.env.WEKNORA_SYNC_KEY;
+  await assessTeams();
+  const offlineA=(await req(a.headers,base)).json(),offlineB=(await req(b.headers,base)).json();
+  assert.ok(offlineA.nodes[0].id && offlineB.nodes[0].id);
+  assert.notEqual(offlineA.nodes[0].id,offlineB.nodes[0].id);
+  assert.deepEqual(offlineA.counts,[]);
+  assert.equal(await syncKnowledge(socket),undefined);
+  Object.assign(process.env,settings);
+  const run=async()=>{
+    await assessTeams();
+    await sql`UPDATE knowledge_exports SET due_at=now() WHERE team_id=${a.id}`;
+    return syncKnowledge(socket);
+  };
+  await assert.rejects(run(),/等待重试/);
+  await run();await run();
+  assert.equal(creates,2);assert.equal(updates,0);assert.equal(leaked,false);
+  const board=async()=> (await req(a.headers,base)).json();
+  const data=await board(),node=data.nodes[0];
+  assert.equal(node.docs.length,2);assert.equal(node.level,"多源线索");assert.equal(node.links[0].count,2);
+  assert.equal(data.counts[0].state,"ready");
+  const hits=[...remote.values()].map(d=>({title:d.title,url:null,excerpt:"摘要",date:""}));
+  assert.equal((await visibleMatches(a.id,"test",hits)).length,2);
+  assert.equal((await visibleMatches(b.id,"test",hits)).length,0);
+  const feedback={id:node.id,decision:"确认"};
+  assert.equal((await req(b.headers,base+"/review","POST",feedback)).statusCode,404);
+  const reader=await provision(a.id,"只读","reader");
+  assert.equal((await req({authorization:"Bearer "+reader.token},base+"/review","POST",feedback)).statusCode,403);
+  assert.equal((await req(a.headers,base+"/review","POST",feedback)).statusCode,200);
+  assert.equal((await board()).nodes[0].decision,"确认");
+  assert.ok(!(await req(b.headers,base)).body.includes("确认"));
+  await sql`UPDATE publications SET title='芯片量产延期' WHERE article_id='kg0'`;
+  assert.equal((await req(a.headers,base+"/review","POST",feedback)).statusCode,409);
+  await run();assert.equal(updates,1);
+  const revised=(await board()).nodes[0];
+  assert.equal(revised.docs.find((d:{id:string})=>d.id==="kg0").change,"修订");
+  assert.ok(!JSON.stringify(revised.history).includes("digest"));
+  assert.equal(revised.level,"优先复核");assert.equal(revised.history[0].decision,"确认");assert.equal(revised.decision,null);
+  await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id='kg0'`;
+  assert.equal((await board()).nodes.length,0);
+  assert.equal((await visibleMatches(a.id,"test",hits)).length,1);
+  await run();await run();
+  assert.equal(deletes,1);assert.equal(remote.size,1);
+});
+
+test("a concurrent refresh reads one public address, routes per-member matches and rechecks revocation",async()=>{
+  const a=await createTeam("采集甲",100),b=await createTeam("采集乙",100);
+  const url="https://example.org/updates";
+  const html='<main><article><a href="/a">光伏储能项目</a></article><article><a href="/b">芯片研究报告</a></article></main>';
+  const page=async()=>({url,html});
+  const add=async(member:string,intent:string)=> (await confirm(member,url,await inspectAddress({url,intent},page,false)))!.id;
+  const x=await add(a.memberId,"只看光伏"),y=await add(b.memberId,"只看芯片");
+  let fetches=0;
+  const fetch=async()=>{fetches++;return page();};
+  await Promise.all([collectWatch(x,fetch),collectWatch(y,fetch)]);
+  assert.equal(fetches,1);
+  const feed=async(team:typeof a)=>(await req(team.headers,"/api/team/stream")).json().items.map((r:{title:string})=>r.title);
+  assert.deepEqual(await feed(a),["光伏储能项目"]);assert.deepEqual(await feed(b),["芯片研究报告"]);
+  const late=await add(a.memberId,"只看储能");
+  assert.equal(await collectWatch(late,fetch),undefined);
+  assert.equal(fetches,1);
+  const [aligned]=await sql`SELECT count(distinct next_run)=1 AS same FROM member_watches WHERE id IN (${x},${y},${late})`;
+  assert.ok(aligned?.same);
+  const due=()=>sql`UPDATE member_watches SET next_run=now() WHERE id IN (${x},${y})`;
+  await due();await collectWatch(y,fetch);assert.equal(fetches,2);
+  const evidence=()=>sql`SELECT revision FROM watch_evidence WHERE watch_id IN (${x},${y})`;
+  assert.equal((await evidence()).length,2);
+  await due();
+  await collectWatch(x,async()=>{
+    await sql`UPDATE team_members SET revoked_at=now() WHERE id=${b.memberId}`;
+    return {url,html:html.replace("项目","项目更新").replace("报告","报告更新")};
+  });
+  assert.deepEqual(await feed(a),["光伏储能项目更新"]);
+  assert.equal((await evidence()).length,3);
+  assert.equal((await sql`SELECT revision FROM watch_evidence WHERE watch_id=${y}`).length,1);
+});
+
+test("trial compares alternatives, clarifies empty matches and handles structured feeds without a model",async()=>{
+  const url="https://example.org/news";
+  const read=async(u:string)=>({url:u,html:u===url?
+    '<link rel="alternate" type="application/rss+xml" href="/feed"><article><a href="/alpha">光伏电池订单</a></article>':
+    '<rss><channel><item><title>软件动态</title><link>https://example.org/beta</link></item></channel></rss>'});
+  const chosen=await inspectAddress({url,intent:"只看电池"},read,false);
+  assert.equal(chosen.plan.mode,"list");assert.equal(chosen.matched,1);
+  assert.ok(chosen.attempts.some(a=>a.count===1&&a.matched===0));
+  const empty=await inspectAddress({url,intent:"只看芯片"},read,false);
+  assert.equal(empty.matched,0);assert.ok(empty.clarification);
+  await assert.rejects(confirm(randomUUID(),url,empty),/试采/);
+  const json=await inspectAddress({url,intent:""},async()=>({url,html:JSON.stringify({items:[
+    {title:"新材料项目",url:"https://example.org/a"},{title:"不可使用",url:"javascript:alert()"}]})}),false);
+  assert.equal(json.plan.mode,"json");assert.equal(json.matched,1);
+  const github=await inspectAddress({url:"https://github.com/example/demo",intent:""},async target=>{
+    assert.ok(target.endsWith("/releases.atom"));
+    return {url:target,html:'<feed><entry><title>公开版</title><link href="/example/demo/releases/1"/></entry></feed>'};
+  },false);
+  assert.equal(github.plan.target,"https://github.com/example/demo/releases.atom");
+  const sitemap=await inspectAddress({url,intent:""},async()=>({url,html:'<urlset><url><loc>https://example.org/x</loc></url></urlset>'}),false);
+  assert.equal(sitemap.samples[0]?.url,"https://example.org/x");
+});
+
+test("AI can choose a verified reading mode, never supply the actual sample or target",async()=>{
+  const local=await stub(async()=>({choices:[{message:{content:JSON.stringify({mode:"list",include:["电池"],exclude:["招聘"],target:"https://invalid.example/"})}}],usage:{total_tokens:80}}));
+  const keys=["LLM_BASE_URL","LLM_API_KEY","LLM_MODEL","MONITOR_RELAY_MODEL"];
+  const saved=keys.map(k=>process.env[k]);
+  try{
+    process.env.LLM_BASE_URL=local.url;process.env.LLM_API_KEY="fixture";process.env.LLM_MODEL="team-model";
+    delete process.env.MONITOR_RELAY_MODEL;
+    const url="https://example.org/ai-preview";
+    const result=await inspectAddress({url,intent:"帮我寻找新能源进展，不需要人事信息"},async()=>({url,
+      html:'<article><a href="/a">电池工厂投产</a></article><article><a href="/b">电池招聘信息</a></article>'}),true);
+    assert.equal(result.plan.assisted,true);
+    assert.equal(result.plan.target,url);assert.equal(result.matched,1);assert.equal(result.samples[0]?.title,"电池工厂投产");
+  }finally{
+    keys.forEach((k,i)=>{if(saved[i]===undefined)delete process.env[k];else process.env[k]=saved[i];});
+    await local.close();
+  }
+});
+
+import {consumeReview} from "@aihot/backend/teams/search-review";
+import type {Investigation} from "@aihot/backend/teams/monitors";
+
+test("candidate discovery uses existing tags and reviewed model output without fetching or following leads",async t=>{
+  const a=await createTeam("推荐甲",4000),b=await createTeam("推荐乙",4000);
+  const settings={COLLECT_ENABLED:"false",LLM_API_KEY:"fixture",LLM_MODEL:"team-model",TEAM_MODEL_TOKEN_CEILINGS:'{"llm/team-model":2500}'};
+  const local=await stub(async()=>({choices:[{message:{content:JSON.stringify({
+    keywords:["低空航空"],leads:[{name:"测试协会",reason:"核实技术更新",query:"测试协会 官网",url:"https://never-fetch.invalid/"}]})}}],
+    usage:{total_tokens:25}}));
+  t.after(()=>local.close());
+  for(const [key,value] of Object.entries({...settings,LLM_BASE_URL:local.url})){
+    const old=process.env[key];process.env[key]=value;
+    t.after(()=>{if(old===undefined)delete process.env[key];else process.env[key]=old;});
+  }
+  await sql`INSERT INTO sources(id,name,kind,config,tags) VALUES ('air-pool','行业观察','rss','{}',ARRAY['低空航空'])`;
+  await req(a.headers,"/api/team/watches","POST",{kind:"topic",value:"低空航空"});
+  const suggestions=async(owner:typeof a)=>(await req(owner.headers,"/api/team/pool")).json().suggested;
+  assert.equal((await suggestions(a))[0].id,"air-pool");
+  assert.deepEqual(await suggestions(b),[]);
+  assert.equal(local.hits(),0);
+  const task=await req(a.headers,"/api/team/investigations","POST",{kind:"suggest",query:"飞行器创新"});
+  assert.equal(task.statusCode,202,task.body);
+  const boss=await getBoss();
+  const [job]=await boss.fetch<Investigation>(QUEUES.investigate);
+  assert.ok(job&&job.data.kind==="suggest");
+  const r=await investigate(job.data);
+  await boss.complete(QUEUES.investigate,job.id,r);
+  assert.ok("leads" in r&&r.assisted);
+  assert.equal(r.candidates[0]?.id,"air-pool");
+  assert.equal(r.leads[0]?.name,"测试协会");
+  assert.ok(!JSON.stringify(r).includes("never-fetch"));
+  assert.equal((await req(a.headers,"/api/team/investigations/"+job.id+"/confirm","POST")).statusCode,404);
+  assert.equal((await req(a.headers,"/api/team/watches")).json().length,1);
+  assert.equal((await sql`SELECT id FROM yuanbao_reviews WHERE member_id=${a.memberId}`).length,0);
+  assert.equal((await teamBalance(a.id)).spent,25);
+});
+
+test("Yuanbao requires a fresh single-use human review of the exact outbound query",async t=>{
+  const a=await createTeam("核验甲",500),b=await createTeam("核验乙",500);
+  for(const [key,value] of Object.entries({YUANBAO_SEARCH_KEY:"fixture",COLLECT_ENABLED:"true"})){
+    const old=process.env[key];process.env[key]=value;
+    t.after(()=>{if(old===undefined)delete process.env[key];else process.env[key]=old;});
+  }
+  const path="/api/team/investigations",query="公开技术报道";
+  const prepare=async()=> (await req(a.headers,"/api/team/search-reviews","POST",{query})).json();
+  const reader=await provision(a.id,"搜索只读","reader");
+  const headers={authorization:"Bearer "+reader.token};
+  assert.equal((await req(headers,"/api/team/search-reviews","POST",{query})).statusCode,403);
+  const legacy={kind:"lookup",provider:"yuanbao",query};
+  assert.equal((await req(a.headers,path,"POST",legacy)).statusCode,400);
+  const review=await prepare();
+  assert.ok(review.id&&review.query===query);
+  const boss=await getBoss();
+  assert.equal((await boss.fetch(QUEUES.investigate)).length,0);
+  const submit={...legacy,reviewId:review.id,confirmed:true};
+  assert.equal((await req(b.headers,path,"POST",submit)).statusCode,409);
+  assert.equal((await req(a.headers,path,"POST",{...submit,query:"不同搜索词"})).statusCode,409);
+  assert.equal((await req(a.headers,path,"POST",{...submit,confirmed:false})).statusCode,400);
+  const expired=await prepare();
+  await sql`UPDATE yuanbao_reviews SET expires_at=now()-interval '1 hour' WHERE id=${expired.id}`;
+  assert.equal((await req(a.headers,path,"POST",{...submit,reviewId:expired.id})).statusCode,409);
+  const results=await Promise.all([req(a.headers,path,"POST",submit),req(a.headers,path,"POST",submit)]);
+  assert.deepEqual(results.map(r=>r.statusCode).sort(),[202,409]);
+  const [task]=await boss.fetch<Investigation>(QUEUES.investigate);
+  assert.ok(task&&task.data.kind==="lookup"&&task.data.provider==="yuanbao");
+  await assert.rejects(consumeReview({...task.data,query:"篡改"}));
+  await consumeReview(task.data);
+  await assert.rejects(consumeReview(task.data));
+  await boss.complete(QUEUES.investigate,task.id,{results:[]});
+  const fresh=await prepare();
+  assert.equal((await req(a.headers,path,"POST",{...submit,reviewId:fresh.id})).statusCode,202);
+  const [next]=await boss.fetch<Investigation>(QUEUES.investigate);
+  assert.ok(next&&next.data.kind==="lookup"&&next.data.provider==="yuanbao");
+  await sql`UPDATE team_members SET revoked_at=now() WHERE id=${a.memberId}`;
+  await assert.rejects(consumeReview(next.data));
+  await boss.complete(QUEUES.investigate,next.id,{results:[]});
+  assert.equal((await teamBalance(a.id)).spent,0);
+});
+
+import {extractIndustry} from "@aihot/backend/teams/industry-extract";
+import {structureIndustry} from "@aihot/backend/teams/industry";
+
+test("industry extraction distinguishes organizations, products, project plans, money and counterevidence",()=>{
+  const title="CATL 拟投资50亿元在合肥建设年产20GWh的固态电池生产基地，预计2028年投产。";
+  const result=extractIndustry(title,"宁德时代否认已经量产。");
+  const firm=result.entities.find(i=>i.name==="宁德时代");
+  assert.deepEqual(firm?.aliases,["CATL","宁德时代"]);
+  assert.ok(result.entities.some(e=>e.kind==="技术"&&e.name==="固态电池"));
+  const capital=result.events.find(e=>e.category==="投资扩产")!;
+  assert.equal(capital.actor_key,firm?.key);
+  assert.equal(capital.status,"计划或预期");
+  assert.equal(capital.amount,5000000000);
+  assert.equal(capital.currency,"CNY");
+  assert.equal(capital.capacity,20);
+  assert.equal(capital.capacity_unit,"GWh/年");
+  assert.equal(capital.details.place,"合肥");
+  assert.equal(capital.time_expression,null);
+  assert.ok(result.events.some(e=>e.time_expression==="2028年"&&e.status==="计划或预期"&&e.stage==="投产量产"));
+  assert.ok(result.events.some(e=>e.status==="否认或未实现"&&e.evidence_field==="summary"));
+  assert.equal(result.events.filter(e=>e.amount!==null).length,1);
+  const english=extractIndustry("CATL plans to invest $2 billion in a battery factory.","");
+  assert.equal(english.events[0]?.amount,2000000000);
+  assert.equal(english.events[0]?.currency,"USD");
+  const deal=extractIndustry("测试公司以21亿美元估值融资2亿美元","初创公司 ExampleCorp 获得2亿美元C轮融资，估值达21亿美元。");
+  assert.equal(deal.events[0]?.amount,200000000);assert.equal(deal.events[0]?.details.round,"C轮");
+  assert.equal(extractIndustry("比亚迪宣布完成融资，估值为20亿元。","").events[0]?.amount,null);
+  assert.equal(extractIndustry("比亚迪拟投资30至50亿元新建产线。","").events[0]?.amount,null);
+  assert.equal(extractIndustry("华为中标2.5亿元的设备采购项目","").events[0]?.amount,250000000);
+  assert.equal(extractIndustry("华为计划招聘200名工程师","").events[0]?.category,"人才招聘");
+  assert.equal(extractIndustry("微软、谷歌出现在同一份市场综述","").events.length,0);
+  assert.ok(!extractIndustry("ChatGPT 推出新版本","").entities.some(e=>e.name==="OpenAI"));
+  const partners=extractIndustry("Google 暂停与 Mercor 的合作","").events[0]!;
+  const denied=extractIndustry("宁德时代与比亚迪未签署合作协议","").events[0]!;
+  assert.equal(denied.status,"否认或未实现");assert.deepEqual(denied.details.partners,[]);
+  assert.equal(partners.status,"中止或延期");assert.equal(partners.details.partners.length,1);
+  const releases=extractIndustry("OpenAI 发布 ChatGPT 桌面版，另一项更新推迟。","");
+  assert.equal(releases.events[0]?.status,"来源陈述");
+  for(const e of result.entities)for(const m of e.mentions)
+    assert.equal((m.field==="title"?title:"宁德时代否认已经量产。").slice(m.start,m.end),m.text);
+});
+
+test("materialized personal events are scoped, idempotent, revision-safe and disappear on unsubscribe",async t=>{
+  const a=await createTeam("台账甲",0),b=await createTeam("台账乙",0);
+  const old=process.env.COLLECT_ENABLED;
+  t.after(()=>{if(old===undefined)delete process.env.COLLECT_ENABLED;else process.env.COLLECT_ENABLED=old;});
+  process.env.COLLECT_ENABLED="true";
+  const url="https://example.org/industry";
+  const page=(title:string)=>async()=>({url,html:"<rss><channel><item><title>"+title+"</title><link>https://example.org/project</link></item></channel></rss>"});
+  const first=page("CATL 计划投资20亿元在合肥建设新工厂");
+  const draft=await inspectAddress({url,intent:""},first,false);
+  const id=(await confirm(a.memberId,url,draft))!.id;
+  await collectWatch(id,first);
+  const ledger=async(owner:typeof a,query="")=>{
+    const r=await req(owner.headers,"/api/team/industry?scope=personal&q=CATL"+query);
+    assert.equal(r.statusCode,200,r.body);return r.json();
+  };
+  await structureIndustry();
+  const mine=await ledger(a,"&category="+encodeURIComponent("投资扩产"));
+  assert.equal(mine.summary.events,1);assert.equal(mine.events[0].actor,"宁德时代");
+  assert.ok(Number.isFinite(Date.parse(mine.events[0].processed_at)));
+  assert.equal(mine.events[0].amount,2000000000);
+  assert.equal((await ledger(b)).summary.entities,0);
+  assert.equal((await structureIndustry())?.documents,0);
+  await sql`UPDATE member_watches SET next_run=now() WHERE id=${id}`;
+  await collectWatch(id,page("CATL 取消投资20亿元的建厂项目"));
+  assert.equal((await ledger(a)).summary.events,0);
+  await structureIndustry();
+  const updated=await ledger(a);
+  assert.equal(updated.events[0].status,"中止或延期");assert.equal(updated.events[0].revision,2);
+  assert.equal(updated.summary.events,1);
+  await req(a.headers,"/api/team/watches/"+id,"DELETE");
+  assert.equal((await ledger(a)).summary.entities,0);
+  assert.equal((await sql`SELECT 1 FROM industry_documents WHERE watch_id=${id}`).length,0);
+});
+
+test("industry ledger honors embargo, edits without revision increments, and immediate withdrawal",async t=>{
+  const a=await createTeam("台账丙",0),id="industry-news";
+  const prior=process.env.COLLECT_ENABLED;
+  t.after(()=>{if(prior===undefined)delete process.env.COLLECT_ENABLED;else process.env.COLLECT_ENABLED=prior;});
+  process.env.COLLECT_ENABLED="true";
+  await sql`INSERT INTO sources(id,name,kind,config) VALUES(${id},'企业公告','rss','{}')`;
+  await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,published_at)
+    VALUES(${id},${id},${id},'https://example.org/policy','公告',now(),now(),now())`;
+  await sql`INSERT INTO publications(article_id,title,source_id,channel,url,discovered_at,timeline_at,published_at,sort_at,eligible,selected,visible_after)
+    VALUES(${id},'工信部发布政策征求意见稿',${id},'news','https://example.org/policy',now(),now(),now(),now(),true,true,now()+interval '1 hour')`;
+  const read=async()=> (await req(a.headers,"/api/team/industry?scope=public&q="+encodeURIComponent("工信部"))).json();
+  await structureIndustry();assert.equal((await read()).summary.events,0);
+  await sql`UPDATE publications SET visible_after=now()-interval '1 second' WHERE article_id=${id}`;
+  await structureIndustry();
+  assert.equal((await read()).events[0].category,"政策监管");
+  await sql`UPDATE publications SET title='工信部发布新规征求意见' WHERE article_id=${id}`;
+  assert.equal((await read()).summary.events,0);
+  await structureIndustry();assert.equal((await read()).summary.events,1);
+  await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${id}`;
+  assert.equal((await read()).summary.entities,0);
+  assert.equal((await structureIndustry())?.removed,1);
 });

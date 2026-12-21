@@ -8,11 +8,26 @@ export function relayPost(target:Destination, key:string, body:string, timeoutMs
   const model = target.service === "model";
   if (!model && !/^[A-Za-z0-9_-]+$/.test(target.kb)) throw new Error("Invalid knowledge base");
   const path = model ? "/v1/chat/completions" : "/api/v1/knowledge-bases/"+target.kb+"/hybrid-search";
+  return send(model,key,path,"POST",body,timeoutMs,testSocket);
+}
+
+export function manualRequest(kb:string,key:string,marker:string,op:"find"|"create"|"update"|"remove",
+  id:string,body:string,testSocket?:string) {
+  if(!/^[\w-]+$/.test(kb) || !/^THK[a-f0-9]{32}$/.test(marker) ||
+    ((op==="update"||op==="remove") && !/^[\w-]+$/.test(id)))throw new Error("Invalid knowledge target");
+  const base="/api/v1/knowledge-bases/"+kb+"/knowledge";
+  const [method,path]=op==="find"?["GET",base+"?source=manual&keyword="+marker]:
+    op==="create"?["POST",base+"/manual"]:op==="update"?["PUT","/api/v1/knowledge/manual/"+id]:
+    ["DELETE","/api/v1/knowledge/"+id];
+  return send(false,key,path,method,body,12000,testSocket);
+}
+
+function send(model:boolean,key:string,path:string,method:string,body:string,timeoutMs:number,testSocket?:string):Promise<Response> {
   const headers = model ? { authorization:"Bearer "+key } : { "X-API-Key":key };
   return new Promise((resolve,reject)=>{
     const req=request({
       socketPath:testSocket ?? (model?"/run/techinhot-private/model.sock":"/run/techinhot-private/knowledge.sock"),
-      agent:false, method:"POST", path, signal:AbortSignal.timeout(timeoutMs),
+      agent:false, method, path, signal:AbortSignal.timeout(timeoutMs),
       headers:{...headers,"Content-Type":"application/json","Content-Length":Buffer.byteLength(body)}
     }, res=>{
       res.on("error",reject);

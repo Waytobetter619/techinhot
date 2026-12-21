@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { IntentLink } from "../ui/IntentLink";
 import { SITE } from "@aihot/site";
-import { Brand } from "../../features/intelligence/ui";
+import {sections,useTeam} from "../../features/intelligence/session";
+import { Brand,Icon as Glyph } from "../../features/intelligence/ui";
 import { RingMark } from "@aihot/site/brand/Logo.tsx";
 import { useChangelogSeen } from "../../lib/local-state";
 import { rail, railIsActive, sidebar, sidebarIsActive, type NavItem } from "./nav";
@@ -35,7 +36,7 @@ function SideLink({ item, dot }: { item: NavItem; dot: boolean }) {
       <span className={`flex w-[22px] shrink-0 justify-center ${isActive ? "text-accent" : ""}`}>
         <Icon size={17} />
       </span>
-      <span className="min-w-0 truncate">{item.label}</span>
+      <span className="min-w-0 truncate">{item.to==="/"?"态势总览":item.label}</span>
       {dot && item.changelog && <span className="ml-auto size-1.5 shrink-0 rounded-full bg-hot" aria-label="有新的更新" />}
     </IntentLink>
   );
@@ -80,6 +81,23 @@ function Rail({ dot }: { dot: boolean }) {
   );
 }
 
+export function PersonalNav(){
+  const {pathname,search}=useLocation();
+  const current=pathname==="/team"?(new URLSearchParams(search).get("view")||"mine"):"";
+  return <div className="o-personal">{sections.map(([key,label,icon])=>
+    <Link key={key} aria-current={current===key?"page":undefined} to={"/team?view="+key}><Glyph name={icon}/>{label}</Link>)}</div>;
+}
+
+export function AccountPanel(){
+  const {session,logout,checking}=useTeam();
+  if(checking)return null;
+  if(!session)return <Link to="/team" className="o-login">登录团队账号</Link>;
+  const {team,name,budget}=session.account;
+  return <div className="o-account"><b>{team} · {name}</b>
+    <small>本月剩余 {budget.remaining.toLocaleString()} Token</small>
+    <button type="button" onClick={logout}>退出团队</button></div>;
+}
+
 export function Sidebar({ changelogVersion }: { changelogVersion: string | null }) {
   const dot = useChangelogDot(changelogVersion);
   // The links scroll between the wordmark and the footer; in a short window the footer would leave them
@@ -87,24 +105,25 @@ export function Sidebar({ changelogVersion }: { changelogVersion: string | null 
   return (
     <>
       <Rail dot={dot} />
-      <aside className="scrollbar-thin sticky top-0 hidden h-dvh w-[180px] shrink-0 flex-col border-r border-line bg-sidebar px-3 pb-[max(14px,env(safe-area-inset-bottom))] pt-6 wide:flex short:overflow-y-auto">
+      <aside className="scrollbar-thin sticky top-0 hidden h-dvh w-[204px] shrink-0 flex-col border-r border-line bg-sidebar px-3 pb-[max(14px,env(safe-area-inset-bottom))] pt-6 wide:flex short:overflow-y-auto">
         <Link to="/" className="mb-4 flex h-[50px] shrink-0 items-center px-1 text-ink" aria-label={`${SITE.name} 首页`}>
           <Brand />
         </Link>
         <nav className="scrollbar-thin -mx-1 flex-1 overflow-y-auto px-1 short:flex-none short:overflow-visible" aria-label="主导航">
-          {sidebar().map((section) => (
+          {sidebar().map((section,index) => (
             <div key={section.title}>
-              <div className="px-2.5 pb-1 pt-3.5 text-[11px] text-ink-4">{section.title}</div>
+              <div className="px-2.5 pb-1 pt-3.5 text-[11px] text-ink-4">{index===0?"情报监测":section.title}</div>
               <div className="flex flex-col gap-1">
                 {section.items.map((item) => (
                   <SideLink key={item.to} item={item} dot={dot} />
                 ))}
               </div>
+              {index===0&&<><div className="px-2.5 pb-1 pt-3.5 text-[11px] text-ink-4">分析与监测</div><PersonalNav/></>}
             </div>
           ))}
         </nav>
         <div className="mt-2 space-y-2.5 px-1 pt-1">
-          <Link to="/team" className="ti-btn ti-btn--primary ti-btn--block">情报工作台</Link>
+          <AccountPanel/>
           {SITE.github && (
             <a
               href={SITE.github}

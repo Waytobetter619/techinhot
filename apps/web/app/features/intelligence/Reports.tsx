@@ -1,4 +1,5 @@
 import {useCallback,useEffect,useState,type FormEvent} from "react";
+import {useSearchParams} from "react-router";
 import {Button,Card,Input,request} from "./ui";
 import type {Account} from "../../routes/team";
 type Listing={id:string;topic:string};
@@ -10,6 +11,9 @@ export function Reports({token,initial}:{token:string;initial:Account}) {
   const [account,setAccount]=useState(initial),[sources,setSources]=useState<Feed[]>([]),[reports,setReports]=useState<Listing[]>([]);
   const [editions,setEditions]=useState<Edition[]>([]),[report,setReport]=useState<Report|null>(null);
   const [job,setJob]=useState(""),[status,setStatus]=useState(""),[busy,setBusy]=useState(false);
+  const [params]=useSearchParams();
+  const edition=params.get("edition");
+  const selected=editions.findIndex(v=>v.kind+"/"+v.key===edition);
   const editor=account.role==="editor";
   const refresh=useCallback(async()=>{
     const [a,s,r,e]=await Promise.all([request<Account>(token,""),request<Feed[]>(token,"/sources"),
@@ -53,7 +57,7 @@ export function Reports({token,initial}:{token:string;initial:Account}) {
     <Card title="团队报告">{reports.length===0 && <p>暂无报告</p>}{reports.map(r=><div key={r.id}><Button disabled={busy} onClick={()=>void action(async()=>setReport(await request<Report>(token,"/reports/"+r.id)))}>{r.topic}</Button></div>)}
     {editor && editions.length>0 && <form onSubmit={e=>{const f=fields(e);const item=f.has("edition") && editions[Number(f.get("edition"))];if(item)void action(async()=>{
       const r=await request<Listing>(token,"/editions","POST",{kind:item.kind,key:item.key});setReport(await request<Report>(token,"/reports/"+r.id));});}}>
-      <details open><summary>选择公共刊物</summary>{editions.map((v,i)=><label className="th-option" key={v.kind+v.key}><input type="radio" name="edition" value={i} defaultChecked={i===0}/>{v.label} · {v.key}</label>)}</details> <Button type="submit" disabled={busy}>建立团队副本</Button></form>}</Card>
+      {edition&&selected<0&&<p role="status">本期不在可复制列表中，请另选刊物。</p>}<details key={edition} open><summary>选择公共刊物</summary>{editions.map((v,i)=><label className="th-option" key={v.kind+v.key}><input type="radio" name="edition" value={i} defaultChecked={i===(edition?selected:0)}/>{v.label} · {v.key}</label>)}</details> <Button type="submit" disabled={busy}>建立团队副本</Button></form>}</Card>
     {report && <Card title={report.topic}><form key={report.id+"/"+report.revisions[0].version} onSubmit={e=>{const f=fields(e);void action(async()=>{
       await request(token,"/reports/"+report.id+"/revisions","POST",{version:report.revisions[0].version,body:f.get("body"),note:f.get("note")});
       setReport(await request<Report>(token,"/reports/"+report.id));});}}>
