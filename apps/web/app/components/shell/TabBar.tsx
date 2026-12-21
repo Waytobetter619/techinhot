@@ -19,13 +19,15 @@ const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayout
  */
 export function TabBar({ changelogVersion }: { changelogVersion: string | null }) {
   const screen = useScreen();
-  const { pathname, key } = useLocation();
+  const { pathname, search, key } = useLocation();
   const revalidator = useRevalidator();
   const dot = useChangelogDot(changelogVersion);
   const last = useRef<TabKey | undefined>(undefined);
   const restored = useSyncExternalStore(subscribe, () => rememberedTab(key), serverTab);
   const items = tabs();
-  const requested = screen.tab ?? restored ?? last.current ?? screen.home;
+  const requested = pathname === "/team"
+    ? (new URLSearchParams(search).get("view") === "mine" ? "featured" : "me")
+    : screen.tab ?? restored ?? last.current ?? screen.home;
   const active = requested && !items.some((t) => t.key === requested) ? "featured" : requested;
   useIsoLayoutEffect(() => {
     // Do not overwrite a saved entry with the server fallback before hydration reads this browser's tab.

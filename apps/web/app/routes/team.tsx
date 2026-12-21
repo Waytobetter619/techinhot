@@ -1,7 +1,8 @@
 import {useCallback,useEffect,useState} from "react";
 import {Link,Navigate,useSearchParams} from "react-router";
 import {AccountPanel,PersonalNav} from "../components/shell/Sidebar";
-import {sections,useTeam} from "../features/intelligence/session";
+import {sections} from "../components/shell/nav";
+import {useTeam} from "../features/intelligence/session";
 import {Button,Card,Icon,Input,request,stamp} from "../features/intelligence/ui";
 import {Quality} from "../features/intelligence/SourceOps";
 import {Discover,type Catalogue} from "../features/intelligence/Discover";
@@ -40,7 +41,7 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
   if(ready&&!params.has("view")&&!watches.length)return <Navigate to="/" replace/>;
   function openSources(sub:"discover"|"watches"="discover"){setSourceSub(sub);go(1);setStatus("");}
   return <div className="th-work th-stack">
-    <div className="o-mobile wide:hidden"><PersonalNav/><AccountPanel/></div>
+    <div className="o-mobile wide:hidden"><PersonalNav inWorkspace/><AccountPanel/></div>
       {status && <div className="th-hint" role="status">{status} <Button variant="text" onClick={refresh}>刷新</Button></div>}
       {tab===4 ? <Reports token={token} initial={initial}/> :
         tab===2 ? <Industry token={token}/> :

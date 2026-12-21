@@ -7,7 +7,7 @@ import { SITE } from "@aihot/site";
 import { IconClose, IconFilter, IconSearch } from "../../components/icons";
 import { PillTabs } from "../../components/ui/Tabs";
 import { ChoiceTick, Sheet, sheetChoice } from "../../components/ui/Sheet";
-import { Wordmark } from "@aihot/site/brand/Logo.tsx";
+import { Brand } from "../intelligence/ui";
 import { BarButton, PhoneBar } from "../../components/shell/PhoneBar";
 import { openSearch } from "../search/SearchOverlay";
 
@@ -56,10 +56,10 @@ export function FeedBar({ base, category, channel }: { base: "/" | "/all"; categ
       <PhoneBar
         leading={
           <Link to="/" aria-label={`${SITE.name} 首页`} className="flex h-11 items-center pl-2.5 pr-2 text-ink">
-            <Wordmark size={17} />
+            <Brand />
           </Link>
         }
-        center={<span className="text-sm font-semibold text-ink-2">{base==="/"?"AI 精选":"全部动态"}</span>}
+        title={<span className="th-feed-title">{base==="/"?"AI 精选":"全部动态"}</span>}
         actions={
           <>
             <BarButton label={filtered ? "筛选（已选）" : "筛选"} on={filtered} onClick={() => setSheet(true)}>

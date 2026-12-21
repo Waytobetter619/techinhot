@@ -37,7 +37,7 @@ const agentWays = () => [...webModules().flatMap((m) => m.agentWays ?? []), "MCP
 /** The modules' tools first, then the engine's. */
 const tools = (): Row[] => [
   ...webModules().flatMap((m) => m.tools ?? []),
-  ...(inNav("/topics") ? [{ to: "/topics", label: "主题", icon: <IconGrid size={20} /> }] : []),
+  ...(inNav("/topics") ? [{ to: "/topics", label: "主题索引", icon: <IconGrid size={20} /> }] : []),
   { to: "/agent", label: "Agent 接入", icon: <IconPlug size={20} />, detail: agentWays().slice(0, 3).join(" · ") },
 ];
 
@@ -52,7 +52,7 @@ function Group({ title, children }: { title?: string; children: ReactNode }) {
 
 function RowLink({ row, dot = false }: { row: Row; dot?: boolean }) {
   return (
-    <li>
+    <li className={row.to === "/starred" || row.to === "/topics" ? "wide:hidden" : undefined}>
       <Link viewTransition to={row.to} className="flex min-h-[52px] items-center gap-3 px-4 text-[16px] font-medium text-ink transition-colors active:bg-bg-sunk lg:hover:bg-bg-sunk">
         <span className="text-ink-3">{row.icon}</span>
         <span className="flex flex-1 items-center gap-2">
@@ -77,11 +77,11 @@ export default function MorePage() {
   return (
     <div className="mx-auto max-w-[var(--page-max-reading)] pb-8">
       <PhoneBar title="我的" large />
-      <h1 className="hidden pb-4 pt-1 text-[22px] font-bold text-ink lg:block">我的</h1>
-      <div className="wide:grid wide:grid-cols-2 wide:items-start wide:gap-x-4 2xl:grid-cols-3">
-        <Group>
-          <RowLink row={{ to: "/starred", label: "收藏", icon: <IconBookmark size={20} />, detail: here && starred.length > 0 ? <span className="num">{starred.length}</span> : undefined }} />
-          <li className="flex min-h-[56px] items-center gap-3 px-4 text-[16px] font-medium text-ink">
+      <h1 className="hidden pb-4 pt-1 text-[22px] font-bold text-ink lg:block">更多与设置</h1>
+      <div className="wide:grid wide:grid-cols-2 wide:items-start wide:gap-x-4">
+        <Group title="显示设置">
+          <RowLink row={{ to: "/starred", label: "我的收藏", icon: <IconBookmark size={20} />, detail: here && starred.length > 0 ? <span className="num">{starred.length}</span> : undefined }} />
+          <li className="flex min-h-[56px] items-center gap-3 px-4 text-[16px] font-medium text-ink wide:hidden">
             <span className="text-ink-3">
               <IconMoon size={20} />
             </span>
