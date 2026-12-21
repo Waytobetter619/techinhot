@@ -71,12 +71,28 @@ export async function startWebServer(api: Server, env: NodeJS.ProcessEnv = {}): 
     stdio: ["ignore", "pipe", "pipe"],
   });
   const stop = async () => {
-    if (web.exitCode === null) {
-      web.kill("SIGTERM");
-      await once(web, "exit");
+    // A stuck test request must not hold the entire browser job open. Bound teardown
+    // and report the failure, including stderr from this test's own child process.
+    let timedOut = false;
+    try {
+      if (web.exitCode === null && web.signalCode === null) {
+        const exited = once(web, "exit");
+        const timer = setTimeout(() => {
+          timedOut = true;
+          web.kill("SIGKILL");
+        }, 10_000);
+        try {
+          web.kill("SIGTERM");
+          await exited;
+        } finally { clearTimeout(timer); }
+      }
+    } finally {
+      await new Promise<void>((resolve) => {
+        api.close(() => resolve());
+        api.closeAllConnections();
+      });
     }
-    api.closeAllConnections();
-    await new Promise<void>((resolve) => api.close(() => resolve()));
+    if (timedOut) throw new Error(`test web server failed to stop within 10s: ${logs}`);
   };
   let port: number;
   try {

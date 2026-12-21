@@ -15,6 +15,44 @@ test("a shipment plan and its correction retain different evidence and the origi
 import {chromium,expect} from "@playwright/test";
 import {fakeApi,startWebServer,visit} from "./web-server.ts";
 
+test("guests see public metrics and members without watches land on the shared home", {timeout:45000},async()=>{
+  const requests:string[]=[];
+  const api=fakeApi((url,res,req)=>{
+    if(url.pathname==="/api/site/timeline")return {filters:{channel:"all",category:null,tag:null},cards:[],dayCounts:{},nextCursor:null,hot:null};
+    if(url.pathname==="/api/site/pulse")return {hours:Array(24).fill(3),week:163,sources:30,ranking:[],topics:[],latest:[]};
+    if(!url.pathname.startsWith("/api/team"))return;
+    requests.push(url.pathname);
+    if(url.pathname==="/api/team/login")return {token:"fixture",account:{team:"量子团队",name:"编辑",role:"editor",budget:{remaining:300}}};
+    if(req.headers.authorization!=="Bearer fixture"){res.statusCode=401;return {};}
+    if(url.pathname.endsWith("/pool"))return {sources:[],providers:{}};
+    if(url.pathname.endsWith("/watches"))return [];
+    if(url.pathname.endsWith("/industry"))return {summary:{entities:1,events:2,documents:3},entities:[],events:[]};
+    return {};
+  });
+  const web=await startWebServer(api);
+  try {
+    const browser=await chromium.launch({channel:"chromium"});
+    try {
+      const page=await browser.newPage();
+      page.setDefaultTimeout(10000);
+      await visit(page,web.origin+"/");
+      await expect(page.getByText("163条",{exact:true})).toBeVisible();
+      assert.deepEqual(requests,[]);
+      await page.getByRole("link",{name:"登录团队账号"}).click();
+      await page.getByLabel("账号").fill("fixture");
+      await page.getByLabel("密码").fill("fixture-pass");
+      await page.getByRole("button",{name:"进入工作区"}).click();
+      await expect(page).toHaveURL(web.origin+"/");
+      await expect(page.getByText("量子团队 · 编辑")).toBeVisible();
+      await expect(page.getByText("2条",{exact:true})).toBeVisible();
+      await page.getByRole("button",{name:"退出团队"}).click();
+      await expect(page.getByText("量子团队 · 编辑")).toHaveCount(0);
+      await expect(page.getByText("2条",{exact:true})).toHaveCount(0);
+      await expect(page.getByText("163条",{exact:true})).toBeVisible();
+    } finally {await browser.close();}
+  } finally {await web.stop();}
+});
+
 test("team sign-out clears private data before another member signs in",async t=>{
   let confirmed=false,reviewed=false,trials=0,discovery=false,searches=0,prepared=false;
   const api=fakeApi(async (url,res,req)=>{
@@ -64,8 +102,9 @@ test("team sign-out clears private data before another member signs in",async t=
     if(url.pathname.endsWith("/reports")) return [{id:"r",topic:team+"的专题"}];
     if(url.pathname.endsWith("/editions")) return [];
   });
-  const web=await startWebServer(api);t.after(()=>web.stop());
-  const browser=await chromium.launch({channel:"chromium"});t.after(()=>browser.close());
+  const web=await startWebServer(api);
+  const browser=await chromium.launch({channel:"chromium"}).catch(async error=>{await web.stop();throw error;});
+  t.after(async()=>{try{await browser.close();}finally{await web.stop();}});
   const page=await browser.newPage();page.setDefaultTimeout(15000);await visit(page,web.origin+"/team?view=mine");
   await page.getByLabel("账号").fill("user-a");await page.getByLabel("密码").fill("pass123");await page.getByRole("button",{name:"进入工作区"}).click();
   await expect(page.getByRole("heading",{name:"个人监测态势"})).toBeVisible();
