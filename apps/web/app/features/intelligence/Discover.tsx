@@ -1,19 +1,22 @@
+import {Reviews} from "./SourceOps";
+import {Batch} from "./Batch";
 import {useEffect,useState} from "react";
 import {Button,Card,Icon,Input,SourceFilter,filterSources,request,stamp,type Source} from "./ui";
 
 type Provider="yuanbao"|"weknora";
 type Sample={title:string;url:string|null;excerpt?:string;date?:string};
 type Terms={include:string[];exclude:string[];assisted:boolean};
-type Trial={name:string;filter?:Terms;recommendation?:string;reason?:string;clarification?:string;
+export type Trial={name:string;filter?:Terms;recommendation?:string;reason?:string;clarification?:string;
   attempts?:{label:string;count:number;matched:number}[];sourceId?:string;count:number;matched:number;samples:Sample[];
   plan?:Terms & {mode:"feed"|"list"|"page"|"json"}};
 type Candidate={id:string;name:string;reason:string};
 type Suggestions={candidates:Candidate[];leads:{name:string;reason:string;query:string}[];keywords:string[];assisted:boolean};
 type Review={id:string;query:string;requestedAt:string;expiresAt:string};
 export type Catalogue={suggested?:Candidate[];sources:Source[];providers:Record<Provider,boolean>};
-type Props={token:string;catalogue:Catalogue;following:Set<string>;editor:boolean;onDone:()=>void};
-export function Discover({token,catalogue,following,editor,onDone}:Props) {
-  const [query,setQuery]=useState(""),[limit,setLimit]=useState(18);
+type Props={token:string;initialQuery?:string;catalogue:Catalogue;following:Set<string>;editor:boolean;onDone:()=>void};
+export function Discover({token,initialQuery="",catalogue,following,editor,onDone}:Props) {
+  const [reviewing,reviewMode]=useState(false),[candidateId,bind]=useState<string>(),[batch,batchMode]=useState(false);
+  const [query,setQuery]=useState(initialQuery),[limit,setLimit]=useState(18);
   const [address,setAddress]=useState(""),[intent,setIntent]=useState("");
   const [busy,setBusy]=useState(false),[error,setError]=useState("");
   const [trial,setTrial]=useState<(Trial & {id:string})|null>(null);
@@ -32,8 +35,8 @@ export function Discover({token,catalogue,following,editor,onDone}:Props) {
   const tags=new Map<string,number>();
   for (const s of catalogue.sources) for(const tag of new Set([...s.industries,...s.topics])) tags.set(tag,(tags.get(tag)??0)+1);
   const visible=catalogue.sources.filter(s=>filterSources(s,query));
-  function search(q:string){showReview(null);recommend(null);setQuery(q);setLimit(18);setResults(null);setError("");}
-  function open(url=""){showReview(null);setAddress(url);setIntent("");setTrial(null);showForm(true);setError("");}
+  function search(q:string){reviewMode(false);showReview(null);recommend(null);setQuery(q);setLimit(18);setResults(null);setError("");}
+  function open(url="",id?:string){bind(id);reviewMode(false);showReview(null);setAddress(url);setIntent("");setTrial(null);showForm(true);setError("");}
   async function send(path:string,data?:unknown) {
     setBusy(true);setError("");setTrial(null);setResults(null);showReview(null);recommend(null);
     try {
@@ -61,14 +64,17 @@ export function Discover({token,catalogue,following,editor,onDone}:Props) {
   },[token,job]);
   const conditions=trial?.filter??trial?.plan;
   return <div className="th-stack">
-    <div className="th-row"><h1 className="th-grow">{adding?"添加个人信源":"发现信源"}</h1>
-      {editor && <Button disabled={busy} icon={adding?"arrow-right":"plus"} variant={adding?"secondary":"primary"} onClick={()=>adding?showForm(false):open()}>{adding?"返回信源池":"添加网址"}</Button>}</div>
+    <div className="th-row"><h1 className="th-grow">{reviewing?"核验中心":batch?"批量试采":adding?"添加个人信源":"发现信源"}</h1>
+      {!batch&&!adding&&editor&&<Button disabled={busy} icon="check" onClick={()=>{reviewMode(!reviewing);setError("");}}>{reviewing?"返回信源池":"核验中心"}</Button>}
+      {!reviewing&&!adding&&editor&&<Button disabled={busy} onClick={()=>{batchMode(!batch);setError("");}}>{batch?"返回信源池":"批量添加"}</Button>}
+      {editor&&!batch&&!reviewing && <Button disabled={busy} icon={adding?"arrow-right":"plus"} variant={adding?"secondary":"primary"} onClick={()=>adding?showForm(false):open()}>{adding?"返回信源池":"添加网址"}</Button>}</div>
     {(busy||error) && <p role="status" className="th-hint">{error || (adding?"正在检查信源池、比较可用样本并核对关注条件…":"正在处理，请稍候…")}</p>}
-    {adding ? <>
+    {reviewing?<Reviews token={token} editor={editor} search={search} trial={open} following={following}
+      follow={id=>void send("/watches",{kind:"source",value:id})}/>:batch?<Batch token={token} done={onDone}/>:adding ? <>
       <Card title="你想关注哪个网站？">
         <p className="ti-muted">只需提供公开网址。系统会先查找已有信源，再根据样本选择读取方式。确认后才开始监测。</p>
-        <form onSubmit={e=>{e.preventDefault();void send("/investigations",{kind:"preview",url:address.trim(),intent});}}>
-          <label>信源地址<Input required type="url" pattern="https://.+" placeholder="https://…" value={address} disabled={busy} onChange={e=>{setAddress(e.target.value);setTrial(null);}}/></label>
+        <form onSubmit={e=>{e.preventDefault();void send("/investigations",{kind:"preview",url:address.trim(),intent,candidateId});}}>
+          <label>信源地址<Input required type="url" pattern="https://.+" placeholder="https://…" value={address} readOnly={!!candidateId} disabled={busy} onChange={e=>{setAddress(e.target.value);setTrial(null);}}/></label>
           <label>你想收到什么？（选填）<Input maxLength={300} placeholder="例如，只看固态电池、量产，排除招聘" value={intent} disabled={busy} onChange={e=>{setIntent(e.target.value);setTrial(null);}}/></label>
           <p className="ti-muted">只提交公开 HTTPS 地址，请勿包含密钥。开启智能识别时，模型将处理需求与页面片段。确认前不会持续采集。</p>
           <Button type="submit" disabled={busy} variant="accent" icon="sparkle">试采并预览</Button>
@@ -88,7 +94,7 @@ export function Discover({token,catalogue,following,editor,onDone}:Props) {
         {trial.samples.map(s=><div className="th-entry" key={s.url}><a className="ti-link" href={s.url!} target="_blank" rel="noreferrer">{s.title} <Icon name="arrow-up-right"/></a><p>{s.excerpt?.slice(0,180)}</p></div>)}
         {trial.matched ? <Button variant="primary" icon="check" disabled={busy} onClick={()=>void send("/investigations/"+trial.id+"/confirm")}>确认并持续关注</Button>:<div className="th-hint th-stack" role="status">
           <p>{trial.clarification||"没有符合的内容。请修改上方需求，再次试采。"}</p>
-          {!!intent&&trial.count>0&&<Button disabled={busy} onClick={()=>{setIntent("");void send("/investigations",{kind:"preview",url:address.trim(),intent:""});}}>先看未筛选样本</Button>}
+          {!!intent&&trial.count>0&&<Button disabled={busy} onClick={()=>{setIntent("");void send("/investigations",{kind:"preview",url:address.trim(),intent:"",candidateId});}}>先看未筛选样本</Button>}
         </div>}
       </Card>}
     </> : <>
@@ -120,6 +126,7 @@ export function Discover({token,catalogue,following,editor,onDone}:Props) {
         </div>
       </Card>}
       {!review&&(suggestions||candidates.length>0)&&<Card title={suggestions?(suggestions.assisted?"AI 推荐 · 待核验":"本地匹配 · 未使用模型"):"根据你的关注发现"}>
+        {suggestions&&<Button variant="primary" onClick={()=>reviewMode(true)}>查看核验记录</Button>}
         {suggestions&&<p className="ti-muted">匹配词 · {suggestions.keywords.join("、")}</p>}
         {candidates.map(c=><div key={c.id} className="th-entry">
           <h3>{c.name}</h3><p>{c.reason}</p>

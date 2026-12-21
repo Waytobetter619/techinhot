@@ -63,7 +63,9 @@ export function feedEntries(xml: string, url: string) {
     const date = Date.parse(entry.children("pubDate, published, updated, lastmod, dc\\:date").first().text());
     const description = entry.children("description, summary, content, content\\:encoded").first().text().slice(0, 12000);
     const fragment = load(description);
-    fragment("script,style").remove();
+    fragment("script,style,nav,footer,form,[hidden],.advertisement,.share-buttons,.newsletter-signup").remove();
+    fragment("br").replaceWith(" ");
+    fragment("p,li").append(" ");
     const excerpt = fragment.text().replace(/\s+/g, " ").trim().slice(0, 1500);
     return [{ title: (entry.children("title").text().trim() || target.pathname).slice(0, 500), url: target.href,
       published: Number.isFinite(date) ? new Date(date).toISOString() : null, excerpt }];

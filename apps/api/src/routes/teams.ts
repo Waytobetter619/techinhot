@@ -14,11 +14,12 @@ import { reportWord } from "@aihot/backend/research/word";
 import { intake } from "@aihot/backend/teams/intake";
 import { industryLedger,industryQuery } from "@aihot/backend/teams/industry";
 import { dashboard,review,reviewInput } from "@aihot/backend/teams/knowledge";
+import { inbox,decide,requireVerified } from "@aihot/backend/teams/candidates";
 import { proactive } from "@aihot/backend/teams/recommendations";
 import { approveSearch,prepareReview,searchQuery } from "@aihot/backend/teams/search-review";
 import { connectors } from "@aihot/backend/teams/discovery";
 import { follow, confirm, watches, saveNote, type Investigation, type Preview } from "@aihot/backend/teams/monitors";
-import { pool, publicStream, stream, monitorPulse } from "@aihot/backend/publication/monitor";
+import { sourceReport, pool, publicStream, stream, monitorPulse } from "@aihot/backend/publication/monitor";
 import { sendProblem } from "../http/respond.ts";
 import { adminHandler } from "./admin-auth.ts";
 
@@ -73,6 +74,29 @@ export function registerTeams(app:FastifyInstance) {
   app.get("/api/team/industry",teamRoute((m,req)=>industryLedger(m.id,industryQuery.parse(req.query))));
   app.get("/api/team/knowledge",teamRoute(m=>dashboard(m.team_id)));
   app.post("/api/team/knowledge/review",teamRoute((m,req)=>review(m,reviewInput.parse(req.body))));
+  app.get("/api/team/watch-addresses",teamRoute(m=>sql`SELECT DISTINCT plan->>'target' AS url
+    FROM member_watches WHERE member_id=${m.id} AND kind='address' ORDER BY url`));
+  app.get("/api/team/source-report",teamRoute(m=>sourceReport(m.id)));
+  app.get("/api/team/discovery",teamRoute(m=>inbox(m.id)));
+  app.post("/api/team/candidates/:id/review",teamRoute(async(m,req)=>{
+    const review=z.union([
+      z.object({decision:z.literal("approved"),confirmed:z.literal(true),url:sourceInput.shape.url}).strict(),
+      z.object({decision:z.literal("approved"),confirmed:z.literal(true),sourceId:z.string().min(1)}).strict(),
+      z.object({decision:z.literal("rejected")}).strict()
+    ]).parse(req.body);
+    return decide(m.id,uuid(req),review);
+  }));
+  app.post("/api/team/watches/:id/discovery",teamRoute(async(m,req)=>{
+    const {enabled}=z.object({enabled:z.boolean()}).strict().parse(req.body);
+    const id=uuid(req);
+    return sql.begin(async tx=>{
+      if(!(await tx`SELECT 1 FROM member_watches WHERE id=${id} AND member_id=${m.id}
+        AND kind='topic' FOR UPDATE`).length)return null;
+      if(enabled)await tx`INSERT INTO discovery_topics(watch_id) VALUES(${id}) ON CONFLICT DO NOTHING`;
+      else await tx`DELETE FROM discovery_topics WHERE watch_id=${id}`;
+      return {enabled};
+    });
+  }));
   app.get("/api/team/pool",teamRoute(async m=>{
     const sources=await pool();
     return {sources,providers:connectors(m.team_id),suggested:await proactive(m.id,sources)};
@@ -124,7 +148,7 @@ export function registerTeams(app:FastifyInstance) {
   }));
   app.post("/api/team/investigations",teamRoute(async(m,req,reply)=>{
     const input=z.union([
-      intake.extend({kind:z.literal("preview")}),
+      intake.extend({kind:z.literal("preview"),candidateId:z.uuid().optional()}),
       z.object({kind:z.literal("suggest"),query:searchQuery}).strict(),
       z.object({kind:z.literal("lookup"),provider:z.literal("weknora"),query:searchQuery}).strict(),
       z.object({kind:z.literal("lookup"),provider:z.literal("yuanbao"),query:searchQuery,
@@ -134,6 +158,7 @@ export function registerTeams(app:FastifyInstance) {
     if (input.kind==="lookup" && !connectors(m.team_id)[input.provider]) throw new Conflict("团队未连接该服务");
     const task:Investigation={...input,member:m.id,team:m.team_id};
     const id=await sql.begin(async tx=>{
+      if(task.kind==="preview"&&task.candidateId)await requireVerified(tx,m.id,task.candidateId,task.url);
       if(task.kind==="lookup"&&task.provider==="yuanbao")await approveSearch(tx,task);
       const jobId=await enqueue(QUEUES.investigate,task,{singletonKey:m.id},tx);
       if(!jobId)throw new Conflict("已有任务等待处理");
@@ -148,7 +173,7 @@ export function registerTeams(app:FastifyInstance) {
   app.post("/api/team/investigations/:id/confirm",teamRoute(async(m,req)=>{
     const job=await investigation(m,req);
     if (!job || job.data.kind!=="preview" || job.state!=="completed" || !job.output) return null;
-    return confirm(m.id,job.data.url,job.output as Preview);
+    return confirm(m.id,job.data.url,job.output as Preview,job.data.candidateId);
   }));
   app.get("/api/admin/pool",adminHandler(()=>pool(true)));
   app.patch("/api/admin/pool",adminHandler(async(req,reply,admin)=>{

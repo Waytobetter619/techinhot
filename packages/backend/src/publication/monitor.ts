@@ -111,3 +111,56 @@ export async function monitorPulse(personal?:{member:string;watch:string|null}){
       FROM recent`;
   return pulse;
 }
+
+// The member sees only their own delivery history and currently listed publications.
+// A quiet week is a clue to investigate, not proof that any particular article was lost.
+export async function sourceReport(member:string){
+  const rows=await sql`WITH hits AS (
+    SELECT watch,count(DISTINCT url) FILTER(WHERE observed>now()-interval '7 days') AS week,
+      count(DISTINCT url) FILTER(WHERE observed<=now()-interval '7 days') AS previous,
+      count(DISTINCT source) FILTER(WHERE observed>now()-interval '7 days') AS publishers,
+      count(DISTINCT url) FILTER(WHERE observed>now()-interval '7 days' AND length(trim(excerpt))>0) AS described
+    FROM (${watchHits(member,null)}) h WHERE observed>now()-interval '14 days' AND observed<=now() GROUP BY watch
+  ), runs AS (
+    SELECT r.watch_id,count(*) AS attempts,count(*) FILTER(WHERE outcome!='ok') AS failed,
+      sum(fetched) AS fetched,sum(matched) AS matched,sum(changed) AS changed,
+      (array_agg(outcome ORDER BY checked_at DESC))[1] AS latest
+    FROM watch_runs r JOIN member_watches w ON w.id=r.watch_id
+    WHERE w.member_id=${member} AND checked_at>now()-interval '7 days' GROUP BY r.watch_id
+  ), shared AS (
+    SELECT source_id,count(*) AS attempts,count(*) FILTER(WHERE status='failed') AS failed
+    FROM fetch_runs WHERE started_at>now()-interval '7 days' AND status IN ('ok','failed')
+      AND source_id IN (SELECT source_id FROM member_watches WHERE member_id=${member}) GROUP BY source_id
+  )
+  SELECT w.id,w.kind,w.name,w.source_id,coalesce(w.last_ok,s.last_ok_at) AS last_ok,w.next_run,
+    coalesce(h.week,0) AS week,coalesce(h.previous,0) AS previous,coalesce(h.described,0) AS described,
+    coalesce(h.publishers,0) AS publishers,coalesce(r.attempts,f.attempts,0) AS attempts,
+    coalesce(r.failed,f.failed,0) AS failed,r.fetched,r.matched,r.changed,
+    CASE WHEN w.kind='source' AND s.id IS NULL THEN '公共信源已停用'
+      WHEN w.failures>0 AND r.latest='empty' THEN '页面无可读条目，请复查版式'
+      WHEN w.failures>0 OR s.health IN ('degraded','failing') THEN '最近采集失败'
+      WHEN w.next_run<now()-interval '10 minutes' THEN '调度逾期，可能漏采'
+      WHEN s.last_ok_at<now()-greatest(60,3*s.interval_minutes)*interval '1 minute' THEN '公共池更新延迟'
+      WHEN h.previous>=3 AND coalesce(h.week,0)=0 THEN '上周有更新，本周中断，疑似漏采'
+      WHEN w.kind='topic' AND coalesce(h.week,0)=0 THEN '主题缺口'
+      WHEN w.kind='topic' AND h.publishers=1 THEN '仅一个来源'
+      WHEN r.fetched>0 AND r.matched=0 THEN '筛选条件未命中'
+      WHEN h.week>=3 AND h.described=0 THEN '缺少正文摘要' END AS alert
+    FROM member_watches w LEFT JOIN hits h ON h.watch=w.id LEFT JOIN runs r ON r.watch_id=w.id
+    LEFT JOIN sources s ON w.source_id=s.id AND s.enabled AND s.participation_mode='editorial'
+    LEFT JOIN shared f ON f.source_id=s.id WHERE w.member_id=${member} ORDER BY alert NULLS LAST,w.created_at DESC`;
+  const coverage=await sql`WITH visible AS (
+    SELECT p.source_id,count(DISTINCT p.url) AS n FROM publications p JOIN sources s ON s.id=p.source_id
+    WHERE s.enabled AND s.participation_mode='editorial' AND ${listedCondition(new Date())}
+      AND p.timeline_at>now()-interval '7 days' GROUP BY p.source_id
+  ), catalog AS (
+    SELECT DISTINCT s.id,tag,coalesce(v.n,0) AS n,EXISTS(SELECT 1 FROM member_watches w
+      WHERE w.source_id=s.id AND w.member_id=${member}) AS following
+    FROM sources s LEFT JOIN pool_labels l ON l.source_id=s.id LEFT JOIN visible v ON v.source_id=s.id
+    CROSS JOIN LATERAL unnest(coalesce(l.industries,'{}')||coalesce(l.topics,s.tags)) tag
+    WHERE s.enabled AND s.participation_mode='editorial' AND tag<>''
+  ) SELECT tag,count(*) AS total,count(*) FILTER(WHERE n>0) AS active,
+    count(*) FILTER(WHERE following) AS subscribed,sum(n)::int AS articles
+    FROM catalog GROUP BY tag ORDER BY total DESC,tag`;
+  return {rows,coverage};
+}

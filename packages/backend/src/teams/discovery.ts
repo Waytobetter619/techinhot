@@ -64,7 +64,12 @@ export async function investigate(job:Investigation) {
     AND role='editor' AND revoked_at IS NULL`;
   if (!member.length) throw new Error("成员权限失效");
   try {
-    if (job.kind==="suggest") return await suggest(job.team,job.member,job.query);
+    if (job.kind==="suggest") {
+      if(job.topicId&&!(await sql`SELECT 1 FROM discovery_topics d JOIN member_watches w ON w.id=d.watch_id
+        WHERE w.member_id=${job.member} AND w.id=${job.topicId} AND w.name=${job.query} AND w.kind='topic'`).length)
+        throw new Error("主动发现已取消");
+      return await suggest(job.team,job.member,job.query);
+    }
     if (job.kind==="preview") return await preview(job);
     const kb=binding(job.team), yuan=job.provider==="yuanbao";
     if (!connectors(job.team)[job.provider]) throw new Error("未绑定");
