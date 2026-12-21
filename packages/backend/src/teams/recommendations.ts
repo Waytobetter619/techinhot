@@ -6,6 +6,7 @@ import { chatJson } from "../providers/llm.ts";
 import { completeReceipt } from "../providers/receipts.ts";
 import { pool } from "../publication/monitor.ts";
 import { publicKnowledge } from "../publication/knowledge.ts";
+import { remember } from "./candidates.ts";
 import { teamBilling } from "./budget.ts";
 
 type Candidate={id:string;name:string;reason:string};
@@ -68,5 +69,6 @@ export async function suggest(team:string,member:string,query:string) {
     if(known.has(name))return false;
     known.add(name);return true;
   });
+  await remember(member,query,!!plan,[...candidates,...leads]);
   return {candidates,leads,keywords,assisted:!!plan};
 }

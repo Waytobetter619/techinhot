@@ -3,6 +3,7 @@ import {Link,Navigate,useSearchParams} from "react-router";
 import {AccountPanel,PersonalNav} from "../components/shell/Sidebar";
 import {sections,useTeam} from "../features/intelligence/session";
 import {Button,Card,Icon,Input,request,stamp} from "../features/intelligence/ui";
+import {Quality} from "../features/intelligence/SourceOps";
 import {Discover,type Catalogue} from "../features/intelligence/Discover";
 import {Journal,type Watch} from "../features/intelligence/Journal";
 import {Industry} from "../features/intelligence/Industry";
@@ -17,7 +18,8 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
   const [params,setParams]=useSearchParams();
   const tab=Math.max(0,sections.findIndex(([key])=>key===params.get("view")));
   function go(i:number){setParams({view:sections[i][0]});}
-  const [sourceSub,setSourceSub]=useState<"discover"|"watches">("discover");
+  const [sourceSub,setSourceSub]=useState<"discover"|"watches"|"quality">("discover");
+  const [search,setSearch]=useState("");
   const [wikiSub,setWikiSub]=useState<"wiki"|"graph">("wiki");
   const [watches,setWatches]=useState<Watch[]>([]);
   const [catalogue,setCatalogue]=useState<Catalogue>({sources:[],providers:{yuanbao:false,weknora:false}});
@@ -46,11 +48,12 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
         tab===0 ? <Overview token={token} watches={watches} onRefreshAll={refresh}/> :
         tab===1 ? <>
           <div className="ti-segmented" role="group" aria-label="信源与监测视图">
-            <button type="button" aria-pressed={sourceSub==="discover"} onClick={()=>setSourceSub("discover")}>发现信源</button>
+            <button type="button" aria-pressed={sourceSub==="discover"} onClick={()=>{setSearch("");setSourceSub("discover");}}>发现信源</button>
             <button type="button" aria-pressed={sourceSub==="watches"} onClick={()=>setSourceSub("watches")}>我的监测 · {watches.length}</button>
+            <button type="button" aria-pressed={sourceSub==="quality"} onClick={()=>setSourceSub("quality")}>采集质量</button>
           </div>
-          {sourceSub==="discover"
-            ? <Discover token={token} catalogue={catalogue} following={new Set(watches.flatMap(w=>w.source_id&&!w.terms?.length&&!w.exclusions?.length?[w.source_id]:[]))} editor={editor} onDone={()=>{void refresh();setSourceSub("watches");}}/>
+          {sourceSub==="quality"?<Quality token={token} search={q=>{setSearch(q);setSourceSub("discover");}}/>:sourceSub==="discover"
+            ? <Discover initialQuery={search} token={token} catalogue={catalogue} following={new Set(watches.flatMap(w=>w.source_id&&!w.terms?.length&&!w.exclusions?.length?[w.source_id]:[]))} editor={editor} onDone={()=>{void refresh();setSourceSub("watches");}}/>
             : <><div className="th-row"><h1 className="th-grow">我的监测</h1>{editor&&<Button variant="primary" icon="plus" onClick={()=>setSourceSub("discover")}>发现信源</Button>}</div>
               {!watches.length && <p className="th-hint">还没有关注内容。</p>}
               <div className="th-grid">{watches.map(w=><Card title={w.name} key={w.id}>

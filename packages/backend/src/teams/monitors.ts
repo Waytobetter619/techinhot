@@ -7,17 +7,19 @@ import { enqueue, QUEUES } from "../jobs/queue.ts";
 import { platformRoute,readListing } from "../sources/probe-gateway.ts";
 import { fetchPage,collectItems,type Item } from "../sources/monitor-tools.ts";
 import { poolSource,poolPreview } from "../publication/monitor.ts";
+import { requireVerified,scheduleDiscovery } from "./candidates.ts";
 import { teamBilling } from "./budget.ts";
 import { matches,inspectAddress,understand,type Plan,type Filter } from "./intake.ts";
 
 export type Investigation = { member:string; team:string } & (
-  {kind:"preview";url:string;intent:string} | {kind:"suggest";query:string} |
+  {kind:"preview";url:string;intent:string;candidateId?:string} | {kind:"suggest";query:string;topicId?:string} |
   {kind:"lookup";query:string;provider:"weknora"} |
   {kind:"lookup";query:string;provider:"yuanbao";reviewId:string;confirmed:true}
 );
 export type Preview = Awaited<ReturnType<typeof inspectAddress>> | NonNullable<Awaited<ReturnType<typeof poolPreview>>>;
 
 export async function preview(job:Extract<Investigation,{kind:"preview"}>) {
+  if(job.candidateId)await requireVerified(sql,job.member,job.candidateId,job.url);
   return teamBilling.run(job.team,async()=>{
     const route=platformRoute(job.url);
     const mapped=route?.channelType==="rss"&&"feedUrl" in route?route.feedUrl:null;
@@ -39,13 +41,18 @@ export async function preview(job:Extract<Investigation,{kind:"preview"}>) {
 export async function follow(member:string,kind:"topic"|"source",value:string,filter?:Filter) {
   const personal=filter&&(filter.include.length||filter.exclude.length)?filter:null;
   const key=personal?sha256(JSON.stringify([value,personal.include,personal.exclude])):kind==="source"?value:value.toLowerCase();
-  const [row]=await sql`INSERT INTO member_watches(member_id,kind,watch_key,name,source_id,source_filter)
+  return sql.begin(async tx=>{
+    if(kind==="source"&&(await tx`SELECT 1 FROM source_candidates WHERE member_id=${member}
+      AND source_id=${value} AND decision!='approved' FOR SHARE`).length)
+      throw new Conflict("此来源已列入候选，请在核验中心确认后关注");
+    const [row]=await tx`INSERT INTO member_watches(member_id,kind,watch_key,name,source_id,source_filter)
     SELECT ${member},${kind},${key},coalesce(s.name,${value}),s.id,${personal?sql.json(personal):null}
     FROM (VALUES(1)) AS v(n) LEFT JOIN sources s ON ${kind}='source' AND s.id=${value}
       AND s.enabled AND s.participation_mode='editorial'
     WHERE ${kind}='topic' OR s.id IS NOT NULL
     ON CONFLICT(member_id,kind,watch_key) DO UPDATE SET name=excluded.name RETURNING id`;
-  return row;
+    return row;
+  });
 }
 
 // Group only identical public GETs. Query strings and acquisition paths are
@@ -55,7 +62,8 @@ function queueWatch(id:string,plan:Plan,tx?:Db){
   return enqueue(QUEUES.monitor,{id},{singletonKey},tx);
 }
 
-export async function confirm(member:string,url:string,proposal:Preview) {
+export async function confirm(member:string,url:string,proposal:Preview,candidateId?:string) {
+  if(candidateId)await requireVerified(sql,member,candidateId,url);
   if(!proposal.matched)throw new Conflict("没有符合需求的样本，请调整需求后重新试采");
   if("sourceId" in proposal)return follow(member,"source",proposal.sourceId,proposal.filter);
   const {plan}=proposal;
@@ -85,6 +93,7 @@ export async function scheduleWatches(){
     ORDER BY w.plan->>'target',coalesce(w.plan->>'transport','web'),w.next_run,w.id
   ) grouped ORDER BY next_run,id LIMIT 100`;
   for(const row of due)await queueWatch(row.id,row.plan);
+  await scheduleDiscovery();
 }
 
 type Watch={id:string;plan:Plan};
@@ -95,7 +104,9 @@ async function deliver(watch:Watch,lease:Date,next:Date,items:Item[]|undefined) 
       WHERE w.id=${id} AND w.next_run=${lease} AND w.plan=${tx.json(plan)}
         AND m.revoked_at IS NULL AND m.role='editor' FOR UPDATE OF w`;
     if(!current)return;
+    await tx`DELETE FROM watch_runs WHERE watch_id=${id} AND checked_at<now()-interval '30 days'`;
     if(!items?.length){
+      await tx`INSERT INTO watch_runs(watch_id,outcome) VALUES(${id},${items?"empty":"fetch_failed"})`;
       await tx`UPDATE member_watches SET failures=failures+1,
         next_run=now()+interval '10 minutes'*power(2,least(failures,6)) WHERE id=${id}`;
       return {failed:true as const};
@@ -108,6 +119,8 @@ async function deliver(watch:Watch,lease:Date,next:Date,items:Item[]|undefined) 
       LEFT JOIN LATERAL (SELECT revision,digest FROM watch_evidence WHERE watch_id=${id} AND url_key=x.key ORDER BY revision DESC LIMIT 1) old ON true
       WHERE x.digest IS DISTINCT FROM old.digest`;
     await tx`UPDATE member_watches SET last_ok=now(),next_run=${next},failures=0 WHERE id=${id}`;
+    await tx`INSERT INTO watch_runs(watch_id,outcome,fetched,matched,changed)
+      VALUES(${id},'ok',${items.length},${records.length},${changed.count})`;
     return {changed:changed.count};
   });
 }

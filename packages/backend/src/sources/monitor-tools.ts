@@ -12,9 +12,17 @@ export type Transport="web"|"render"|"rsshub";
 export type Recipe={target:string;mode:Method;transport?:Transport;rule?:ExtractRule};
 const clean=(s:string)=>s.replace(/\s+/g," ").trim();
 
+function readable(html:string){
+  const $=load(html);
+  $("script,style,svg,iframe,form,nav,footer,template,noscript,aside,[hidden],[role=navigation],.advertisement,.share-buttons,.cookie-banner,.newsletter-signup").remove();
+  $("body > header").remove();
+  $("br").replaceWith(" ");
+  $("p,li,h1,h2,h3,section").append(" ");
+  return $;
+}
+
 function listItems(page:Page,rule?:ExtractRule) {
-  const $=load(page.html),items:Item[]=[];
-  $("script,style,svg,iframe,form,nav,footer,header,template,noscript").remove();
+  const $=readable(page.html),items:Item[]=[];
   const rows = $(rule?.itemSelector ?? "article, main li, .news-list li, h2, h3");
   for (const el of rows.toArray()) {
     const row = $(el);
@@ -35,10 +43,10 @@ function listItems(page:Page,rule?:ExtractRule) {
 }
 
 function pageText(page:Page) {
-  const $=load(page.html);
-  $("script,style,svg,iframe,form,nav,footer,header,template,noscript").remove();
+  const $=readable(page.html);
   const title=clean($("h1").first().text()||$("title").first().text())||new URL(page.url).hostname;
-  const excerpt=clean($("main,article").first().text()||$("body").text()).slice(0,1500);
+  const body=$("article").length===1?$("article"):$("main").first();
+  const excerpt=clean(body.text()||$("body").text()).slice(0,1500);
   return excerpt.length>=20?[{title:title.slice(0,500),url:page.url,excerpt,published:null}]:[];
 }
 
@@ -50,7 +58,7 @@ function jsonItems(page:Page) {
     const row=jsonEntry.safeParse(raw).data;
     if(!row)return [];
     const date=Date.parse(row.date_published??"");
-    const excerpt=clean(row.summary||row.content_text||load(row.content_html??"").text()).slice(0,1500);
+    const excerpt=clean(row.summary||row.content_text||readable(row.content_html??"")("body").text()).slice(0,1500);
     return [{title:clean(row.title||excerpt).slice(0,500),excerpt,url:row.url,
       published:Number.isFinite(date)?new Date(date).toISOString():null}];
   });

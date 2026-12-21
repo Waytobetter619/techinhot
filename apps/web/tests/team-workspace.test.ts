@@ -54,7 +54,7 @@ test("guests see public metrics and members without watches land on the shared h
 });
 
 test("team sign-out clears private data before another member signs in",async t=>{
-  let confirmed=false,reviewed=false,trials=0,discovery=false,searches=0,prepared=false;
+  let verified=false,confirmed=false,reviewed=false,trials=0,discovery=false,searches=0,prepared=false;
   const api=fakeApi(async (url,res,req)=>{
     if(!url.pathname.startsWith("/api/team")) return;
     if(url.pathname==="/api/team/login"){
@@ -81,6 +81,10 @@ test("team sign-out clears private data before another member signs in",async t=
       decision:reviewed?"跟进":null,finding:"来自两篇资料",next:"核实来源",history:[],links:[{target:"算力",count:1}],
       docs:[{id:"d1",title:"材料甲",related:["算力"],url:"https://example.org/a"},{id:"d2",title:"材料乙",related:[],url:"https://example.net/b"}]}]};
     if(url.pathname.endsWith("/pool")) return {sources:[{id:"pub",name:"产业观察",industries:["新能源"],topics:["电池"],interval_minutes:30}],providers:{yuanbao:true}};
+    if(url.pathname.endsWith("/source-report"))return {rows:[{name:"固态电池",id:"one",kind:"topic",alert:"主题缺口",week:0,previous:0,publishers:0,described:0}],coverage:[]};
+    if(url.pathname.endsWith("/discovery"))return {topics:[],candidates:[{id:"idea",name:"测试协会",topic:"芯片",reason:"技术更新",
+      decision:verified?"approved":"pending",verified_url:verified?"https://example.org/news":null,assisted:true,search_term:"测试协会 官网"}]};
+    if(url.pathname.endsWith("/candidates/idea/review")){verified=true;return {id:"idea"};}
     if(url.pathname.endsWith("/search-reviews")){prepared=true;return {id:"review",query:"测试协会 官网"};}
     if(url.pathname.endsWith("/investigations")){
       if(!discovery){discovery=true;return {id:"suggestions"};}
@@ -144,6 +148,34 @@ test("team sign-out clears private data before another member signs in",async t=
   await expect(page.getByText("自动跟踪样例")).toBeVisible();
   await page.setViewportSize({width:375,height:812});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  await page.getByRole("button",{name:"采集质量"}).click();
+  await expect(page.getByText("主题缺口",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"查找补充来源"}).click();
+  await expect(page.getByLabel("搜索信源")).toHaveValue("固态电池");
+  await page.getByRole("button",{name:"核验中心"}).click();
+  await expect(page.getByRole("button",{name:"进入试采"})).toHaveCount(0);
+  await page.getByLabel("人工核对的官方网址").fill("https://example.org/news");
+  await page.getByRole("button",{name:"通过核验"}).click();
+  assert.equal(verified,false);
+  await page.getByLabel("我已核对发布方、来源与使用范围").check();
+  await page.getByRole("button",{name:"通过核验"}).click();
+  await page.getByRole("button",{name:"进入试采"}).click();
+  await expect(page.getByLabel("信源地址")).toHaveValue("https://example.org/news");
+  assert.equal(trials,2);
+  await page.getByRole("button",{name:"返回信源池"}).click();
+  await page.getByRole("button",{name:"批量添加"}).click();
+  await page.getByLabel("批量信源地址").fill("https://example.org\nhttps://example.org/\nhttps://example.org/b");
+  await page.getByRole("button",{name:"开始批量试采"}).click();
+  const picks=page.getByLabel("已核对，关注此来源");
+  await expect(picks).toHaveCount(2);
+  assert.equal(trials,4);
+  await expect(page.getByRole("button",{name:"确认关注所选 0 项"})).toBeDisabled();
+  await picks.first().check();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  await page.getByRole("button",{name:"确认关注所选 1 项"}).click();
+  await expect(page.getByText("已关注",{exact:true})).toBeVisible();
+  await expect(picks).toHaveCount(1);
+  await page.getByRole("button",{name:"查看我的监测"}).click();
   await page.getByRole("link",{name:"产业台账",exact:true}).click();
   await expect(page.getByText("宁德时代 · 投资建设")).toBeVisible();
   await page.getByRole("button",{name:/实体名录/}).click();
