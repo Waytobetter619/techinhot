@@ -219,7 +219,7 @@ export function Overview({token,watches=[],onRefreshAll,children}:Props){
           <div className="th-tele__head">{session?"台账事件线索":"7 日最活跃信源"}</div>
           {session?<><div className="th-tele__num ti-num">{ledger?.summary.events??"—"}<small>条</small></div>
             <div className="th-tele__foot">{personal?"个人资料":"公开资料"} · {ledger?.summary.entities??"—"} 个实体</div></>:
-            <><strong className="truncate text-lg text-white">{sources[0]?.[0]??"—"}</strong><div className="th-tele__foot">{showHot?"查看热点榜":"浏览全部动态"} <Icon name="arrow-right"/></div></>}
+            <><strong className="truncate text-lg text-ink">{sources[0]?.[0]??"—"}</strong><div className="th-tele__foot">{showHot?"查看热点榜":"浏览全部动态"} <Icon name="arrow-right"/></div></>}
         </Link>
       </div>
     </section>

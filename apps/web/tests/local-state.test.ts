@@ -24,6 +24,16 @@ async function reader(starred: unknown[] = []) {
   return { state, values };
 }
 
+test("first visit uses Techin light, preserving an explicit dark or system preference", async () => {
+  const { state, values } = await reader();
+  assert.equal(state.getThemePreference(), "light");
+  assert.equal(state.resolvedTheme(), "light");
+  for (const [stored, expected] of [["dark", "dark"], ["system", null], ["light", "light"], ["unknown", "light"]] as const) {
+    values.set(state.KEYS.theme, stored);
+    assert.equal(state.getThemePreference(), expected);
+  }
+});
+
 const displayDate = (value: string) => `${beijingDate(value)} ${beijingTime(value)}`;
 
 test("import keeps bookmarks with invalid dates and persists displayable replacements", async () => {
