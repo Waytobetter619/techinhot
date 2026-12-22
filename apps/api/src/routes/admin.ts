@@ -21,6 +21,8 @@ import { compareReports, relatedEvidence } from "@aihot/backend/research/compare
 import { listEditions, copyEdition } from "@aihot/backend/research/editions";
 import { exportFeishu } from "@aihot/backend/research/delivery";
 import { reportWord } from "@aihot/backend/research/word";
+import {command,reviewInput as semanticReview,reviewFinding,stopRefresh} from "@aihot/backend/research/project-results";
+import {sha256} from "@aihot/backend/lib/ids";
 import { traces,traceInput,verifyTrace } from "@aihot/backend/research/traces";
 import { readRadar } from "@aihot/backend/research/radar";
 import { randomUUID } from "node:crypto";
@@ -112,6 +114,19 @@ export function registerAdmin(app: FastifyInstance) {
   app.post("/api/admin/sources/:id/preview", adminHandler(async (req, reply) => orNotFound(req, reply, await previewStoredSource(param(req, "id")))));
   app.post("/api/admin/sources/:id/fetch", adminHandler(async (req, reply, admin) => orNotFound(req, reply, await fetchNow(param(req, "id"), actorOf(admin)))));
 
+  app.post("/api/admin/source-hub/projects",adminHandler(async(req,reply,admin)=>{
+    const {origin,repo,auto}=command.parse(body(req));
+    if(process.env.COLLECT_ENABLED!=="true")throw new Conflict("未启用采集。");
+    const jobId=await enqueue(QUEUES.inspectSource,{kind:"project",actor:actorOf(admin),origin,repo,auto},
+      {singletonKey:sha256(origin+repo)});
+    if(!jobId)throw new Conflict("已有研判任务等待处理。");
+    reply.code(202);
+    return {jobId};
+  }));
+  app.post("/api/admin/source-hub/projects/review",adminHandler((req,_reply,admin)=>
+    reviewFinding(semanticReview.parse(body(req)),actorOf(admin))));
+  app.post("/api/admin/source-hub/projects/stop",adminHandler((req,_reply,admin)=>
+    stopRefresh(command.parse(body(req)),actorOf(admin))));
   app.get("/api/admin/source-hub/traces",adminHandler(async req=>{
     const {page}=z.object({page:z.coerce.number().int().positive().max(100000).default(1)}).parse(req.query);
     return traces({page});

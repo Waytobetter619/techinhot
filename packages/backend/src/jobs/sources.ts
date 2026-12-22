@@ -5,6 +5,7 @@ import { collectSource, collectXShard } from "../sources/collect.ts";
 import { checkMpAccount } from "../sources/mp.ts";
 import { healSource } from "../sources/self-healing-agent.ts";
 import { probeSource } from "../sources/probe-gateway.ts";
+import { evaluateProject } from "../research/project-worker.ts";
 import { createResearch } from "../research/reports.ts";
 import { QUEUES, work } from "./queue.ts";
 import { collectWatch } from "../teams/monitors.ts";
@@ -18,6 +19,7 @@ export async function registerSourceJobs(boss: PgBoss) {
   });
   await work(boss, QUEUES.inspectSource, { localConcurrency: 1, pollingIntervalSeconds: 1 }, job =>
     {
+      if (job.kind === "project") return evaluateProject(job);
       if (job.kind === "research") {
         if (process.env.COLLECT_ENABLED !== "true") throw new Error("请先启用采集，再发起跨渠道侦察");
         return createResearch(job);

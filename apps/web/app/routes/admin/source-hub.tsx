@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect,useState } from "react";
 import { useAdminAction } from "../../features/admin/action";
 import { TraceTimeline,type Chain } from "../../features/intelligence/TraceTimeline";
-import { Form, Link, isRouteErrorResponse, useLocation, useSearchParams } from "react-router";
+import { Form, Link, useRevalidator, isRouteErrorResponse, useLocation, useSearchParams } from "react-router";
 import { SITE } from "@aihot/site";
 import type { Route } from "./+types/source-hub";
 import { num } from "../../features/admin/format";
@@ -232,7 +232,7 @@ function TraceCard({row:r}:{row:Trace}){
     </div>
     <a className="text-base font-semibold hover:underline" target="_blank" rel="noreferrer" href={r.url}>{r.title} ↗</a>
     {r.chains.map(c=><div className="grid gap-2" key={c.origin+c.repo}>
-      <TraceTimeline chain={c}/>
+      <ProjectReview chain={c}/>
       <Link className="text-accent" to={"/admin/research?"+new URLSearchParams({topic:c.repo,repo:c.repo,origin:c.origin})}>携带三条原始证据进入研究报告 →</Link>
     </div>)}
     {!r.repositories.length?<div className="flex flex-wrap gap-3 text-sm">缺少仓库引用
@@ -252,4 +252,48 @@ function TraceCard({row:r}:{row:Trace}){
       </div>
     </details>}
   </section>;
+}
+
+function ProjectReview({chain:c}:{chain:Chain}){
+  const {run,busy}=useAdminAction();
+  const [job,set]=useState(""),[message,show]=useState("");
+  const {revalidate}=useRevalidator();
+  const path="/api/admin/source-hub/projects";
+  const target={origin:c.origin,repo:c.repo,confirmed:true};
+  useEffect(()=>{
+    if(!job)return;
+    let active=true,timer:ReturnType<typeof setTimeout>,tries=0;
+    async function poll(){
+      try{
+        const res=await fetch("/api/sources/jobs/"+job);
+        if(!res.ok)throw new Error();
+        const data=await res.json();
+        if(!active)return;
+        if(data.state==="completed"){
+          set("");show(data.result?.assisted?"研判已更新":"已完成静态检查，未取得语义模型结果");void revalidate();return;
+        }
+        if(data.state==="failed"||++tries>180)throw new Error();
+        timer=setTimeout(poll,2000);
+      }catch{if(active){set("");show("未能确认研判结果，请刷新检查或稍后再试。");}}
+    }
+    void poll();return ()=>{active=false;clearTimeout(timer);};
+  },[job,revalidate]);
+  async function start(auto:boolean){
+    if(!window.confirm("核对该版本的公开仓库文件清单、README 和已公开资讯，允许使用站点模型。"+(auto?"并启用每日自动复核。":"本次仅运行一次。")))return;
+    const r=await run<{jobId:string}>("POST",path,{...target,auto},{revalidate:false});
+    if(r){set(r.jobId);show("正在核对仓库、新闻与商业化证据…");}
+  }
+  return <>
+    <TraceTimeline chain={c} actions={f=><div className="flex flex-wrap gap-2">
+      {(["accepted","rejected"] as const).filter(d=>d!==f.decision).map(decision=>
+        <Button key={decision} disabled={busy||!!job} onClick={()=>void run("POST",path+"/review",
+          {...target,revision:c.project!.revision,key:f.key,decision})}>{decision==="accepted"?"已核对原文，认可该关联":"排除关联"}</Button>)}
+    </div>}/>
+    <div className="flex flex-wrap items-center gap-2">
+      <Button disabled={busy||!!job} onClick={()=>start(!!c.project?.auto)}>{c.project?"更新研判":"语义关联与复现评估"}</Button>
+      {c.project?.auto?<Button disabled={busy||!!job} onClick={()=>void run("POST",path+"/stop",{...target,auto:false})}>停止每日复核</Button>:
+        <Button disabled={busy||!!job} onClick={()=>start(true)}>启用每日复核</Button>}
+      <small role="status">{message}</small>
+    </div>
+  </>;
 }

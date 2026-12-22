@@ -496,3 +496,11 @@
 .bp-studio .th-option {display:flex;align-items:center;gap:8px;font-size:14px}
 .bp-review {margin:auto;width:min(540px,94vw);max-height:85dvh;overflow:auto;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-card);padding:24px}
 .bp-review::backdrop {background:rgb(12 13 15 / 54%)}
+
+.trace-assessment {border-top:1px solid var(--line);padding-top:12px;overflow-wrap:anywhere;font-size:14px}
+.trace-columns {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,275px),1fr));gap:12px;margin-bottom:12px}
+.trace-assessment section {border:1px solid var(--line);border-radius:var(--radius-tile);padding:14px;display:grid;align-content:start;gap:8px;min-width:0}
+.trace-assessment summary {cursor:pointer;font-weight:600}
+.trace-assessment details[open] summary,.trace-assessment details section {margin-bottom:10px}
+.trace-assessment blockquote {padding-left:12px;border-left:2px solid var(--accent);font-size:13px}
+.trace-assessment small {color:var(--ink-3)}

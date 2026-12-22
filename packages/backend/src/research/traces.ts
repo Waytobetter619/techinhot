@@ -1,3 +1,4 @@
+import {projectViews} from "./project-results.ts";
 import {load} from "cheerio";
 import {z} from "zod";
 import {sql} from "../db.ts";
@@ -140,7 +141,11 @@ export async function traces(options:{visible?:boolean;id?:string;page?:number;s
     return [{id:n.id,digest:n.digest,title:n.title,url:n.url,source:n.source,at:n.at.toISOString(),
       papers:links.papers,repositories:links.repositories,chains:[...matches.values()]}];
   });
-  return {rows:results,page,hasMore:rows.length>size};
+  const views=await projectViews(results.flatMap(r=>r.chains.map(c=>c.origin)),visible);
+  return {rows:results.map(r=>({...r,chains:r.chains.map(c=>{
+    const view=views.get(c.origin+"/"+c.repo);
+    return {...c,project:view?.quality.sha===c.evidence.find(e=>e.channel==="GitHub")?.reference?view:undefined};
+  })})),page,hasMore:rows.length>size};
 }
 
 export async function traceEvidence(key:string,repo:string){
@@ -148,5 +153,17 @@ export async function traceEvidence(key:string,repo:string){
   if(!match)return [];
   const {rows}=await traces({id:match[1]});
   if(rows[0]?.digest!==match[3])return [];
-  return rows[0]?.chains.find(c=>c.paper===match[2]&&c.repo===repo)?.evidence??[];
+  const chain=rows[0]?.chains.find(c=>c.paper===match[2]&&c.repo===repo);
+  if(!chain)return [];
+  const result=chain.evidence,project=chain.project;
+  if(project){
+    const commit=result.find(e=>e.channel==="GitHub")!;
+    commit.relations=[{field:"静态复现条件",value:project.quality.level+"，未执行代码。缺项包括 "+
+      (project.quality.checks.filter(c=>!c.path).map(c=>c.name).join("、")||"暂无")},
+      {field:"已核实采用线索",value:project.commercial.reviewed+"。"+project.commercial.gap}];
+    for(const f of project.findings.filter(f=>f.decision==="accepted"))result.push({
+      channel:"已复核语义关联",title:f.title,reference:f.source,at:f.at,url:f.url,
+      relations:[{field:"关联范围",value:f.relation==="project"?"项目":"技术相关，未证实采用"}]});
+  }
+  return result;
 }
