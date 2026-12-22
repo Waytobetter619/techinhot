@@ -13,6 +13,7 @@ import { matches,inspectAddress,understand,type Plan,type Filter } from "./intak
 
 export type Investigation = { member:string; team:string } & (
   {kind:"preview";url:string;intent:string;candidateId?:string} | {kind:"suggest";query:string;topicId?:string} |
+  {kind:"question";query:string;localOnly?:boolean} |
   {kind:"lookup";query:string;provider:"weknora"} |
   {kind:"lookup";query:string;provider:"yuanbao";reviewId:string;confirmed:true}
 );

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { IngestError, ingestItems } from "@aihot/backend/ingest/items";
+import { listSourceHub } from "@aihot/backend/admin/source-hub";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 import { tag } from "./setup.ts";
 
@@ -98,4 +99,28 @@ test("live feeder text reaches the stored body and historical observations never
   assert.equal(archive?.url, original);
   await ingestItems({ sourceId, items: [{ url, title: "Live item", content: "A complete paper abstract." }] });
   assert.equal((await sql`SELECT body_text FROM articles WHERE source_id=${sourceId}`)[0]?.body_text, "A complete paper abstract.");
+});
+
+test("alphaXiv Hot enriches an existing paper without a second source or synthetic GitHub evidence", async () => {
+  const id="2601.12345", sourceId="arxiv-sanity", url="https://arxiv.org/abs/"+id;
+  const item={url,title:"Integration paper",content:"Test research abstract",publishedAt:new Date().toISOString(),raw:{arxiv:{id,version:1,code:[]}}};
+  assert.equal((await ingestItems({sourceId,items:[item]})).created,1);
+  const send=(rank:number, observedAt:string, paper=id, repository="example/paper")=>ingestItems({
+    sourceId,items:[{...item,raw:{...item.raw,alphaxiv:{id:paper,rank,observedAt,repository,codeStatus:"found"}}}],
+  });
+  assert.equal((await send(1,"2026-12-01T03:00:00+00:00")).created,0);
+  await send(3,"2026-12-01T04:00:00+00:00");
+  await send(1,"2026-12-01T03:00:00+00:00");
+  await assert.rejects(send(1,new Date().toISOString(),"2601.99999"),IngestError);
+  await assert.rejects(send(1,new Date().toISOString(),id,"other/../untrusted"),IngestError);
+  const items=await sql`SELECT raw FROM articles WHERE url=${url}`;
+  assert.equal(items.length,1);
+  assert.deepEqual(items[0]!.raw.arxiv.code,[]);
+  assert.equal(items[0]!.raw.arxiv.version,1);
+  const {rows}=await listSourceHub("references",{channel:"alphaxiv"});
+  const row=rows.find(r=>r.url===url)!;
+  assert.equal(row.rank,3);
+  assert.deepEqual(row.papers,[id]);
+  assert.deepEqual(row.repositories,["example/paper"]);
+  assert.ok(!(await listSourceHub("references",{channel:"latent"})).rows.some(r=>r.url===url));
 });

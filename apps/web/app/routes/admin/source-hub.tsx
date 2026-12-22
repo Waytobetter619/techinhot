@@ -30,7 +30,12 @@ interface CrossChannelAlert {
   paper_id: string | null; repo: string; paper_title: string | null; paper_at: string | null; commit_sha: string | null; commit_at: string | null;
   papers_7d: number; papers_prior_28d: number; commits_7d: number | null; commits_prior_28d: number | null; detected_at: string;
 }
-const views = { sessions:"渠道授权", economy:"信源贡献", outcomes:"预警回测", canaries: "字段巡检", "paper-github": "跨渠道弱信号预警", metrics: "七日指标", sources: "信源主档", "sync-logs": "同步记录", costs: "成本明细" } as const;
+interface Reference {
+  id:string; title:string; url:string; published_at:string|null; section:string; rank:number|null;
+  observedAt:string|null; codeStatus:string|null; papers:string[]; repositories:string[];
+}
+const sections:Record<string,string>={news:"Latent Space · AI News",podcast:"Latent Space · 播客",article:"Latent Space · 文章",alphaxiv:"alphaXiv · 热门论文"};
+const views = { references:"采集证据", sessions:"渠道授权", economy:"信源贡献", outcomes:"预警回测", canaries: "字段巡检", "paper-github": "跨渠道弱信号预警", metrics: "七日指标", sources: "信源主档", "sync-logs": "同步记录", costs: "成本明细" } as const;
 type View = keyof typeof views;
 const statusLabels: Record<string, string> = {
   active: "启用", paused: "暂停", error: "异常", success: "成功", partial: "部分成功", failed: "失败",
@@ -50,6 +55,11 @@ export async function loader({ request }: Route.LoaderArgs) {
   }
   const read = <T,>(list: View) => adminGet<Page<T>>(request, `/api/admin/source-hub/${list}?${query}`);
   switch (search.get("view")) {
+    case "references": {
+      const channel = search.get("channel");
+      if (channel) query.set("channel", channel);
+      return {view:"references" as const,...await read<Reference>("references")};
+    }
     case "sessions": return {view:"sessions" as const,...await read<{platform:string;account:string;expires_at:string;observed_at:string;active:boolean}>("sessions")};
     case "economy": return {view:"economy" as const,...await read<{id:number;name:string;days:number;first_count:number;selected:number;mean_lead_hours:number|null;reduce:boolean;unpriced_days:number}>("economy")};
     case "outcomes": return { view:"outcomes" as const,...await read<{repo:string;alert_key:string;horizon_days:number;detected_at:string;status:string;next_event:{title:string;url:string}|null;lead_hours:number|null}>("outcomes") };
@@ -66,7 +76,7 @@ export const meta: Route.MetaFunction = () => [{ title: `信源中心 · ${SITE.
 
 function viewLink(view: View, sourceId?: string | number | null) {
   const query = new URLSearchParams({ view });
-  if (sourceId && view !== "paper-github") query.set("sourceId", String(sourceId));
+  if (sourceId && view !== "paper-github" && view !== "references") query.set("sourceId", String(sourceId));
   return `/admin/source-hub?${query}`;
 }
 
@@ -81,6 +91,12 @@ function Status({ value }: { value: string }) {
 
 function Results(data: Route.ComponentProps["loaderData"]) {
   switch (data.view) {
+    case "references": return <DataTable rows={data.rows} rowKey={r=>r.id} empty="暂无采集证据，请检查对应信源的采集状态" columns={[
+      {key:"source",label:"来源 / 栏目",render:r=><div>{sections[r.section] ?? "未识别"}{r.rank && <div>采集时第 {r.rank} 位 · <Time at={r.observedAt}/></div>}</div>},
+      {key:"title",label:"原文 / 发表时间",render:r=><div className="max-w-sm whitespace-normal"><a className="text-accent" href={r.url} target="_blank" rel="noreferrer">{r.title}</a><div><Time at={r.published_at}/></div></div>},
+      {key:"paper",label:"论文",render:r=><div>{r.papers.map(id=><div key={id}><a className="text-accent" href={"https://www.alphaxiv.org/abs/"+id} target="_blank" rel="noreferrer">{id}</a> · <a href={"https://arxiv.org/abs/"+id} target="_blank" rel="noreferrer">原文</a></div>)}{!r.papers.length && "—"}</div>},
+      {key:"repos",label:"仓库线索 · 待核验",render:r=>r.repositories.length?<details><summary className="cursor-pointer">{r.repositories.length} 个仓库</summary>{r.repositories.map(repo=><a key={repo} className="block text-accent" href={"https://github.com/"+repo} target="_blank" rel="noreferrer">{repo}</a>)}</details>:r.codeStatus==="unavailable"?"查询未完成":r.codeStatus==="unchecked"?"未查询":"—"},
+    ]}/>;
     case "sessions": return <DataTable rows={data.rows} rowKey={r=>r.platform+r.account} empty="暂无授权会话记录" columns={[
       {key:"platform",label:"平台",render:r=>r.platform},{key:"account",label:"账号标签",render:r=>r.account},{key:"until",label:"到期时间",render:r=><Time at={r.expires_at}/>},
       {key:"state",label:"状态",render:r=>r.active?"有效":"已到期"}
@@ -168,13 +184,18 @@ export default function SourceHub({ loaderData }: Route.ComponentProps) {
           aria-current={loaderData.view === view ? "page" : undefined}
           className={`rounded-full px-3 py-1.5 text-[13px] ${loaderData.view === view ? "bg-ink text-bg" : "bg-surface text-ink-2 ring-1 ring-line hover:bg-bg-sunk"}`}>{views[view]}</Link>)}
       </nav>
-      {loaderData.view !== "paper-github" && loaderData.view !== "canaries" && loaderData.view !== "outcomes" && loaderData.view !== "economy" && loaderData.view !== "sessions" && <Form method="get" className="flex flex-wrap items-center gap-2">
+      {loaderData.view === "references" && <div className="flex gap-3">
+        <Link to="?view=references">全部</Link><Link to="?view=references&channel=latent">Latent Space</Link>
+        <Link to="?view=references&channel=alphaxiv">alphaXiv</Link>
+      </div>}
+      {loaderData.view !== "references" && loaderData.view !== "paper-github" && loaderData.view !== "canaries" && loaderData.view !== "outcomes" && loaderData.view !== "economy" && loaderData.view !== "sessions" && <Form method="get" className="flex flex-wrap items-center gap-2">
         <input type="hidden" name="view" value={loaderData.view} />
         <Input key={sourceId ?? ""} className="!w-36" name="sourceId" aria-label="信源 ID" placeholder="信源 ID" type="number" min="1" step="1" defaultValue={sourceId ?? ""} />
         <Button type="submit">筛选</Button>
         {sourceId && <ButtonLink to={viewLink(loaderData.view)}>全部信源</ButtonLink>}
       </Form>}
     </div>
+    {loaderData.view === "references" && <p className="mb-4 text-sm text-ink-2">同一篇文章中的论文和仓库分别列出，未确认对应关系。推荐仓库不自动启用，转载与热榜不重复计入跨渠道预警。</p>}
     {loaderData.view === "paper-github" && <p className="mb-4 text-sm text-ink-2">同一项目至少两个渠道的近七日数量高于各自前四周周均值时触发。专利按标题中的监测词与申请号计数，论文按本站收录的仓库引用计数，GitHub 按默认分支提交计数。</p>}
     <Card pad={false}><Results {...loaderData} /></Card>
     <Pager page={loaderData.page} hasMore={loaderData.hasMore} />

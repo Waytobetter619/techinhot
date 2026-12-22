@@ -83,3 +83,46 @@ test("Atom update time never substitutes for missing or malformed publication ti
     assert.equal(item!.sourceUpdatedAt?.toISOString(), "2026-10-01T00:00:00.000Z");
   }
 });
+
+test("Latent Space classifies entries and extracts distinct paper and repository leads only", async () => {
+  pages["/latent"] = `<rss><channel><item><link>https://latent.space/p/ainews-daily/</link>
+    <title>Daily</title><content:encoded><![CDATA[
+    <code>arxiv.org/abs/2612.29384</code> https://arxiv.org/pdf/2612.29384v3.pdf
+    <a href="https://github.com/Org/Repo/pull/2">PR</a> https://github.com/org/repo.git
+    https://github.com/topics/paper https://badgithub.com/bad/repo https://notarxiv.org/abs/2612.12345
+    ]]></content:encoded></item>
+    <item><link>https://latent.space/p/interview/</link><guid>urn:latent-space:post:pod_ep_abc</guid><title>Podcast</title></item>
+    <item><link>https://latent.space/p/test/</link><title>Article</title></item></channel></rss>`;
+  const {candidates} = await fetchRss({id:"rss-latent-space",config:{feedUrl:root+"/latent"},participation_mode:"editorial"} as never);
+  assert.deepEqual(candidates.map(c=>c.categories),[["latent:news"],["latent:podcast"],["latent:article"]]);
+  assert.deepEqual(candidates.map(c=>(c.raw as {latent:unknown}).latent),[
+    {section:"news",papers:["2612.29384"],repositories:["org/repo"]},
+    {section:"podcast",papers:[],repositories:[]},{section:"article",papers:[],repositories:[]},
+  ]);
+  assert.deepEqual((await read("/latent"))[0]!.raw,{guid:null});
+});
+
+
+test("Latent Space supplements a 304 main feed and keeps the last working AI News cursor on failure", async () => {
+  const source={id:"rss-latent-space",config:{feedUrl:"https://www.latent.space/feed"},participation_mode:"editorial"};
+  let unavailable=false;
+  const read:Parameters<typeof fetchRss>[2]=async (url,opts)=>{
+    const news=url.endsWith("/news.xml");
+    if (news && unavailable) throw new Error("News offline");
+    const tag=new Headers(opts?.headers).get("if-none-match");
+    if (tag) assert.equal(tag,news?"news":"main");
+    const body=Buffer.from(`<rss><channel><item><link>https://latent.space/p/${news?"ainews-daily":"test"}/</link><title>Title</title></item></channel></rss>`);
+    return {status:!news && tag?304:200,url,body,headers:new Headers({etag:news?"news":"main"}),truncated:false,text:()=>body.toString()};
+  };
+  const first=await fetchRss(source as never,{},read);
+  assert.equal(first.candidates.length,2);
+  const next={...source,cursor:{rss:first.validator}} as never;
+  const second=await fetchRss(next,{},read);
+  assert.equal(second.notModified,false);
+  assert.equal(second.candidates.length,1);
+  unavailable=true;
+  const third=await fetchRss(next,{},read);
+  assert.equal(third.newsUnavailable,true);
+  assert.equal(third.validator.news?.etag,"news");
+  assert.equal((await fetchRss(next,{force:true},read)).candidates.length,1);
+});

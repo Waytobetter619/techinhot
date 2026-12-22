@@ -169,12 +169,13 @@ export function registerTeams(app:FastifyInstance) {
   app.post("/api/team/investigations",teamRoute(async(m,req,reply)=>{
     const input=z.union([
       intake.extend({kind:z.literal("preview"),candidateId:z.uuid().optional()}),
+      z.object({kind:z.literal("question"),query:z.string().trim().min(2).max(300),localOnly:z.boolean().optional()}).strict(),
       z.object({kind:z.literal("suggest"),query:searchQuery}).strict(),
       z.object({kind:z.literal("lookup"),provider:z.literal("weknora"),query:searchQuery}).strict(),
       z.object({kind:z.literal("lookup"),provider:z.literal("yuanbao"),query:searchQuery,
         reviewId:z.uuid(),confirmed:z.literal(true)}).strict()
     ]).parse(req.body);
-    if (input.kind!=="suggest" && process.env.COLLECT_ENABLED!=="true") throw new Conflict("管理员尚未启用采集");
+    if (input.kind!=="suggest" && input.kind!=="question" && process.env.COLLECT_ENABLED!=="true") throw new Conflict("管理员尚未启用采集");
     if (input.kind==="lookup" && !connectors(m.team_id)[input.provider]) throw new Conflict("团队未连接该服务");
     const task:Investigation={...input,member:m.id,team:m.team_id};
     const id=await sql.begin(async tx=>{
@@ -184,7 +185,8 @@ export function registerTeams(app:FastifyInstance) {
       if(!jobId)throw new Conflict("已有任务等待处理");
       return jobId;
     });
-    return reply.code(202).send({id});
+    reply.code(202);
+    return {id};
   }));
   app.get("/api/team/investigations/:id",teamRoute(async(m,req)=>{
     const job=await investigation(m,req);

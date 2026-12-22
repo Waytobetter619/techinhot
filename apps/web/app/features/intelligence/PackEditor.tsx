@@ -34,7 +34,7 @@ function templates(pool:Catalogue["sources"]){
 
 function Recommendations({terms,token,selected,add}:{terms:string[];token:string;selected:string[];add:(id:string)=>void}){
   const [picks,set]=useState<Pick[]>([]),[message,show]=useState(""),[busy,lock]=useState(false);
-  const [job,queue]=useState(""),[check,review]=useState("");
+  const [job,queue]=useState("");
   const [extra,expand]=useState<string[]>([]);
   useEffect(()=>{
     if(!job)return;
@@ -56,7 +56,7 @@ function Recommendations({terms,token,selected,add}:{terms:string[];token:string
     void read();return ()=>{active=false;clearTimeout(timer);};
   },[job,token,terms]);
   async function rank(ai:boolean){
-    lock(true);review("");show("");expand([]);set([]);
+    lock(true);show("");expand([]);set([]);
     try{
       if(ai){
         const {id}=await request<{id:string}>(token,"/investigations","POST",{kind:"suggest",query:terms.join("、")});
@@ -67,14 +67,6 @@ function Recommendations({terms,token,selected,add}:{terms:string[];token:string
     }catch(e){show((e as Error).message);}
     lock(false);
   }
-  async function approve(c:Pick){
-    lock(true);
-    try{
-      await request(token,"/candidates/"+c.review+"/review","POST",{decision:"approved",confirmed:true,sourceId:c.id});
-      set(rows=>rows.map(r=>r.id===c.id?{...r,decision:"approved"}:r));review("");
-    }catch(e){show((e as Error).message);}
-    finally{lock(false);}
-  }
   return <div className="th-stack">
     <div className="th-row">
       <Button icon="sparkle" variant="primary" disabled={busy||!terms.length||terms.join("、").length>120} onClick={()=>rank(true)}>AI 推荐信源</Button>
@@ -84,16 +76,35 @@ function Recommendations({terms,token,selected,add}:{terms:string[];token:string
     <details><summary>分数怎么算？</summary><p className="ti-muted">近 90 天每个来源最多 100 篇公开资讯，按网址去重。匹配度为标题、摘要或标签命中任一词的篇数占比。关联度为含相关实体的篇数占有实体记录的篇数比例。实体名或别名直接匹配，或至少在两篇命中文章中出现且命中率达到一半。综合分按 65% 匹配度和 35% 关联度加权，再乘以篇数 ÷（篇数 + 3）。缺少实体记录时仅用匹配度，只有标签时不打分。扩展词只用于推荐。</p></details>
     {(busy||message)&&<div role="status">{busy?"正在核对发文与实体…":message}</div>}
     {!!extra.length&&<p>扩展词 · {extra.join("、")}</p>}
+    <Results token={token} picks={picks} selected={selected} add={add} update={set}/>
+
+  </div>;
+}
+
+function Results({token,picks,selected,add,update,remove}:{token:string;picks:Pick[];selected:string[];add:(id:string)=>void;
+  update:(rows:Pick[])=>void;remove?:(id:string)=>void}){
+  const [check,review]=useState(""),[busy,lock]=useState(false),[message,show]=useState("");
+  async function approve(c:Pick){
+    lock(true);show('');
+    try{
+      await request(token,"/candidates/"+c.review+"/review","POST",{decision:"approved",confirmed:true,sourceId:c.id});
+      update(picks.map(r=>r.id===c.id?{...r,decision:"approved"}:r));review("");
+    }catch(e){show((e as Error).message);}
+    finally{lock(false);}
+  }
+  return <>
+    {message&&<p role="alert">{message}</p>}
     <div hidden={!picks.length} className="bp-recommendations">{picks.map(c=><section key={c.id} className="bp-result">
       <div className="th-row"><h3 className="th-grow">{c.name}</h3><strong>{c.score===null?"仅标签":c.score+" 分"}</strong></div>
       <p>{c.reason}</p>
       {!!c.entities.length&&<p>相关实体 · {c.entities.join("、")}</p>}
       {c.examples.map(n=><Link key={n.id} className="ti-link" target="_blank" rel="noreferrer" to={"/items/"+encodeURIComponent(n.id)}>{n.title} ↗</Link>)}
-      {selected.includes(c.id)?<span>已选</span>:c.decision==="approved"?<Button onClick={()=>add(c.id)}>加入草稿</Button>:
+      {c.decision==="approved"?(selected.includes(c.id)?(remove?<Button onClick={()=>remove(c.id)}>已选 · 移除</Button>:<span>已选</span>):
+        <Button onClick={()=>add(c.id)}>{remove?"已核验 · 选用":"加入草稿"}</Button>):
         check===c.id?<div className="th-row"><Button disabled={busy} onClick={()=>approve(c)}>已核对发布方和内容，确认通过</Button><Button variant="text" onClick={()=>review("")}>取消</Button></div>
-        :<Button disabled={busy} onClick={()=>review(c.id)}>{c.decision==="rejected"?"重新核验":"核验来源"}</Button>}
+        :<Button disabled={busy||!c.review} onClick={()=>review(c.id)}>{c.decision==="rejected"?"重新核验":"核验来源"}</Button>}
     </section>)}</div>
-  </div>;
+  </>;
 }
 
 type Pending={id:string;source_id:string|null;name:string;topic:string;reason:string;decision:string};
@@ -135,6 +146,7 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
   const [target,pick]=useState("");
   const [batch,reviewBatch]=useState<ReviewBatch>();
   const [news,load]=useState<News>(),[industry,find]=useState("");
+  const form=useRef<HTMLDivElement>(null);
   const {sources}=catalogue;
   const presets=templates(sources);
   const matching=presets.filter(p=>p.name.toLowerCase().includes(industry.trim().toLowerCase()));
@@ -207,6 +219,10 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
       {editor&&<><Button variant="text" onClick={()=>choose(p,p)}>编辑</Button><Button variant="ghost" onClick={()=>remove(p)} disabled={busy}>删除</Button></>}
     </div>)}</div>}
     {!editor?<p>当前为只读账号，可查看监测结果。配置信源包需要编辑权限。</p>:<>
+      <QuestionDiscovery token={token} apply={next=>{
+        if((editing||draft.name||terms||count||draft.articles.length)&&!window.confirm("用问题生成的新草稿替换当前编辑内容？已保存的包不会改变。"))return;
+        choose(next);form.current?.scrollIntoView({block:"start"});
+      }}/>
       <div className="th-row"><h2 className="th-grow">从产业样例开始</h2><Input aria-label="筛选产业" placeholder="筛选产业，可跳过" value={industry} onChange={e=>find(e.target.value)}/></div>
       <div className="bp-presets">{matching.map(p=><section key={p.name} className="bp-template">
         <h3>{p.name}</h3><p>{p.sources.length?p.sources.length+" 个信源全量":"全池按词匹配"} · {p.terms.length} 个主题词</p>
@@ -214,7 +230,7 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
         <div className="th-row"><Button disabled={busy||p.sources.length>200} variant="primary" onClick={()=>save({...p,full_feed:p.sources.length>0})}>直接监测</Button><Button variant="text" onClick={()=>choose(p)}>自定义</Button></div>
       </section>)}</div>
       {!matching.length&&<p>没有匹配的产业，可以输入自己的主题词或网址。</p>}
-      <div className="bp-columns">
+      <div className="bp-columns" ref={form}>
         <div className="th-stack ti-card ti-card--pad">
           <h2>{editing?"编辑信源包":"自由配置"}</h2>
           <div className="bp-fields">
@@ -254,4 +270,85 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
       </div>
     </>}
   </div>;
+}
+
+type Plan={name:string;industry:string|null;entities:string[];keywords:string[];signals:string[];assisted:boolean;
+  leads:{name:string;reason:string;query:string}[]};
+const questions=["英伟达 GPU 出口限制有哪些新变化？","OpenAI 最近发布了哪些模型？","机器人灵巧手有哪些量产进展？"];
+
+function QuestionDiscovery({token,apply}:{token:string;apply:(draft:Draft)=>void}){
+  const [query,ask]=useState(""),[job,queue]=useState(""),[busy,lock]=useState(false),[message,show]=useState("");
+  const [plan,parse]=useState<Plan>(),[terms,edit]=useState(""),[picks,set]=useState<Pick[]>([]),[selected,select]=useState<string[]>([]);
+  const words=split(terms);
+  const valid=words.length>0&&words.length<=24&&words.every(t=>t.length<=80);
+  const changed=terms!==plan?.keywords.join("、");
+  useEffect(()=>{
+    if(!job)return;
+    let active=true,timer:ReturnType<typeof setTimeout>,attempts=0;
+    async function read(){
+      try{
+        const r=await request<{state:string;result?:Plan}>(token,"/investigations/"+job);
+        if(!active)return;
+        if(["created","active","retry"].includes(r.state)&&++attempts<160){timer=setTimeout(read,1500);return;}
+        if(!r.result)throw new Error("问题解析未完成，请稍后再试。");
+        const result=r.result;
+        parse(result);edit(result.keywords.join("、"));
+        const rows=result.keywords.length?await request<Pick[]>(token,"/packs/recommend","POST",{terms:result.keywords}):[];
+        if(!active)return;
+        set(rows);show(rows.length?"":"没有匹配的来源，请补充具体主体或主题词。");
+      }catch(e){if(active)show((e as Error).message);}
+      if(active){queue("");lock(false);}
+    }
+    void read();return ()=>{active=false;clearTimeout(timer);};
+  },[job,token]);
+  async function start(localOnly:boolean){
+    lock(true);show("");parse(undefined);set([]);select([]);
+    try{
+      const {id}=await request<{id:string}>(token,"/investigations","POST",{kind:"question",query:query.trim(),localOnly});
+      queue(id);
+    }catch(e){show((e as Error).message);lock(false);}
+  }
+  async function rerank(){
+    if(!plan||!valid)return;
+    lock(true);show("");set([]);select([]);
+    try{
+      const rows=await request<Pick[]>(token,"/packs/recommend","POST",{terms:words});
+      set(rows);edit(words.join("、"));parse({...plan,keywords:words});
+      if(!rows.length)show("没有匹配的来源，请换词后重试。");
+    }catch(e){show((e as Error).message);}
+    finally{lock(false);}
+  }
+  function change(value:string){ask(value);parse(undefined);set([]);show("");select([]);}
+  return <section className="bp-capture th-stack" aria-label="按问题挖掘信源">
+    <h2>你想持续了解什么？</h2>
+    <Input aria-label="研究问题" placeholder="用一句话描述你想跟踪的问题，不必先选产业" maxLength={300} disabled={busy}
+      value={query} onChange={e=>change(e.target.value)}/>
+    <div className="th-row">{questions.map(q=><button className="ti-chip" key={q} disabled={busy} onClick={()=>change(q)}>{q}</button>)}</div>
+    <div className="th-row">
+      <Button variant="primary" icon="sparkle" disabled={busy||query.trim().length<2} onClick={()=>start(false)}>AI 挖掘信源</Button>
+      <Button disabled={busy||query.trim().length<2} onClick={()=>start(true)}>仅用本地数据</Button>
+      <small className="ti-muted">AI 模式会把问题发送给团队模型。只分析已有资料，核验后由你决定是否监测。</small>
+    </div>
+    {(busy||message)&&<p role="status">{busy?"正在解析问题、匹配历史发文和实体…":message}</p>}
+    {plan&&!busy&&<>
+      <h3>{plan.name||"请补充主题词"} · {plan.assisted?"AI 拆解":"本地拆解"}{plan.industry&&" · "+plan.industry}</h3>
+      {!!plan.entities.length&&<p>核心主体 · {plan.entities.join("、")}</p>}
+      {!!plan.signals.length&&<p>建议观察 · {plan.signals.join(" / ")}</p>}
+      <label>监测词（用顿号分隔，命中任一词）<Input aria-label="问题监测词" value={terms} onChange={e=>edit(e.target.value)}/></label>
+      {changed&&<div className="th-row"><Button disabled={!valid} onClick={rerank}>按新词重新匹配</Button>
+        <small>修改后请重新选择来源。最多 24 个词，每词 80 字。</small></div>}
+      {!!plan.leads.length&&<details><summary>站外线索 · {plan.leads.length} 条，仅供人工核查</summary>
+        {plan.leads.map(l=><p key={l.name}>{l.name} · {l.reason} · 建议检索「{l.query}」</p>)}
+        <p>请在核验中心核对官方网址，再单独试采和确认。</p>
+      </details>}
+      {!changed&&!!picks.length&&<>
+        <p>近 90 天匹配 {picks.length} 个来源 · 请打开样文核对发布方与内容，通过后再选用。</p>
+        <Results token={token} picks={picks} selected={selected} update={set}
+          add={id=>select(ids=>unique([...ids,id]))} remove={id=>select(ids=>ids.filter(v=>v!==id))}/>
+        <div className="th-row"><Button variant="primary" disabled={!selected.length} onClick={()=>apply({...empty(),
+          name:plan.name||words[0]!,industry:plan.industry,terms:words,sources:selected})}>生成信源包草稿（{selected.length}）</Button>
+          <small>可继续调整，点击「保存并监测」后生效。</small></div>
+      </>}
+    </>}
+  </section>;
 }

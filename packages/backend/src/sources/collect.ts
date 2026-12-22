@@ -266,6 +266,11 @@ async function store(sourceId: string, candidates: CollectionCandidate[], backfi
     }
     // A successful page with no matching field is complete too. Otherwise an undated article at
     // the front of a listing would consume the detail budget forever and strand the remaining ones.
+    if (sourceId === "rss-latent-space" && !res.created) {
+      const meta = (c.raw as {latent?: unknown} | null)?.latent;
+      if (meta) await sql`UPDATE articles SET raw = jsonb_set(CASE WHEN jsonb_typeof(raw)='object' THEN raw ELSE '{}'::jsonb END, '{latent}', ${sql.json(meta as never)})
+        WHERE id=${res.articleId} AND source_id=${sourceId} AND raw->'latent' IS DISTINCT FROM ${sql.json(meta as never)}`;
+    }
     if (c.detailRules) await sql`UPDATE articles SET raw = jsonb_set(
       CASE WHEN jsonb_typeof(raw) = 'object' THEN raw ELSE '{}'::jsonb END,
       '{collectionDetail}', ${sql.json({ rules: c.detailRules })}) WHERE id = ${res.articleId} AND source_id = ${sourceId}`;
@@ -341,6 +346,7 @@ export async function collectSource(sourceId: string, opts: { force?: boolean; x
       if (!firstImport) nextCursor.rss = rss.validator;
       else delete nextCursor.rss;
       if (rss.notModified) detail = { notModified: true, httpStatus: 304 };
+      if (rss.newsUnavailable) detail = { ...detail, newsUnavailable: true };
     }
     else if (source.kind === "web_list") candidates = await fetchWebList(source);
     else if (source.kind === "json_list") candidates = await fetchJsonList(source);

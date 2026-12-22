@@ -7,6 +7,6 @@ WORKDIR /app
 COPY --from=upstream /upstream/aslite ./aslite
 COPY --from=upstream /upstream/LICENSE ./LICENSE.arxiv-sanity-lite
 RUN pip install --no-cache-dir feedparser==6.0.11 sqlitedict==2.1.0 scikit-learn==1.6.1
-COPY scripts/feeders/arxiv-feeder.py .
+COPY scripts/feeders/arxiv-feeder.py scripts/feeders/alphaxiv.py ./
 ENV TZ=UTC PYTHONUNBUFFERED=1
 CMD ["python", "arxiv-feeder.py"]

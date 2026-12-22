@@ -10,6 +10,7 @@ import { sha256, stableJson } from "../lib/ids.ts";
 import { normalizeUrl } from "../lib/url.ts";
 import { isVideoPageUrl } from "../lib/video-url.ts";
 import { FetchError, type Candidate, type SourceRow } from "./types.ts";
+import { latentReferences } from "./references.ts";
 import { readsWhole } from "./uses.ts";
 
 const parser = new XMLParser({
@@ -130,6 +131,7 @@ function feedText(bodyHtml: string | null, summaryText: string | null, source: S
 }
 
 interface RssValidator {
+  news?: RssValidator;
   configHash: string;
   responseUrl: string;
   etag: string | null;
@@ -140,9 +142,32 @@ export interface RssRead {
   candidates: Candidate[];
   validator: RssValidator;
   notModified: boolean;
+  newsUnavailable?: boolean;
 }
 
-export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}): Promise<RssRead> {
+export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}, read = fetchListing): Promise<RssRead> {
+  if (source.id !== "rss-latent-space" || !/^https:\/\/(www\.)?latent\.space\/(feed\/?|feeds\/all\.xml)$/.test(source.config.feedUrl)) {
+    return readFeed(source, opts, read);
+  }
+  // Older single-feed validators predate reference extraction.
+  const main = await readFeed(source, {force:opts.force || !source.cursor?.rss?.news}, read);
+  // Each endpoint has its own validators. Never advance the secondary cursor on failure.
+  const prior = source.cursor?.rss?.news;
+  try {
+    const news = await readFeed({...source, config:{...source.config, feedUrl:"https://latent.space/feeds/news.xml"},
+      cursor:{rss:prior}}, opts, read);
+    main.validator.news = news.validator;
+    main.notModified &&= news.notModified;
+    main.candidates.push(...news.candidates);
+    main.candidates.sort((a,b)=>(b.publishedAt?.getTime() ?? 0)-(a.publishedAt?.getTime() ?? 0));
+  } catch {
+    if (prior) main.validator.news = prior;
+    main.newsUnavailable = true;
+  }
+  return main;
+}
+
+async function readFeed(source: SourceRow, opts: { force?: boolean }, read: typeof fetchListing): Promise<RssRead> {
   const url = String(source.config.feedUrl ?? "");
   if (!url) throw new FetchError("feedUrl missing");
   // Config changes can alter parsing/filtering even when the upstream bytes did not change.
@@ -152,10 +177,10 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
   const headers: Record<string, string> = { ...plain };
   if (previous?.etag) headers["if-none-match"] = previous.etag;
   if (previous?.lastModified) headers["if-modified-since"] = previous.lastModified;
-  let res = await fetchListing(url, { headers, timeoutMs: 25_000 });
+  let res = await read(url, { headers, timeoutMs: 25_000 });
   // A redirect may have changed destinations, whose ETag namespace is unrelated to the old one.
   if (res.status === 304 && previous && res.url !== previous.responseUrl) {
-    res = await fetchListing(url, { headers: plain, timeoutMs: 25_000 });
+    res = await read(url, { headers: plain, timeoutMs: 25_000 });
   }
   const validator: RssValidator = {
     configHash, responseUrl: res.url,
@@ -201,6 +226,9 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
         ...(enclosure ? [{ kind: "image" as const, url: enclosure["@url"]! }] : []),
         ...(bodyHtmlRaw ? imagesFrom(bodyHtmlRaw, link) : []),
       ];
+      const categories = arr(it.category).map(c => text(c)).filter(Boolean);
+      const latent = source.id === "rss-latent-space"
+        ? latentReferences(link, title, guid, categories, contentEncoded || description) : undefined;
       out.push({
         url: link,
         ...(mediaFile ? { identityKey: identityKeyFor({ sourceId: source.id, url: guid, title, via: "fetch" }) } : {}),
@@ -210,8 +238,8 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
         ...feedText(bodyHtml, description ? stripTags(description) : null, source, !mediaFile && !video),
         ...(videoExcerpt ? { excerpt: videoExcerpt } : {}),
         media: media.slice(0, 6),
-        categories: arr(it.category).map((c) => text(c)).filter(Boolean),
-        raw: { guid: guid || null },
+        categories: latent ? [...categories, "latent:" + latent.section] : categories,
+        raw: { guid: guid || null, ...(latent ? { latent } : {}) },
       });
     }
     return { candidates: out, validator, notModified: false };

@@ -351,9 +351,9 @@
       "name": "Latent Space",
       "kind": "rss",
       "config": {
-        "feedUrl": "https://www.latent.space/feed",
+        "feedUrl": "https://latent.space/feeds/all.xml",
         "_aihot": {
-          "initialBackfillLimit": 8
+          "initialBackfillLimit": 30
         }
       },
       "tier": "T2",
@@ -361,7 +361,7 @@
       "participation_mode": "editorial",
       "interval_minutes": 180,
       "tags": [
-        "个人"
+        "AI News", "人工智能", "论文", "开源", "播客"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false

@@ -28,19 +28,22 @@ export function packNews(ids:string[]){
 // Packs are private distribution filters. Never enqueue a collector or change a shared watch here.
 export async function savePack(member:string,p:z.infer<typeof packInput>,edit?:{id:string;version:number}){
   return sql.begin(async tx=>{
-    const [old]=edit?await tx`SELECT sources FROM member_source_packs WHERE member_id=${member} AND id=${edit.id}
+    const [old]=edit?await tx`SELECT sources,watches::text[] AS watches FROM member_source_packs WHERE member_id=${member} AND id=${edit.id}
       AND version=${edit.version} FOR UPDATE`:[];
     if(edit&&!old)throw new Conflict("信源包已变更或不存在，请刷新后重试");
     const sources=await tx`SELECT id FROM sources WHERE id=ANY(${p.sources}::text[])
       AND enabled AND participation_mode='editorial' FOR SHARE`;
     if(sources.length!==p.sources.length)throw new Conflict("请移除已下架的信源");
     const added=p.sources.filter(id=>!old?.sources.includes(id));
+    const owned=await tx`SELECT id,source_id FROM member_watches WHERE member_id=${member}
+      AND id=ANY(${p.watches}::uuid[]) AND kind IN ('address','source') FOR SHARE`;
+    if(owned.length!==p.watches.length)throw new Conflict("只能加入本人已确认的有效信源");
+    for(const watch of owned){
+      if(watch.source_id&&!old?.watches.includes(watch.id))added.push(watch.source_id);
+    }
     const [blocked]=await tx`SELECT name FROM source_candidates WHERE member_id=${member}
       AND source_id=ANY(${added}::text[]) AND decision!='approved' LIMIT 1 FOR SHARE`;
     if(blocked)throw new Conflict("请先在核验中心核验「"+blocked.name+"」");
-    const owned=await tx`SELECT id FROM member_watches WHERE member_id=${member}
-      AND id=ANY(${p.watches}::uuid[]) AND kind IN ('address','source') FOR SHARE`;
-    if(owned.length!==p.watches.length)throw new Conflict("只能加入本人已确认的有效信源");
     if(p.articles.length&&(await tx`SELECT article_id FROM (${publicKnowledge()}) k
       WHERE article_id=ANY(${p.articles}::text[])`).length!==p.articles.length)throw new Conflict("请移除不再公开的资讯");
     const [row]=edit?await tx`UPDATE member_source_packs SET name=${p.name},full_feed=${p.full_feed},industry=${p.industry},

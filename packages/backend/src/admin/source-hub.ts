@@ -1,22 +1,42 @@
+import { latentSchema, alphaSchema } from "../sources/references.ts";
 import { economyList } from "../research/economy.ts";
 import { z } from "zod";
 import { sql } from "../db.ts";
 
-export const sourceHubLists = ["sources", "sync-logs", "costs", "metrics", "paper-github", "cross-channel", "canaries", "outcomes", "economy", "sessions"] as const;
+export const sourceHubLists = ["references", "sources", "sync-logs", "costs", "metrics", "paper-github", "cross-channel", "canaries", "outcomes", "economy", "sessions"] as const;
 type SourceHubList = typeof sourceHubLists[number];
 
 const positiveInteger = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().positive());
 const listQuery = z.object({
   sourceId: positiveInteger.optional(),
+  channel: z.enum(["latent", "alphaxiv"]).optional(),
   page: positiveInteger.pipe(z.number().max(2_147_483_647)).default(1),
   pageSize: positiveInteger.pipe(z.number().max(100)).default(50),
 });
 
 export async function listSourceHub(list: SourceHubList, query: unknown) {
-  const { sourceId, page, pageSize } = listQuery.parse(query);
+  const { sourceId, page, pageSize, channel } = listQuery.parse(query);
   const filter = (column: "id" | "source_id") => sourceId === undefined ? sql`` : sql`WHERE ${sql(column)} = ${sourceId}`;
   const window = sql`LIMIT ${pageSize + 1} OFFSET ${(page - 1) * pageSize}`;
   const queries = {
+    references: async (): Promise<import("postgres").Row[]> => {
+      const rows = await sql`SELECT id, source_id, title, url, published_at,
+        raw->'latent' AS latent, raw->'alphaxiv' AS alphaxiv
+        FROM articles WHERE (
+          (source_id='rss-latent-space' AND raw ? 'latent') OR
+          (source_id='arxiv-sanity' AND raw ? 'alphaxiv'))
+        ${channel ? sql`AND source_id=${channel==="latent"?"rss-latent-space":"arxiv-sanity"}` : sql``}
+        ORDER BY published_at DESC NULLS LAST, id ${window}`;
+      return rows.map(r=>{
+        const alpha = r.source_id==="arxiv-sanity" ? alphaSchema.safeParse(r.alphaxiv).data : null;
+        const latent = r.source_id==="rss-latent-space" ? latentSchema.safeParse(r.latent).data : null;
+        return {id:r.id, title:r.title, url:r.url, published_at:r.published_at,
+          section:alpha?"alphaxiv":latent?.section ?? "unknown", rank:alpha?.rank ?? null,
+          observedAt:alpha?.observedAt ?? null, codeStatus:alpha?.codeStatus ?? null,
+          papers:alpha?[alpha.id]:latent?.papers ?? [],
+          repositories:alpha?.repository?[alpha.repository]:latent?.repositories ?? []};
+      });
+    },
     sessions: () => sql`SELECT platform,account,expires_at,observed_at,expires_at>now() AS active FROM partner_session_health ORDER BY expires_at,platform,account ${window}`,
     economy: () => economyList(pageSize + 1,(page - 1) * pageSize),
     outcomes: () => sql`SELECT repo,alert_key,horizon_days,detected_at,assessed_at,status,next_event,lead_hours FROM alert_outcomes ORDER BY assessed_at DESC,repo,alert_key,horizon_days ${window}`,

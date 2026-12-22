@@ -770,3 +770,65 @@ test("personal source packs gate recommendations, isolate members and deliver cu
   assert.equal((await suggest()).total,2);
   assert.equal((await req(a.headers,path+"/"+id,"DELETE",{version:2})).statusCode,200);
 });
+
+test("questions derive a private plan and require a separate human decision before any monitoring",async t=>{
+  const a=await createTeam("问题甲",6000),b=await createTeam("问题乙",0);
+  const reader=await provision(a.id,"读者","reader");
+  const source="question-gpu",jobs="/api/team/investigations",packs="/api/team/packs";
+  const model=await stub(async()=>({choices:[{message:{content:JSON.stringify({
+    name:"芯片观察",industry:"集成电路",entities:["NVIDIA","英伟达"],keywords:["GPU","出口限制"],
+    signals:["出口许可变化"],leads:[{name:"半导体协会",reason:"政策原文",query:"协会公告",url:"https://ignored.invalid/"}]
+  })}}],usage:{total_tokens:30}}));
+  t.after(()=>model.close());
+  for(const [key,value] of Object.entries({COLLECT_ENABLED:"false",LLM_API_KEY:"fixture",LLM_MODEL:"team-model",
+    TEAM_MODEL_TOKEN_CEILINGS:'{"llm/team-model":2500}',LLM_BASE_URL:model.url})){
+    const old=process.env[key];process.env[key]=value;
+    t.after(()=>{if(old===undefined)delete process.env[key];else process.env[key]=old;});
+  }
+  await sql`INSERT INTO sources(id,name,kind,config,tags) VALUES (${source},'芯片观察站','rss','{}',ARRAY['GPU'])`;
+  const prior=await req(a.headers,"/api/team/watches","POST",{kind:"source",value:source});
+  assert.equal(prior.statusCode,200);
+  const task={kind:"question",query:"我想持续跟踪英伟达 GPU 出口限制，有哪些新变化？"};
+  assert.equal((await req({authorization:"Bearer "+reader.token},jobs,"POST",task)).statusCode,403);
+  assert.equal((await req(a.headers,jobs,"POST",{...task,confirmed:true})).statusCode,400);
+  const submit=async(localOnly:boolean)=>{
+    const created=await req(a.headers,jobs,"POST",{...task,localOnly});
+    assert.equal(created.statusCode,202,created.body);
+    const boss=await getBoss();
+    const [job]=await boss.fetch<Investigation>(QUEUES.investigate);
+    assert.ok(job&&job.id===created.json().id&&job.data.kind==="question");
+    const result=await investigate(job.data);
+    await boss.complete(QUEUES.investigate,job.id,result);
+    assert.equal((await req(b.headers,jobs+"/"+job.id)).statusCode,404);
+    assert.equal((await req(a.headers,jobs+"/"+job.id+"/confirm","POST")).statusCode,404);
+    assert.ok("candidates" in result&&"kind" in result&&result.kind==="question");
+    assert.ok(result.candidates.some(r=>r.id===source));
+    return result;
+  };
+  const plan=await submit(false);
+  assert.ok(plan.assisted);assert.deepEqual(plan.signals,["出口许可变化"]);
+  assert.ok(plan.keywords.includes("英伟达")&&!JSON.stringify(plan).includes("ignored.invalid"));
+  const local=await submit(true);
+  assert.ok(!local.assisted&&local.keywords.includes("GPU")&&!local.keywords.includes("哪些"));
+  assert.equal(model.hits(),1);
+  const draft={name:plan.name,industry:plan.industry,terms:plan.keywords,sources:[source],watches:[],articles:[]};
+  const list=async()=>(await req(a.headers,"/api/team/discovery")).json().candidates;
+  const candidate=(await list()).find((r:{source_id:string})=>r.source_id===source);
+  assert.ok(candidate.assisted&&candidate.decision==="pending");
+  const review="/api/team/candidates/"+candidate.id+"/review";
+  const approval={decision:"approved",confirmed:true,sourceId:source};
+  assert.equal((await req(b.headers,review,"POST",approval)).statusCode,409);
+  assert.equal((await req(a.headers,review,"POST",{...approval,confirmed:false})).statusCode,400);
+  assert.equal((await req(a.headers,review,"POST",{...approval,sourceId:"air-pool"})).statusCode,409);
+  assert.equal((await req(a.headers,packs,"POST",draft)).statusCode,409);
+  assert.equal((await req(a.headers,packs,"POST",{...draft,sources:[],watches:[prior.json().id]})).statusCode,409);
+  assert.equal((await req(a.headers,review,"POST",{decision:"rejected"})).statusCode,200);
+  assert.equal((await req(a.headers,"/api/team/watches","POST",{kind:"source",value:source})).statusCode,409);
+  assert.equal((await req(a.headers,packs,"POST",{...draft,full_feed:true})).statusCode,409);
+  assert.equal((await req(a.headers,review,"POST",approval)).statusCode,200);
+  assert.equal((await req(a.headers,"/api/team/watches")).json().length,1);
+  assert.deepEqual((await req(a.headers,packs)).json().items,[]);
+  assert.equal((await req(a.headers,packs,"POST",draft)).statusCode,200);
+  assert.deepEqual((await req(b.headers,packs)).json().items,[]);
+  assert.equal((await sql`SELECT id FROM yuanbao_reviews WHERE member_id=${a.memberId}`).length,0);
+});

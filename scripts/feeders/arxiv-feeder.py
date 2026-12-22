@@ -75,11 +75,11 @@ def shortlist(papers, seeds, limit):
     return sorted(ranked, key=lambda item: (-item[0], item[1]["_id"]))[:limit]
 
 
-def deliver(ranked, state, api, token):
+def deliver(ranked, state, api, token, alpha=None):
     items, ids = [], []
     for score, p, code, labs in ranked:
         pid = p["_id"]
-        if state.execute("SELECT 1 FROM delivered WHERE id=?", (pid,)).fetchone():
+        if not alpha and state.execute("SELECT 1 FROM delivered WHERE id=?", (pid,)).fetchone():
             continue
         ids.append(pid)
         items.append(dict(title=" ".join(p["title"].split()), url="https://arxiv.org/abs/" + pid,
@@ -89,6 +89,9 @@ def deliver(ranked, state, api, token):
                                              pdf="https://arxiv.org/pdf/" + pid, score=round(score, 5),
                                              categories=[t["term"] for t in p.get("tags", [])],
                                              authors=p.get("authors", []), code=code, labs=labs)}))
+        if alpha:
+            items[-1]["raw"]["alphaxiv"] = alpha[pid]
+            items[-1]["raw"]["arxiv"].pop("score")
     if not items or not token:
         logging.info("待推论文 %d；%s", len(items), "已配置推送" if token else "预览模式")
         return
@@ -100,7 +103,35 @@ def deliver(ranked, state, api, token):
             if json.load(response).get("ok") is not True:
                 raise ValueError("TechinHOT 未确认接收")
         with state:
+            if alpha:
+                state.executemany("INSERT OR REPLACE INTO alpha_seen(id,rank,code_status) VALUES (?,?,?)",
+                                  [(i, alpha[i]["rank"], alpha[i]["codeStatus"]) for i in ids[start:start+50]])
             state.executemany("INSERT OR IGNORE INTO delivered(id) VALUES (?)", [(i,) for i in ids[start:start+50]])
+
+
+def alpha_run():
+    import alphaxiv
+
+    def resolve(ids):
+        args = urlencode({"id_list": ",".join(ids), "max_results": len(ids)})
+        with urlopen("https://export.arxiv.org/api/query?" + args, timeout=30) as response:
+            return parse_response(response.read())
+
+    def forward(papers, info):
+        rows = []
+        for p in papers:
+            text = p["title"] + " " + p["summary"]
+            rows.append((0, p, CODE.findall(text), LAB.findall(text)))
+        deliver(rows, state, os.getenv("TECHINHOT_API_URL", "http://localhost:3001"),
+                os.getenv("INGEST_TOKEN", ""), info)
+
+    Path("data").mkdir(exist_ok=True)
+    state = sqlite3.connect("data/arxiv-deliveries.db")
+    try:
+        state.execute("CREATE TABLE IF NOT EXISTS delivered(id TEXT PRIMARY KEY)")
+        alphaxiv.collect(state, resolve, forward)
+    finally:
+        state.close()
 
 
 def run():
@@ -134,6 +165,14 @@ if __name__ == "__main__":
             if once:
                 raise
             logging.exception("本轮采集失败")
+        if os.getenv("ALPHAXIV_ENABLED") == "true":
+            try:
+                time.sleep(3)  # Space requests to the arXiv export API.
+                alpha_run()
+            except Exception as exc:
+                logging.error("alphaXiv 本轮失败，未确认记录保留下次重试 (%s)", type(exc).__name__)
+                if once:
+                    raise SystemExit(1)
         if once:
             break
         time.sleep(max(60, int(os.getenv("ARXIV_SYNC_INTERVAL_SEC", "21600"))))

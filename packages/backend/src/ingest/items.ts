@@ -1,6 +1,7 @@
 // External collection reports (POST /api/ingest/items). Same identity rules and timeline
 // rule as every other entrance: old or future-dated items and explicit backfill never count as
 // today's news and are never pushed. Unknown sources are created isolated, awaiting an operator.
+import { alphaSchema } from "../sources/references.ts";
 import { emit } from "../modules.ts";
 import { sql } from "../db.ts";
 import { failMinifluxSync, finishMinifluxSync, minifluxReport, registerMinifluxSource } from "./miniflux.ts";
@@ -74,6 +75,12 @@ async function ingestBatch(sourceId: string, sourceName: string, items: ItemIn[]
     RETURNING id, participation_mode, enabled`;
   if (!source) throw new IngestError(409, "source paused");
 
+  if (sourceId === "arxiv-sanity") for (const item of items) {
+    if (item?.raw?.alphaxiv === undefined) continue;
+    const alpha = alphaSchema.safeParse(item.raw.alphaxiv);
+    if (!alpha.success || item.url !== "https://arxiv.org/abs/" + alpha.data.id ||
+        typeof item.title !== "string" || !item.title.trim()) throw new IngestError(400, "invalid alphaXiv paper");
+  }
   const seen = new Set<string>();
   let created = 0;
   for (const it of items) {
@@ -100,6 +107,15 @@ async function ingestBatch(sourceId: string, sourceName: string, items: ItemIn[]
       via: "ingest",
       backfill: flags.backfill ? "reported-backfill" : flags.baseline ? "reported-baseline" : null,
     });
+    if (source.id === "arxiv-sanity" && it.raw?.alphaxiv && !res.created) {
+      // An existing arXiv row may enter Hot later. Keep its original payload and newer observations.
+      const alpha = alphaSchema.parse(it.raw.alphaxiv);
+      await sql`UPDATE articles SET raw = jsonb_set(
+          CASE WHEN jsonb_typeof(raw)='object' THEN raw ELSE '{}'::jsonb END,
+          '{alphaxiv}', ${sql.json(alpha)})
+        WHERE id=${res.articleId} AND source_id=${source.id}
+        AND coalesce((raw->'alphaxiv'->>'observedAt')::timestamptz, '-infinity'::timestamptz) < ${alpha.observedAt}::timestamptz`;
+    }
     await emit("feederItem", { articleId: res.articleId, sourceId: source.id, url: rawUrl, title,
       body: content, raw: it.raw, publishedAt: publication.publishedAt, backfill: res.backfill || !!flags.backfill || !!flags.baseline });
     if (res.created) created += 1;

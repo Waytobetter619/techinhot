@@ -60,6 +60,31 @@
 - TrendRadar 随镜像载入同版 6.12.0 的默认配置。自定义文件放在 `deploy/collectors/config/trendradar/`，容器启动时覆盖对应的镜像内文件。启用本地 SQLite 新闻存储后运行 `docker compose --env-file .env.collectors --profile trends up -d trend-feeder`。脚本只读 `output/news/YYYY-MM-DD.db`，按平台、每批最多 50 条推送，确认后保存位置。热榜首次观察时间保存在来源元数据，新闻原文发布时间未知时留空。
 - 先执行主站迁移，再升级 Techin 历史 feeder。新增观察通过 `POST /api/ingest/history` 进入 `techin_history`。已有数据和游标沿用，不主动重跑历史。跨库实体关联、向量检索和回测的验收目标见 [PRD v2](PRD_V2.md)。
 
+## Latent Space 和 alphaXiv 采集证据
+
+打开后台「信源中心 → 采集证据」查看原文、发表时间、栏目、论文编号和候选仓库。接口为管理员专用的 `GET /api/admin/source-hub/references`，支持 `channel=latent` 或 `channel=alphaxiv` 以及常规分页。记录按原文发表时间排列，排名是最近一次记录的热榜位置，不能用来判断当前是否还在榜。原文中的链接只提取编号或仓库名，不自动访问。公开内容仍受原有发布规则约束。
+
+### Latent Space
+
+沿用 `rss-latent-space`，兼容原地址 `https://www.latent.space/feed` 和 [官方总订阅](https://latent.space/feeds/all.xml)，并读取 [AI News](https://latent.space/feeds/news.xml)。两路独立处理 ETag 和修改时间，按发布时间合并，进入已有的原文 URL 去重、时间窗口和发布流程。辅助订阅故障时，总订阅继续入库，抓取明细记录 `newsUnavailable`。首次导入的默认上限为 30 篇，已有实例保留管理员设置。不会回填已离开两份订阅的历史记录。
+
+栏目过滤值为 `latent:news`、`latent:podcast`、`latent:article`。`articles.raw.latent` 保存栏目和文中提及的论文、GitHub 仓库，每类最多 100 个。相同论文的不同版本合并为一个编号，PR 和 release 归到所在仓库。不得将同篇简报中的所有论文和所有仓库两两配对。
+
+### alphaXiv
+
+复用 academic 采集器、投递令牌及 SQLite 检查点，不新增服务。[官方 MCP 文档](https://www.alphaxiv.org/docs/mcp)列出授权方式和各工具的额度要求。配置仅放在 `deploy/collectors/.env.collectors`，勿把密钥传给前端。主站 `.env` 不负责启用此采集器。
+
+| 设置 | 默认值 | 用途 |
+| --- | --- | --- |
+| `ALPHAXIV_ENABLED` | false | 经人工确认后才启用热门论文获取 |
+| `ALPHAXIV_API_KEY` | 空 | 服务端专用密钥，未启用时不读取 |
+| `ALPHAXIV_HOT_LIMIT` | 20 | 每轮读取的 Hot 首页条目数，允许 1–100 |
+| `ALPHAXIV_CODE_ENABLED` | false | 可选的论文代码查询，仅作为待核验线索 |
+
+先更新接收端，再重建 academic 采集器。未启用时，无需账号或额外配置。启用后通过固定 HTTPS 地址调用 `get_hot_feed`，只接受新版数字 arXiv 编号，忽略博客及非 arXiv 条目。用 arXiv 官方 Atom 元数据核对标题、摘要、作者和原始发表时间。榜单仅是发现渠道，不作为独立论文证据。无论从哪条入口发现，都按同一个 `arxiv-sanity` 信源、同一个 arXiv URL 入库，重复投递只更新相应热榜信息。榜单信息在 `articles.raw.alphaxiv`，只有主站确认接收才记已投递，榜单位置改变、重新入榜和代码查询失败可重新处理。
+
+若启用 `get_paper_code`，只保留 `github_url` 对应的仓库，第三方复现不视为官方实现。候选与 `raw.arxiv.code` 分开保存，不进入自动扫描。论文摘要直接提及的仓库按已有规则处理。不调用个性化推荐、模型检索、收藏、关注和发布工具。无授权时可用 academic 采集器的 Python 依赖及上游 aslite，在仓库根目录执行 `python tests/arxiv_feeder_test.py` 做模拟验证。该测试不会向外网发请求。
+
 ## 论文与 GitHub 弱信号预警
 
 管理员进入「信源中心 → 跨渠道弱信号预警」可查看每次首次触发的论文、提交及两条原始链接。部署后执行既有数据库迁移，启动 API、Web、worker 与 academic 采集器，并在 worker 设置 `COLLECT_ENABLED=true`。该功能不调用模型，也不需要 GitHub 令牌。
@@ -115,3 +140,11 @@ worker 使用现有 `COLLECT_ENABLED=true` 开关。在同一环境提供有「�
 月度预算按 UTC 自然月、每次付费请求创建回执尝试时归属，单位为输入与输出合计的 Token。worker 的 `TEAM_MODEL_TOKEN_CEILINGS` 为 JSON 对象，键为回执服务名与实际模型名（如 `llm/your-model`），值为供应商对此部署单次请求可计费的硬上界，需包括输入、推理和输出。向量检索使用另一个服务或模型时也要配置对应条目。未配置的模型不允许使用团队预算。上界须与实际网关或模型限制一致，不能使用平均耗量。
 
 系统先在事务中预留整笔上界，再调用模型。余额低于本次上界时会提前拒绝，已有站点预算也继续生效。回执提供用量后按实数结算，释放差额；供应商明确拒绝且未计费时释放全部预留。无用量或结果不明时继续保留预留。重试复用成功回执不重复扣费。额度设为零可停止新增研究任务，降额不撤销已发出的请求。`GET /api/team` 返回该成员所属团队的月份、额度、已结算、预留和可用余额。各 `/api/team` 请求使用 `Authorization: Bearer <成员凭据>`，团队身份由服务端确定。
+
+### 按研究问题挖掘信源
+
+在「信源与监测 → 信源包」输入 2 至 300 字的问题，例如“英伟达 GPU 出口限制有哪些新变化？”。选择 AI 模式时仅将问题提交给团队模型，返回建议包名、产业、主体、主题词、观察方向及供人工核查的站外线索。可选「仅用本地数据」，模型不可用时也会自动用现有标签、实体与分词匹配。两种模式均不会调用元宝、alphaXiv 或访问候选网址。
+
+推荐基于过去 90 天公开文章，每个来源最多 100 篇，按网址去重。可编辑关键词后重新匹配，核对分数、关联实体和样文。没有可核验的结果时请调整问题。站外线索需在核验中心人工提供并确认准确网址，再单独试采。
+
+编辑成员逐个核验、选用来源后生成可编辑的草稿，点击「保存并监测」才会创建信源包。批准只对当前成员和该来源有效，既有监测保持原状。未核验或已搁置的来源不能新增关注，也不能通过来源 ID 或复用已关注记录加入新包。推荐和核验不改变公共采集计划。本次沿用现有任务队列和候选表，无新增迁移。

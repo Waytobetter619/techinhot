@@ -5,7 +5,7 @@ import { sql } from "../db.ts";
 import { paidRequest, completeReceipt } from "../providers/receipts.ts";
 import { relayPost } from "../providers/private-relay.ts";
 import { consumeReview,yuanbaoBody } from "./search-review.ts";
-import { suggest } from "./recommendations.ts";
+import { suggest,discoverQuestion } from "./recommendations.ts";
 import { teamBilling } from "./budget.ts";
 import { preview, type Investigation } from "./monitors.ts";
 
@@ -59,11 +59,12 @@ export async function visibleMatches(team:string,kb:string,raw:unknown) {
 }
 
 export async function investigate(job:Investigation) {
-  if (job.kind!=="suggest" && process.env.COLLECT_ENABLED!=="true") throw new Error("未启用采集");
+  if (job.kind!=="suggest" && job.kind!=="question" && process.env.COLLECT_ENABLED!=="true") throw new Error("未启用采集");
   const member=await sql`SELECT 1 FROM team_members WHERE id=${job.member} AND team_id=${job.team}
     AND role='editor' AND revoked_at IS NULL`;
   if (!member.length) throw new Error("成员权限失效");
   try {
+    if(job.kind==="question")return await discoverQuestion(job.team,job.member,job.query,job.localOnly);
     if (job.kind==="suggest") {
       if(job.topicId&&!(await sql`SELECT 1 FROM discovery_topics d JOIN member_watches w ON w.id=d.watch_id
         WHERE w.member_id=${job.member} AND w.id=${job.topicId} AND w.name=${job.query} AND w.kind='topic'`).length)
