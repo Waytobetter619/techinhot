@@ -15,7 +15,8 @@ import { intake } from "@aihot/backend/teams/intake";
 import { industryLedger,industryQuery } from "@aihot/backend/teams/industry";
 import { dashboard,review,reviewInput } from "@aihot/backend/teams/knowledge";
 import { inbox,decide,requireVerified } from "@aihot/backend/teams/candidates";
-import { proactive } from "@aihot/backend/teams/recommendations";
+import {packInput,packNews,packs,revision,savePack} from "@aihot/backend/teams/packs";
+import { proactive,recommendPack } from "@aihot/backend/teams/recommendations";
 import { approveSearch,prepareReview,searchQuery } from "@aihot/backend/teams/search-review";
 import { connectors } from "@aihot/backend/teams/discovery";
 import { follow, confirm, watches, saveNote, type Investigation, type Preview } from "@aihot/backend/teams/monitors";
@@ -100,6 +101,25 @@ export function registerTeams(app:FastifyInstance) {
   app.get("/api/team/pool",teamRoute(async m=>{
     const sources=await pool();
     return {sources,providers:connectors(m.team_id),suggested:await proactive(m.id,sources)};
+  }));
+  app.get("/api/team/packs",teamRoute(m=>packs(m.id)));
+  app.get("/api/team/pack-news",teamRoute(async(_m,req)=>{
+    const {id}=z.object({id:z.string().min(1).max(200)}).parse(req.query);
+    return (await packNews([id]))[0];
+  }));
+  app.post("/api/team/packs/recommend",teamRoute((m,req)=>{
+    const {terms}=z.object({terms:z.array(searchQuery).min(1).max(30)}).strict().parse(req.body);
+    return recommendPack(m.id,terms);
+  }));
+  app.post("/api/team/packs",teamRoute((m,req)=>savePack(m.id,packInput.parse(req.body))));
+  app.patch("/api/team/packs/:id",teamRoute((m,req)=>{
+    const {version,pack}=revision.extend({pack:packInput}).parse(req.body);
+    return savePack(m.id,pack,{id:uuid(req),version});
+  }));
+  app.delete("/api/team/packs/:id",teamRoute(async(m,req)=>{
+    const {version}=revision.parse(req.body);
+    return (await sql`DELETE FROM member_source_packs WHERE member_id=${m.id} AND id=${uuid(req)}
+      AND version=${version} RETURNING id`)[0];
   }));
   app.get("/api/team/watches",teamRoute(m=>watches(m.id)));
   app.get("/api/team/pulse",teamRoute((m,req)=>{

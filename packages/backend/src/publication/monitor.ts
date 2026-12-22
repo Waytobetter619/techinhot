@@ -46,7 +46,7 @@ export async function poolPreview(source:{id:string;name:string},filter:{include
     clarification:hits.length?undefined:rows.length?"近期内容没有命中，请调整关注词或排除词。":"当前没有已公开的样本，请稍后再试。"};
 }
 
-function watchHits(member:string,watch:string|null) {
+function individualHits(member:string,watch:string|null) {
   // Re-evaluate public entries on every read so withdrawal and embargo take effect immediately.
   return sql`WITH mine AS (
       SELECT id,kind,name,source_id,watch_key,source_filter FROM member_watches
@@ -67,6 +67,30 @@ function watchHits(member:string,watch:string|null) {
         AND newer.url_key=e.url_key AND newer.revision>e.revision)
     )
     SELECT * FROM hits`;
+}
+
+// Recheck ownership and visibility on every read. A pack never copies the contents of a watch.
+// Explicit articles are always pinned. With no chosen sources, terms search the whole public pool.
+function watchHits(member:string,watch:string|null){
+  return sql`WITH packs AS (
+    SELECT * FROM member_source_packs WHERE member_id=${member} AND (${watch}::uuid IS NULL OR id=${watch})
+  ), single AS (${individualHits(member,null)}), bundled AS (
+    SELECT b.id AS watch,b.name,p.url,p.title,p.summary AS excerpt,p.published_at AS published,
+      p.timeline_at AS observed,p.revision,s.name AS source,p.channel,p.tags,b.terms,
+      (p.article_id=ANY(b.articles) OR (b.full_feed AND p.source_id=ANY(b.sources))) AS bypass
+    FROM packs b JOIN publications p ON (p.article_id=ANY(b.articles) OR p.source_id=ANY(b.sources)
+      OR (cardinality(b.sources)+cardinality(b.watches)=0 AND cardinality(b.terms)>0))
+    JOIN sources s ON p.source_id=s.id
+    WHERE s.enabled AND s.participation_mode='editorial' AND ${listedCondition(new Date())}
+    UNION ALL
+    SELECT b.id,b.name,h.url,h.title,h.excerpt,h.published,h.observed,h.revision,h.source,h.channel,h.tags,b.terms,b.full_feed
+    FROM packs b JOIN single h ON h.watch=ANY(b.watches)
+  )
+  SELECT * FROM single WHERE ${watch}::uuid IS NULL OR watch=${watch}
+  UNION ALL
+  SELECT watch,name,url,title,excerpt,published,observed,revision,source,channel,tags FROM bundled h
+    WHERE bypass OR cardinality(terms)=0 OR EXISTS (SELECT FROM unnest(terms) t
+      WHERE position(lower(t) in lower(concat_ws(' ',h.title,h.excerpt,array_to_string(h.tags,' '))))>0)`;
 }
 
 export async function stream(member:string,watch:string|null,offset:number,days=0) {
@@ -120,7 +144,7 @@ export async function sourceReport(member:string){
       count(DISTINCT url) FILTER(WHERE observed<=now()-interval '7 days') AS previous,
       count(DISTINCT source) FILTER(WHERE observed>now()-interval '7 days') AS publishers,
       count(DISTINCT url) FILTER(WHERE observed>now()-interval '7 days' AND length(trim(excerpt))>0) AS described
-    FROM (${watchHits(member,null)}) h WHERE observed>now()-interval '14 days' AND observed<=now() GROUP BY watch
+    FROM (${individualHits(member,null)}) h WHERE observed>now()-interval '14 days' AND observed<=now() GROUP BY watch
   ), runs AS (
     SELECT r.watch_id,count(*) AS attempts,count(*) FILTER(WHERE outcome!='ok') AS failed,
       sum(fetched) AS fetched,sum(matched) AS matched,sum(changed) AS changed,

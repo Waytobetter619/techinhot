@@ -57,6 +57,7 @@ export const FeedItem = memo(function FeedItem({ item, group, filters, read = fa
           <span className="lg:hidden">
             <ScoreLabel score={item.score} compact />
           </span>
+          <Link className="bp-add" to={"/team?view=sources&article="+encodeURIComponent(item.id)} aria-label={"加入信源包 · "+item.title} title="加入信源包">＋<span className="hidden lg:inline">信源包</span></Link>
           <span className="-my-[11px] -mr-3 inline-flex lg:-my-1 lg:mr-0">
             <StarButton item={item} className="size-11 lg:size-[26px]" />
           </span>

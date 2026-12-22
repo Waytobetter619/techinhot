@@ -126,6 +126,7 @@ export default function TopicRoute() {
           </p>
         </div>
         <div className="flex items-center gap-4 text-[12px] text-ink-4">
+          <Link className="bp-add" to={"/team?view=sources&topic="+encodeURIComponent(topic.name.split(" / ")[0])}>＋ 加入信源包</Link>
           {topic.latest && (
             <span>
               <time dateTime={topic.latest.at} className="num">{monthDayTime(topic.latest.at)}</time> 更新

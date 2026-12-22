@@ -5,7 +5,7 @@ import { extractIndustry } from "./industry-extract.ts";
 
 // Increment on extractor or vocabulary changes. No stale result is exposed
 // during rebuild, even if a public correction keeps its previous revision.
-const version="industry-1";
+export const industryVersion="industry-1";
 type Input={record_key:string;article_id:string|null;watch_id:string|null;url_key:string|null;
   revision:number;digest:string;title:string;summary:string};
 
@@ -15,7 +15,7 @@ export async function structureIndustry() {
   const removed=await sql`DELETE FROM industry_documents d WHERE NOT EXISTS (
     SELECT FROM (${inputs}) s WHERE s.record_key=d.record_key)`;
   const rows=await sql<Input[]>`SELECT s.* FROM (${inputs}) s LEFT JOIN industry_documents d USING(record_key)
-    WHERE d.extractor IS DISTINCT FROM ${version} OR s.digest<>d.digest OR s.revision<>d.revision
+    WHERE d.extractor IS DISTINCT FROM ${industryVersion} OR s.digest<>d.digest OR s.revision<>d.revision
     ORDER BY s.observed DESC,s.record_key LIMIT 200`;
   let entities=0,events=0;
   for(const row of rows){
@@ -25,7 +25,7 @@ export async function structureIndustry() {
       // Replace the projection as a single unit, including empty extractions.
       await tx`DELETE FROM industry_documents WHERE record_key=${key}`;
       await tx`INSERT INTO industry_documents(record_key,article_id,watch_id,url_key,revision,digest,extractor)
-        VALUES (${key},${row.article_id},${row.watch_id},${row.url_key},${row.revision},${row.digest},${version})`;
+        VALUES (${key},${row.article_id},${row.watch_id},${row.url_key},${row.revision},${row.digest},${industryVersion})`;
       if(result.entities.length)await tx`INSERT INTO industry_entities(record_key,entity_key,kind,name,aliases,mentions)
         SELECT ${key},x.key,x.kind,x.name,x.aliases,x.mentions FROM jsonb_to_recordset(${tx.json(result.entities)}::jsonb)
           x(key text,kind text,name text,aliases text[],mentions jsonb)`;
@@ -53,7 +53,7 @@ export async function industryLedger(member:string,f:z.infer<typeof industryQuer
   const inputs=industryInputs(member);
   const visible=sql`WITH visible AS (
     SELECT s.*,d.processed_at FROM (${inputs}) s JOIN industry_documents d USING(record_key)
-    WHERE d.digest=s.digest AND d.revision=s.revision AND d.extractor=${version}
+    WHERE d.digest=s.digest AND d.revision=s.revision AND d.extractor=${industryVersion}
       AND (${f.scope==="all"} OR (s.watch_id IS NULL)=${f.scope==="public"})
   ), matched AS (
     SELECT i.* FROM visible v JOIN industry_entities i USING(record_key)

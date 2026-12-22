@@ -9,7 +9,7 @@ type Hit={watch:string;url:string;title:string;published:string|null;observed:st
 type MiniEntity={name:string;entity_key:string;kind:string;documents:number};
 type MiniEvent={record_key:string;event_key:string;actor:string|null;stage:string;category:string;status:string;url:string;published_at:string|null};
 type MiniLedger={summary:{entities:number;events:number;documents:number};entities:MiniEntity[];events:MiniEvent[]};
-type Props={token?:string;watches?:Watch[];onRefreshAll?:()=>void;children?:ReactNode};
+type Props={token?:string;watches?:Watch[];packs?:{id:string;name:string}[];onRefreshAll?:()=>void;children?:ReactNode};
 type Pulse={week:number;sources:number;hours:number[];topics:[string,number][];ranking:[string,number][];
   latest:{title:string;url:string;observed:string}[]};
 
@@ -96,14 +96,14 @@ function Rank({rows,active,onPick}:{rows:[string,number][];active?:string;onPick
     </li>)}</ol>;
 }
 
-export function Overview({token,watches=[],onRefreshAll,children}:Props){
+export function Overview({token,watches=[],packs=[],onRefreshAll,children}:Props){
   const {session}=useTeam();
   const {pathname,search}=useLocation();
   const filters=new URLSearchParams(search);
   for(const k of [...filters.keys()])if(!["category","channel","tag"].includes(k))filters.delete(k);
   const suffix=filters.size?"?"+filters.toString():"";
   const navigate=useNavigate(),revalidator=useRevalidator();
-  const [watch,setWatch]=useState("");
+  const [watch,setWatch]=useState(()=>packs.find(p=>p.id===new URLSearchParams(search).get("pack"))?.id??"");
   const [win,setWin]=useState<"all"|"24h"|"7d">("all");
   const [items,setItems]=useState<Hit[]>([]);
   const [more,setMore]=useState(false),[offset,setOffset]=useState(0);
@@ -164,7 +164,8 @@ export function Overview({token,watches=[],onRefreshAll,children}:Props){
   const count24=pulse?hours.reduce((a,b)=>a+b,0):"—";
   const sources=pulse?.ranking??[];
   const showHot=inNav("/hot");
-  const hot=session&&ledger?.entities.length?ledger.entities.slice(0,6).map(e=>[e.name,e.documents] as [string,number]):pulse?.topics??[];
+  const focused=packs.some(p=>p.id===watch);
+  const hot=!focused&&session&&ledger?.entities.length?ledger.entities.slice(0,6).map(e=>[e.name,e.documents] as [string,number]):pulse?.topics??[];
   const tickerItems=pulse?.latest??[];
   const pending=items.length&&win==="all"&&tickerItems[0]&&new Date(tickerItems[0].observed).getTime()>when(items[0]);
   const visible=items;
@@ -180,7 +181,7 @@ export function Overview({token,watches=[],onRefreshAll,children}:Props){
               <span>{stale?"更新异常":live?"INTEL  /  LIVE":"已暂停"}</span>
               <span className="th-cmd__clock">{now?liveClock(new Date(now)):"--:--:--"}</span>
             </div>
-            <h1>{personal?"个人监测":"产业情报"}态势</h1>
+            <h1>{personal?"个人监测":"情报"}态势</h1>
           </div>
         </div>
         <div className="th-cmd__ctrl">
@@ -215,11 +216,11 @@ export function Overview({token,watches=[],onRefreshAll,children}:Props){
           <div className="th-tele__num ti-num">{pulse?.sources??"—"}<small>路</small></div>
           <div className="th-tele__foot">管理信源 <Icon name="arrow-right"/></div>
         </Link>
-        <Link className="th-tele th-tele--btn" to={session?"/team?view=ledger":showHot?"/hot":"/all"}>
-          <div className="th-tele__head">{session?"台账事件线索":"7 日最活跃信源"}</div>
-          {session?<><div className="th-tele__num ti-num">{ledger?.summary.events??"—"}<small>条</small></div>
+        <Link className="th-tele th-tele--btn" to={focused?"/team?view=sources":session?"/team?view=ledger":showHot?"/hot":"/all"}>
+          <div className="th-tele__head">{focused?"7 日最活跃信源":session?"台账事件线索":"7 日最活跃信源"}</div>
+          {session&&!focused?<><div className="th-tele__num ti-num">{ledger?.summary.events??"—"}<small>条</small></div>
             <div className="th-tele__foot">{personal?"个人资料":"公开资料"} · {ledger?.summary.entities??"—"} 个实体</div></>:
-            <><strong className="truncate text-lg text-ink">{sources[0]?.[0]??"—"}</strong><div className="th-tele__foot">{showHot?"查看热点榜":"浏览全部动态"} <Icon name="arrow-right"/></div></>}
+            <><strong className="truncate text-lg">{sources[0]?.[0]??"—"}</strong><div className="th-tele__foot">{focused?"管理信源包":showHot?"查看热点榜":"浏览全部动态"} <Icon name="arrow-right"/></div></>}
         </Link>
       </div>
     </section>
@@ -244,11 +245,11 @@ export function Overview({token,watches=[],onRefreshAll,children}:Props){
             {windows.map(([k,label])=><button type="button" key={k} aria-pressed={win===k} onClick={()=>{setWin(k);reset();}}>{label}</button>)}
           </div>
         </header>
-        {watches.length>1&&<div className="th-chips">
-          {[{id:"",name:"全部"},...watches].map(w=><button type="button" key={w.id} className="ti-chip" aria-pressed={watch===w.id}
+        {(watches.length>1||packs.length>0)&&<div className="th-chips">
+          {[{id:"",name:"全部"},...packs.map(p=>({id:p.id,name:"包 · "+p.name})),...watches].map(w=><button type="button" key={w.id} className="ti-chip" aria-pressed={watch===w.id}
             onClick={()=>{setWatch(w.id);setPulse(null);reset();}}>{w.name}</button>)}
         </div>}
-        {!watches.length&&<Link className="th-banner" to="/team?view=sources">选择关注的信源或主题 →</Link>}
+        {!watches.length&&!packs.length&&<Link className="th-banner" to="/team?view=sources">配置第一个信源包 →</Link>}
         {!!pending&&<button type="button" className="th-banner" onClick={reset}>有新动态 · 点击更新</button>}
         {error&&<div className="th-void" role="alert">{error}</div>}
         {!error&&!visible.length&&<div className="th-void">{busy?"正在接收信号流…":"暂无信号"}</div>}
@@ -277,14 +278,14 @@ export function Overview({token,watches=[],onRefreshAll,children}:Props){
 
       <aside className="th-rail">
         <section className="ti-card th-panel th-radar-card">
-          <header className="th-panel__head"><h2><Icon name="trend"/>{session&&ledger?.entities.length?"活跃实体信号":"热门主题"}</h2><span className="th-code-tag">TOP {hot.length}</span></header>
-          <div className="th-panel__body">{hot.length?<Rank rows={hot} onPick={n=>personal?navigate("/team?view=ledger",{state:{entity:n}}):navigate("/all?q="+encodeURIComponent(n))}/>:<div className="th-void">暂无</div>}</div>
+          <header className="th-panel__head"><h2><Icon name="trend"/>{!focused&&session&&ledger?.entities.length?"活跃实体信号":"热门主题"}</h2><span className="th-code-tag">TOP {hot.length}</span></header>
+          <div className="th-panel__body">{hot.length?<Rank rows={hot} onPick={n=>personal&&!focused?navigate("/team?view=ledger",{state:{entity:n}}):navigate("/all?q="+encodeURIComponent(n))}/>:<div className="th-void">暂无</div>}</div>
         </section>
         <section className="ti-card th-panel th-radar-card">
           <header className="th-panel__head"><h2><Icon name="layers"/>7 日信源热度</h2><span className="th-code-tag">TOP {sources.length}</span></header>
           <div className="th-panel__body">{sources.length?<Rank rows={sources}/>:<div className="th-void">暂无</div>}</div>
         </section>
-        {session&&!!ledger?.events.length&&<section className="ti-card th-panel th-radar-card">
+        {!focused&&session&&!!ledger?.events.length&&<section className="ti-card th-panel th-radar-card">
           <header className="th-panel__head"><h2><Icon name="clock"/>最新产业事件</h2><Button variant="text" onClick={()=>navigate("/team?view=ledger")}>台账 →</Button></header>
           <ul className="th-events">{ledger.events.slice(0,5).map(e=><li key={e.record_key+e.event_key}>
             <div className="th-events__head"><span className="ti-tag ti-tag--brand">{e.category}</span><span>{e.status}</span></div>

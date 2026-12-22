@@ -4,6 +4,7 @@ import {AccountPanel,PersonalNav} from "../components/shell/Sidebar";
 import {sections} from "../components/shell/nav";
 import {useTeam} from "../features/intelligence/session";
 import {Button,Card,Icon,Input,request,stamp} from "../features/intelligence/ui";
+import {PackEditor,type Library} from "../features/intelligence/PackEditor";
 import {Quality} from "../features/intelligence/SourceOps";
 import {Discover,type Catalogue} from "../features/intelligence/Discover";
 import {Journal,type Watch} from "../features/intelligence/Journal";
@@ -19,7 +20,8 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
   const [params,setParams]=useSearchParams();
   const tab=Math.max(0,sections.findIndex(([key])=>key===params.get("view")));
   function go(i:number){setParams({view:sections[i][0]});}
-  const [sourceSub,setSourceSub]=useState<"discover"|"watches"|"quality">("discover");
+  const [sourceSub,setSourceSub]=useState<"packs"|"discover"|"watches"|"quality">("packs");
+  const [library,setLibrary]=useState<Library>({items:[],news:[]});
   const [search,setSearch]=useState("");
   const [wikiSub,setWikiSub]=useState<"wiki"|"graph">("wiki");
   const [watches,setWatches]=useState<Watch[]>([]);
@@ -28,7 +30,8 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
   const editor=initial.role==="editor";
   const refresh=useCallback(async()=>{
     try {
-      const [c,w]=await Promise.all([request<Catalogue>(token,"/pool"),request<Watch[]>(token,"/watches")]);
+      const [c,w,p]=await Promise.all([request<Catalogue>(token,"/pool"),request<Watch[]>(token,"/watches"),request<Library>(token,"/packs")]);
+      setLibrary(p);
       setCatalogue(c);setWatches(w);setReady(true);setStatus("");
     } catch {setStatus("工作台读取失败，请检查成员权限并重试。");}
   },[token]);
@@ -38,7 +41,7 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
     try {await request(token,"/watches/"+w.id+(share?"/share":""),share?"POST":"DELETE");await refresh();if(share)setStatus("已加入团队共享信源");}
     catch(e){setStatus((e as Error).message);}
   }
-  if(ready&&!params.has("view")&&!watches.length)return <Navigate to="/" replace/>;
+  if(ready&&!params.has("view")&&!watches.length&&!library.items.length)return <Navigate to="/" replace/>;
   function openSources(sub:"discover"|"watches"="discover"){setSourceSub(sub);go(1);setStatus("");}
   return <div className="th-work th-stack">
     <div className="o-mobile wide:hidden"><PersonalNav inWorkspace/><AccountPanel/></div>
@@ -46,14 +49,17 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
       {tab===4 ? <Reports token={token} initial={initial}/> :
         tab===2 ? <Industry token={token}/> :
         !ready ? <p aria-busy="true">加载中…</p> :
-        tab===0 ? <Overview token={token} watches={watches} onRefreshAll={refresh}/> :
+        tab===0 ? <Overview key={params.get("pack")} token={token} packs={library.items} watches={watches} onRefreshAll={refresh}/> :
         tab===1 ? <>
-          <div className="ti-segmented" role="group" aria-label="信源与监测视图">
+          <div className="ti-segmented bp-tabs" role="group" aria-label="信源与监测视图">
+            <button type="button" aria-pressed={sourceSub==="packs"} onClick={()=>setSourceSub("packs")}>信源包</button>
             <button type="button" aria-pressed={sourceSub==="discover"} onClick={()=>{setSearch("");setSourceSub("discover");}}>发现信源</button>
             <button type="button" aria-pressed={sourceSub==="watches"} onClick={()=>setSourceSub("watches")}>我的监测 · {watches.length}</button>
             <button type="button" aria-pressed={sourceSub==="quality"} onClick={()=>setSourceSub("quality")}>采集质量</button>
           </div>
-          {sourceSub==="quality"?<Quality token={token} search={q=>{setSearch(q);setSourceSub("discover");}}/>:sourceSub==="discover"
+          {sourceSub==="packs"?<PackEditor key={params.toString()} token={token} editor={editor} library={library} watches={watches}
+            catalogue={catalogue} article={params.get("article")??""} topic={(params.get("topic")??"").slice(0,80)}
+            refresh={refresh} monitor={id=>setParams({view:"mine",pack:id})}/>:sourceSub==="quality"?<Quality token={token} search={q=>{setSearch(q);setSourceSub("discover");}}/>:sourceSub==="discover"
             ? <Discover initialQuery={search} token={token} catalogue={catalogue} following={new Set(watches.flatMap(w=>w.source_id&&!w.terms?.length&&!w.exclusions?.length?[w.source_id]:[]))} editor={editor} onDone={()=>{void refresh();setSourceSub("watches");}}/>
             : <><div className="th-row"><h1 className="th-grow">我的监测</h1>{editor&&<Button variant="primary" icon="plus" onClick={()=>setSourceSub("discover")}>发现信源</Button>}</div>
               {!watches.length && <p className="th-hint">还没有关注内容。</p>}
@@ -85,8 +91,8 @@ export default function TeamPage() {
   return <div className="th-work th-gate">
     <Link to="/" className="ti-link">← 浏览公开动态</Link>
     <div className="th-wrap th-welcome"><div className="th-intro">
-      <span className="th-kicker"><Icon name="network"/>产业情报工作台</span>
-      <h1>追踪产业变化<br/><span>让判断有据可查</span></h1>
+      <span className="th-kicker"><Icon name="network"/>情报工作台</span>
+      <h1>跟踪关注的变化<br/><span>让判断有据可查</span></h1>
       <p>关注一个方向，或贴上一个网址。持续收集动态，把每次变化整理成有出处的专题档案。</p>
       <div className="th-row">{[["layers","多源订阅"],["history","变化追踪"],["file-text","团队研报"]].map(([icon,title])=><span key={title}><Icon name={icon}/>{title}</span>)}</div></div>
       <section className="ti-card ti-card--raised th-sign th-stack">
