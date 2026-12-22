@@ -24,6 +24,7 @@ test("guests see public metrics and members without watches land on the shared h
     requests.push(url.pathname);
     if(url.pathname==="/api/team/login")return {token:"fixture",account:{team:"量子团队",name:"编辑",role:"editor",budget:{remaining:300}}};
     if(req.headers.authorization!=="Bearer fixture"){res.statusCode=401;return {};}
+    if(url.pathname.endsWith("/packs"))return {items:[],news:[]};
     if(url.pathname.endsWith("/pool"))return {sources:[],providers:{}};
     if(url.pathname.endsWith("/watches"))return [];
     if(url.pathname.endsWith("/industry"))return {summary:{entities:1,events:2,documents:3},entities:[],events:[]};
@@ -91,6 +92,7 @@ test("team sign-out clears private data before another member signs in",async t=
     if(url.pathname.endsWith("/knowledge"))return {counts:[],analyzed:2,nodes:[{id:1,name:"芯片",kind:"产业主题",level:"多源线索",
       decision:reviewed?"跟进":null,finding:"来自两篇资料",next:"核实来源",history:[],links:[{target:"算力",count:1}],
       docs:[{id:"d1",title:"材料甲",related:["算力"],url:"https://example.org/a"},{id:"d2",title:"材料乙",related:[],url:"https://example.net/b"}]}]};
+    if(url.pathname.endsWith("/packs"))return {items:[],news:[]};
     if(url.pathname.endsWith("/pool")) return {sources:[{id:"pub",name:"产业观察",industries:["新能源"],topics:["电池"],interval_minutes:30}],providers:{yuanbao:true}};
     if(url.pathname.endsWith("/source-report"))return {rows:[{name:"固态电池",id:"one",kind:"topic",alert:"主题缺口",week:0,previous:0,publishers:0,described:0}],coverage:[]};
     if(url.pathname.endsWith("/discovery"))return {topics:[],candidates:[{id:"idea",name:"测试协会",topic:"芯片",reason:"技术更新",
@@ -126,6 +128,8 @@ test("team sign-out clears private data before another member signs in",async t=
   await expect(page.getByRole("group",{name:"情报范围"}).getByRole("link",{name:"全部动态"})).toHaveAttribute("href","/all");
   await expect(page.getByText("200条")).toBeVisible();
   await page.getByRole("link",{name:"信源与监测",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"我的信源包"})).toBeVisible();
+  await page.getByRole("button",{name:"发现信源",exact:true}).click();
   await expect(page.getByText("产业观察")).toBeVisible();
   await expect(page.getByRole("navigation",{name:"主导航"}).getByRole("link",{name:"信源与监测"})).toHaveAttribute("aria-current","page");
   await page.setViewportSize({width:768,height:960});
@@ -218,4 +222,53 @@ test("team sign-out clears private data before another member signs in",async t=
   await page.reload();await expect(page.getByRole("button",{name:"乙的专题"})).toBeVisible();
   await page.getByRole("button",{name:"退出团队"}).click();
   await page.reload();await expect(page.getByLabel("账号")).toBeVisible();
+});
+
+test("pack builder edits industry samples, supports no industry and verifies recommendations before saving",async t=>{
+  let reviewed=false;
+  const saved:Record<string,unknown>[]=[];
+  const api=fakeApi(async(url,res,req)=>{
+    const path=url.pathname;
+    if(path==="/api/team/login")return {token:"test",account:{team:"测试组",name:"成员",role:"editor",budget:{remaining:100}}};
+    if(path.endsWith("/pool"))return {sources:[{id:"s",name:"材料周报",industries:["新材料"],topics:["合金"],interval_minutes:30}],providers:{}};
+    if(path.endsWith("/watches"))return [];
+    if(path.endsWith("/packs")&&req.method==="GET")return {items:saved,news:[]};
+    if(path.endsWith("/discovery"))return {candidates:[]};
+    if(path.endsWith("/packs/recommend"))return [{id:"s",name:"材料周报",score:52,reason:"发文匹配 75 分（3/4）",entities:["合金"],examples:[],decision:"pending",review:"check"}];
+    if(path.endsWith("/candidates/check/review")){reviewed=true;return {decision:"approved"};}
+    if(path.endsWith("/packs")&&req.method==="POST"){
+      let body="";for await(const chunk of req)body+=chunk;
+      saved.push({...JSON.parse(body),id:"pack",version:1});return {id:"pack"};
+    }
+    if(path.endsWith("/pulse"))return {hours:Array(24).fill(0),week:0,sources:0,topics:[],ranking:[],latest:[]};
+    if(path.endsWith("/stream"))return {items:[],more:false};
+    if(path.endsWith("/industry"))return {summary:{entities:0,events:0},entities:[],events:[]};
+  });
+  const web=await startWebServer(api);
+  t.after(()=>web.stop());
+  const browser=await chromium.launch({channel:"chromium"});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  page.setDefaultTimeout(10000);
+  await visit(page,web.origin+"/team?view=sources");
+  await page.getByLabel("账号",{exact:true}).fill("editor");
+  await page.getByLabel("密码",{exact:true}).fill("example");
+  await page.getByText("进入工作区").click();
+  await page.getByLabel("筛选产业").fill("新材料");
+  await page.getByRole("button",{name:"自定义"}).click();
+  await expect(page.getByLabel("主题词（选填）")).toHaveValue("合金");
+  await page.getByRole("checkbox",{name:/材料周报/}).uncheck();
+  await page.getByLabel("产业（选填）").fill("");
+  await page.getByLabel("主题词（选填）").fill("钛合金，镁合金");
+  await page.getByText("仅按历史匹配").click();
+  await page.getByText("核验来源").click();
+  assert.equal(reviewed,false);
+  await page.getByText("已核对发布方和内容，确认通过").click();
+  await page.getByText("加入草稿").click();
+  assert.equal(reviewed,true);assert.equal(saved.length,0);
+  await page.getByText("保存并监测").click();
+  await expect(page.getByText("包 · 新材料")).toBeVisible();
+  assert.equal(saved[0]?.industry,null);
+  assert.deepEqual(saved[0]?.terms,["钛合金","镁合金"]);
+  assert.deepEqual(saved[0]?.sources,["s"]);
 });

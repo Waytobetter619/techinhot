@@ -101,23 +101,51 @@
 .th-dot--err {background:var(--ti-danger)}
 .th-dot--idle { background:var(--ink-4) }
 
-/* Keep the Techin UI palette intact. Use the logo violet for graphics,
-   the kit's higher-contrast text brand for labels and gold only for peaks. */
+/* Graphite shell, warm paper, and a restrained brass signal scale. */
 :root, :root[data-theme] {
-  --ti-bg-page:var(--ti-gray-50);
-  --th-gold:var(--ti-amber-500);
-  --th-priority:var(--ti-warning-text);
-  --th-priority-bg:var(--ti-warning-bg);
-  --th-glass-line:color-mix(in srgb,var(--ti-text-brand) 15%,transparent);
-  --th-glass:color-mix(in srgb,var(--ti-bg-surface) 80%,transparent);
-  --th-orbit:var(--ti-violet-500);
-  --th-halo:color-mix(in srgb,var(--ti-text-brand) 8%,transparent);
-  --th-chart:var(--th-orbit);
-  --th-wash:var(--ti-violet-100);
+  --ti-bg-page:#f5f5f2;
+  --ti-bg-surface:#fff;
+  --ti-bg-subtle:#faf9f6;
+  --ti-bg-muted:#ecebe7;
+  --ti-bg-hover:#f5f3ec;
+  --ti-bg-selected:#fff3d6;
+  --ti-border:#e5e4de;
+  --ti-border-strong:#ceccc2;
+  --ti-text-1:#191a1c;
+  --ti-text-2:#4d4f53;
+  --ti-text-3:#696965;
+  --ti-text-brand:#815709;
+  --ti-text-link:var(--ti-text-brand);
+  --ti-brand:#222326;
+  --ti-brand-hover:#383631;
+  --ti-brand-active:#574321;
+  --ti-brand-subtle:#fcf5e5;
+  --ti-brand-subtle-hover:#f9ebc7;
+  --ti-brand-border:#dfc693;
+  --ti-border-focus:#a47522;
+  --ti-text-on-brand:#fff;
+  --ti-ring:0 0 0 2px var(--ti-bg-surface),0 0 0 4px var(--ti-border-focus);
+  --ti-gradient-brand:linear-gradient(110deg,#242424,#121315);
+  --ti-gradient-brand-h:linear-gradient(90deg,#ad7627,#efd399);
+  --ti-gradient-text:linear-gradient(110deg,#80530d,#aa792a);
+  --ti-shadow-1:0 1px 3px rgb(35 29 9 / 5%);
+  --ti-shadow-2:0 6px 24px rgb(35 29 9 / 9%);
+  --ti-shadow-3:0 16px 56px rgb(35 29 9 / 16%);
+  --th-gold:#c39846;
+  --th-priority:var(--ti-text-brand);
+  --th-priority-bg:var(--ti-brand-subtle);
+  --th-glass-line:rgb(238 211 156 / 19%);
+  --th-glass:rgb(10 12 14 / 44%);
+  --th-orbit:#edcb83;
+  --th-halo:color-mix(in srgb,var(--th-gold) 12%,transparent);
+  --th-chart:#696862;
+  --th-wash:var(--ti-brand-subtle-hover);
+  --th-metal:linear-gradient(115deg,#f4dda9,#dcb365);
+  --th-carbon:#17191d;
   --note:var(--ti-text-3);
   --ok:var(--ti-success-text);
   --rank-1:var(--th-priority);
-  --rank-2:var(--ti-text-brand);
+  --rank-2:var(--ti-text-1);
   --rank-3:var(--ti-text-2);
   --rank-rest:var(--ti-text-3);
   --amber:var(--th-priority);
@@ -127,23 +155,52 @@
   --shadow-card:var(--ti-shadow-1);
 }
 :root[data-theme="dark"] {
-  --ti-bg-page:var(--ti-gray-800);
-  --ti-bg-surface:color-mix(in srgb,var(--ti-bg-page) 78%,var(--ti-gray-700));
-  --ti-bg-subtle:var(--ti-bg-page);
-  --ti-bg-hover:var(--ti-gray-700);
-  --ti-bg-selected:var(--ti-brand-subtle-hover);
-  --ti-border:color-mix(in srgb,var(--ti-gray-700) 76%,var(--ti-gray-600));
-  --ti-border-strong:var(--ti-gray-600);
-  --ti-text-3:var(--ti-gray-300);
-  --ti-text-brand:var(--ti-violet-300);
-  --ti-text-link:var(--ti-text-brand);
-  --th-gold:var(--ti-warning-text);
-  --th-orbit:var(--ti-violet-300);
-  --th-chart:var(--ti-violet-400);
-  --th-wash:var(--ti-brand-subtle-hover);
+  --ti-bg-page:#191a1c;
+  --ti-bg-surface:#232529;
+  --ti-bg-subtle:#202124;
+  --ti-bg-muted:#303134;
+  --ti-bg-hover:#363638;
+  --ti-bg-selected:#3d3321;
+  --ti-border:#383a3e;
+  --ti-border-strong:#55575c;
+  --ti-text-1:#f6f5f1;
+  --ti-text-2:#d4d2ca;
+  --ti-text-3:#b3b2ac;
+  --ti-text-brand:#efcb85;
+  --ti-brand:#eac47a;
+  --ti-brand-hover:#f3d99c;
+  --ti-brand-active:#e1ad56;
+  --ti-text-on-brand:#161616;
+  --ti-brand-subtle:#362f24;
+  --ti-brand-subtle-hover:#473a24;
+  --ti-brand-border:#705a35;
+  --ti-gradient-brand:var(--th-metal);
+  --ti-gradient-text:var(--th-metal);
+  --th-chart:#aaa69c;
   --accent-contrast:var(--ti-bg-page);
   --shadow-card:none;
 }
+.th-brand .ti-logo {--m1:currentColor;--m2:currentColor;--m3:currentColor;--bar:currentColor;--wm:currentColor;color:var(--ink)}
+.th-sidebar,.th-cmd,.bp-template:first-child {
+  --ink:#fffdf8;
+  --ink-2:#f2f1ea;
+  --ink-3:#d5d3cb;
+  --ink-4:#b1b1ae;
+  --accent:#efcd87;
+  --line:#303135;
+  --ti-bg-subtle:#222428;
+  --ti-bg-hover:#292b2e;
+  --th-priority:var(--accent);
+  --th-chart:var(--accent);
+  --th-wash:rgb(225 184 107 / 13%);
+  --th-gold:#ffcf72;
+  --ti-gradient-brand:var(--th-metal);
+  --ti-text-on-brand:#19170f;
+  color:var(--ink);
+}
+.th-sidebar {--sidebar:var(--th-carbon);--bg-sunk:#212328;--surface:#393a3c}
+.th-sidebar .o-account {color:var(--ink)}
+.th-sidebar .o-login:hover {background:#ffe5ad}
 .th-site {
   --radius-tile:var(--ti-r-diag-md);
   --radius-mark:var(--ti-r-sm);
@@ -198,12 +255,12 @@
 /* Live overview */
 .th-cmd {position:relative;isolation:isolate;overflow:hidden;border-radius:var(--radius-sheet);padding:22px 26px 24px;
   color:var(--ink);background:
-    radial-gradient(ellipse at 58% -35%,var(--th-wash) 5%,transparent 72%),
-    linear-gradient(221deg,var(--ti-brand-subtle),var(--surface) 68%);
+    radial-gradient(ellipse at 48% -44%,rgb(205 165 93 / 32%),transparent 68%),
+    linear-gradient(112deg,#191a1d,#232529 62%,#17191c);
   border:1px solid var(--th-glass-line);box-shadow:var(--ti-shadow-1)}
 .th-cmd::before {content:"";position:absolute;inset:0;pointer-events:none;
-  background:repeating-linear-gradient(110deg,var(--th-glass-line) 0 1px,transparent 1px 30px);
-  opacity:.19;mask-image:linear-gradient(90deg,transparent,currentColor 42%,transparent)}
+  background:radial-gradient(var(--th-glass-line) 1px,transparent 1px) 0 0 / 11px 11px;
+  opacity:.48;mask-image:linear-gradient(90deg,transparent,currentColor 42%,transparent)}
 .th-trace {position:absolute;top:2px;left:21%;width:39%;height:81px;color:var(--th-orbit);pointer-events:none;mask-image:linear-gradient(90deg,transparent,currentColor 24% 72%,transparent)}
 @media(max-width:1300px){.th-trace{display:none}}
 .th-cmd__top {position:relative;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:21px}
@@ -384,3 +441,58 @@
 .th-work progress {accent-color:var(--accent);max-width:100%;min-width:70px;height:10px}
 .th-work .th-entry {overflow-wrap:anywhere}
 .th-work input[type=file] {max-width:100%}
+
+/* Source pack builder */
+.bp-add {position:relative;z-index:1;display:inline-flex;align-items:center;color:var(--accent);font-size:13px;line-height:24px;font-weight:600}
+.bp-add:hover {text-decoration:underline}
+.th-site .bp-tabs {flex-wrap:wrap;width:fit-content;max-width:100%}
+.bp-studio > .th-row .ti-input {width:min(240px,100%)}
+.bp-presets {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}
+.bp-template,.bp-library,.bp-result {border:1px solid var(--line);background:var(--surface);border-radius:var(--radius-card);padding:18px;min-width:0}
+.bp-template {display:flex;flex-direction:column;gap:6px;position:relative;overflow:hidden}
+.bp-template::before {content:"";width:35px;height:4px;background:var(--ti-gradient-brand-h);transform:skewX(-20deg);margin-bottom:8px}
+.bp-template:first-child {background:linear-gradient(122deg,#17191c,#363128)}
+.bp-template:first-child h3 {color:var(--ink)}
+.bp-template:first-child .ti-btn--text {color:var(--accent)}
+.th-site .bp-template:first-child .ti-btn--primary {background:var(--th-metal);color:var(--th-carbon)}
+.bp-template small,.bp-template p,.bp-result p,.bp-selection button {font-size:13px;color:var(--ink-3)}
+.bp-template .th-row {margin-top:auto;padding-top:10px;gap:5px}
+.bp-template .ti-btn {padding-inline:10px}
+.bp-fields,.bp-columns {display:grid;grid-template-columns:minmax(0,1.8fr) minmax(280px,1fr);gap:20px;align-items:start}
+.bp-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+.bp-columns aside {position:sticky;top:18px}
+.bp-columns .ti-card {min-width:0}
+.bp-columns .ti-input {width:100%;min-width:0}
+.bp-columns .ti-btn {max-width:100%;height:auto;min-height:36px;white-space:normal}
+.bp-library > div + div {border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
+.bp-library button.th-grow {text-align:left;font-weight:600;cursor:pointer}
+.bp-selection,.bp-sources {display:grid;gap:8px;max-height:320px;overflow:auto}
+.bp-sources {grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}
+.th-work .bp-sources label,.bp-selection button {display:flex;gap:10px;align-items:center;cursor:pointer;background:var(--well);padding:12px;border:1px solid var(--line);border-radius:var(--radius-control);font-size:14px;min-width:0}
+.bp-sources label:has(:checked) {background:var(--ti-brand-subtle);border-color:var(--ti-brand-border)}
+.bp-sources small {display:block;color:var(--ink-4);font-size:12px}
+.bp-selection button {justify-content:space-between;text-align:left}
+.bp-result {display:grid;gap:10px;background:var(--well)}
+.bp-result strong {color:var(--accent);font:700 21px var(--ti-font-num)}
+.bp-result .ti-link {font-size:13px;white-space:normal}
+.bp-result .ti-btn {justify-self:start}
+.bp-studio [role=alert] {color:var(--ti-danger-text)}
+@media (max-width:900px){
+  .bp-fields,.bp-columns {grid-template-columns:minmax(0,1fr);gap:14px}
+  .bp-columns aside {position:static}
+  .bp-presets {display:flex;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:6px}
+  .bp-template {flex:0 0 min(240px,88%);scroll-snap-align:start}
+  .bp-add {min-width:28px;min-height:36px;justify-content:center}
+  .th-site .bp-tabs button {padding-inline:8px}
+}
+
+.th-cmd .th-tele strong {color:var(--ink)}
+.ti-btn--accent,.ti-tag--solid {color:var(--ti-text-on-brand)}
+.bp-capture {border:1px solid var(--ti-brand-border);background:var(--ti-brand-subtle);padding:20px;border-radius:var(--radius-card)}
+.bp-capture select {max-width:100%;width:auto;min-width:0}
+.bp-error {color:var(--ti-danger-text)}
+.bp-recommendations:not([hidden]) {display:grid;gap:12px;max-height:560px;overflow:auto}
+.bp-template:first-child .ti-btn--text:hover {background:var(--th-wash)}
+.bp-studio .th-option {display:flex;align-items:center;gap:8px;font-size:14px}
+.bp-review {margin:auto;width:min(540px,94vw);max-height:85dvh;overflow:auto;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-card);padding:24px}
+.bp-review::backdrop {background:rgb(12 13 15 / 54%)}

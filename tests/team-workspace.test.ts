@@ -22,7 +22,7 @@ import {paidRequest,ProviderRejectedError} from "@aihot/backend/providers/receip
 const app=await buildApp();
 if (!ADMIN) registerTeams(app);
 config.devAdmin=null;
-config.adminPassword="team-integration-example-password";
+config.adminPassword=randomUUID();
 const login=await passwordLogin(config.adminPassword,"/admin","fixture");
 const cookie=SESSION_COOKIE+"="+login.token;
 const csrf=(await app.inject({url:"/api/admin/me",headers:{cookie}})).json().csrf;
@@ -711,4 +711,62 @@ test("industry ledger honors embargo, edits without revision increments, and imm
   await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${id}`;
   assert.equal((await read()).summary.entities,0);
   assert.equal((await structureIndustry())?.removed,1);
+});
+
+test("personal source packs gate recommendations, isolate members and deliver current evidence",async()=>{
+  const a=await createTeam("专题甲",0),b=await createTeam("专题乙",0);
+  const reader=await provision(a.id,"只读","reader");
+  const path="/api/team/packs",source="pack-observer";
+  await sql`INSERT INTO sources(id,name,kind,config) VALUES (${source},'实证观察','rss','{}')`;
+  for(const [i,title] of ["OpenAI 发布 NovaX 可穿戴设备","OpenAI 发布 NovaY 可穿戴设备","OpenAI 发布 NovaZ"].entries()){
+    const id=source+i,url="https://example.org/pack/"+i;
+    await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at)
+      VALUES(${id},${source},${id},${url},${title},now(),now())`;
+    await sql`INSERT INTO publications(article_id,title,source_id,channel,url,discovered_at,timeline_at,published_at,sort_at,eligible,selected,visible_after)
+      VALUES(${id},${title},${source},'news',${url},now(),now(),now(),now(),true,true,now()-interval '1 minute')`;
+  }
+  const draft={name:"可穿戴专题",industry:null,terms:["可穿戴设备"],sources:[source],watches:[],articles:[]};
+  const suggest=async()=>{
+    const res=await req(a.headers,path+"/recommend","POST",{terms:draft.terms});
+    assert.equal(res.statusCode,200,res.body);
+    return res.json().find((r:{id:string})=>r.id===source);
+  };
+  assert.equal((await suggest()).relation,null);
+  await structureIndustry();
+  const r=await suggest();
+  assert.equal(r.match,67);assert.equal(r.relation,100);assert.ok(r.entities.includes("OpenAI"));
+  assert.equal(r.decision,"pending");
+  assert.equal((await req(a.headers,path,"POST",draft)).statusCode,409);
+  assert.equal((await req({authorization:"Bearer "+reader.token},path,"POST",draft)).statusCode,403);
+  assert.equal((await req(a.headers,"/api/team/candidates/"+r.review+"/review","POST",{decision:"approved",confirmed:true,sourceId:source})).statusCode,200);
+  assert.deepEqual((await req(a.headers,path)).json().items,[]);
+  const create=await req(a.headers,path,"POST",draft);
+  assert.equal(create.statusCode,200,create.body);
+  const {id,version}=create.json();
+  const hits=async(t:typeof a)=>(await req(t.headers,"/api/team/stream?watch="+id)).json().items;
+  assert.equal((await hits(a)).length,2);
+  assert.equal((await req(a.headers,"/api/team/pulse?watch="+id)).json().week,2);
+  assert.deepEqual(await hits(b),[]);
+  assert.equal((await req(b.headers,path+"/"+id,"PATCH",{pack:draft,version})).statusCode,409);
+  assert.deepEqual((await req(b.headers,path)).json().items,[]);
+  const broad=await req(a.headers,path,"POST",{...draft,industry:"测试领域",full_feed:true});
+  assert.equal(broad.statusCode,200,broad.body);
+  assert.equal((await req(a.headers,"/api/team/stream?watch="+broad.json().id)).json().items.length,3);
+  const keyword=await req(a.headers,path,"POST",{...draft,sources:[]});
+  assert.equal((await req(a.headers,"/api/team/stream?watch="+keyword.json().id)).json().items.length,2);
+  const [privateWatch]=await sql`INSERT INTO member_watches(member_id,kind,watch_key,name,plan)
+    VALUES(${a.memberId},'address','example','个人网址','{}') RETURNING id`;
+  const personal={...draft,terms:[],sources:[],watches:[privateWatch!.id]};
+  assert.equal((await req(b.headers,path,"POST",personal)).statusCode,409);
+  assert.equal((await req(a.headers,path,"POST",personal)).statusCode,200);
+  const pin={...draft,terms:[],sources:[],articles:[source+"2"]};
+  assert.equal((await req(a.headers,path+"/"+id,"PATCH",{pack:pin,version})).statusCode,200);
+  assert.equal((await req(a.headers,path+"/"+id,"PATCH",{pack:draft,version})).statusCode,409);
+  assert.equal((await hits(a)).length,1);
+  assert.equal((await req(a.headers,path)).json().news[0].title,"OpenAI 发布 NovaZ");
+  await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${source+"2"}`;
+  assert.deepEqual(await hits(a),[]);
+  assert.deepEqual((await req(a.headers,path)).json().news,[]);
+  assert.equal((await suggest()).total,2);
+  assert.equal((await req(a.headers,path+"/"+id,"DELETE",{version:2})).statusCode,200);
 });

@@ -22,3 +22,20 @@ export function recentKnowledge() {
   return sql<PublicItem[]>`SELECT * FROM (${publicKnowledge()}) docs
     WHERE published >= now()-interval '90 days' ORDER BY published DESC,article_id LIMIT 3000`;
 }
+
+export type Doc={source_id:string;article_id:string;title:string;summary:string;tags:string[];
+  entities:{key:string;name:string;aliases:string[]}[]};
+export function sourceHistory(industryVersion:string){
+  return sql<Doc[]>`WITH latest AS (
+    SELECT DISTINCT ON (source_id,url) * FROM (${publicKnowledge()}) k
+    WHERE published BETWEEN now()-interval '90 days' AND now()
+    ORDER BY source_id,url,published DESC,article_id
+  ), sample AS (
+    SELECT *,row_number() OVER (PARTITION BY source_id ORDER BY published DESC,article_id) AS rn FROM latest
+  ) SELECT s.source_id,s.article_id,s.title,s.summary,s.tags,
+    coalesce((SELECT json_agg(json_build_object('key',e.entity_key,'name',e.name,'aliases',e.aliases))
+      FROM industry_documents d JOIN industry_entities e USING(record_key)
+      WHERE d.record_key='p:'||s.article_id AND d.article_id=s.article_id AND d.digest=s.digest
+        AND d.extractor=${industryVersion} AND d.revision=p.revision),'[]') AS entities
+    FROM sample s JOIN publications p USING(article_id) WHERE s.rn<=100 ORDER BY s.rn,s.source_id`;
+}
