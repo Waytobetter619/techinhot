@@ -1,3 +1,4 @@
+import {TraceTimeline,type Chain} from "./TraceTimeline";
 import { useEffect,useState } from "react";
 import {useLocation} from "react-router";
 import { Button,Card,Input,request,stamp } from "./ui";
@@ -39,6 +40,7 @@ export function Industry({token}:{token:string}){
   return <>
     <div className="th-row"><h1 className="th-grow">产业台账</h1>
       <Button onClick={()=>reload(n=>n+1)}>刷新台账</Button></div>
+    <PublicTraces token={token}/>
     <section className="ti-card ti-card--pad th-stack">
       <Input aria-label="查找实体或别名" placeholder="输入企业、技术、产品或别名，如 CATL" value={filters.q}
         maxLength={120} onChange={e=>change({q:e.target.value})}/>
@@ -82,4 +84,25 @@ export function Industry({token}:{token:string}){
       <span>{offset+1} – {Math.min(total,offset+25)} / {total}</span>
       <Button disabled={offset+25>=total} onClick={()=>page(offset+25)}>下一页</Button></div>}
   </>;
+}
+
+function PublicTraces({token}:{token:string}){
+  const [open,toggle]=useState(false),[page,go]=useState(1);
+  const [result,set]=useState<{chains:Chain[];hasMore:boolean}>(),[error,fail]=useState("");
+  useEffect(()=>{
+    if(!open)return;
+    let active=true;set(undefined);fail("");
+    request<{chains:Chain[];hasMore:boolean}>(token,"/industry/traces?page="+page)
+      .then(r=>{if(active)set(r);}).catch(()=>{if(active)fail("读取失败，请重新展开。");});
+    return ()=>{active=false;};
+  },[open,page,token]);
+  return <details className="ti-card ti-card--pad" onToggle={e=>toggle(e.currentTarget.open)}>
+    <summary className="cursor-pointer">跨渠道研判 · 论文、GitHub 与公开报道</summary>
+    {open&&<div className="th-stack">
+      {error||(!result?"正在读取…":!result.chains.length?"本页公开报道暂无三渠道证据链。":null)}
+      {result?.chains.map(c=><TraceTimeline key={c.origin+c.repo} chain={c}/>)}
+      <div className="th-row">{page>1&&<Button onClick={()=>go(page-1)}>上一页</Button>}
+        {result?.hasMore&&<Button onClick={()=>go(page+1)}>下一页</Button>}</div>
+    </div>}
+  </details>;
 }

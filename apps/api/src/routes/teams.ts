@@ -1,3 +1,4 @@
+import { traces } from "@aihot/backend/research/traces";
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance,FastifyRequest,FastifyReply } from "fastify";
 import { z } from "zod";
@@ -72,6 +73,11 @@ export function registerTeams(app:FastifyInstance) {
     await logoutMember(req.headers.authorization);
     return {ok:true};
   });
+  app.get("/api/team/industry/traces",teamRoute(async(_m,req)=>{
+    const {page}=z.object({page:z.coerce.number().int().positive().max(100000).default(1)}).parse(req.query);
+    const result=await traces({visible:true,page});
+    return {chains:result.rows.flatMap(r=>r.chains),hasMore:result.hasMore};
+  }));
   app.get("/api/team/industry",teamRoute((m,req)=>industryLedger(m.id,industryQuery.parse(req.query))));
   app.get("/api/team/knowledge",teamRoute(m=>dashboard(m.team_id)));
   app.post("/api/team/knowledge/review",teamRoute((m,req)=>review(m,reviewInput.parse(req.body))));

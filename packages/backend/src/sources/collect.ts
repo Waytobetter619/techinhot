@@ -43,6 +43,7 @@ export interface StoredDetail {
   excerpt: string | null;
   body_status: string;
   rules: string | null;
+  has_citations?: boolean;
 }
 
 /** What material under these identities already has, whichever source stored it. */
@@ -50,7 +51,7 @@ export async function storedDetails(identities: string[]): Promise<Map<string, S
   if (identities.length === 0) return new Map();
   // One array parameter: a long listing would exceed the query's parameter limit.
   const rows = await sql<StoredDetail[]>`SELECT identity_key, source_id, title, published_at, publication_time, excerpt, body_status,
-    raw->'collectionDetail'->>'rules' AS rules
+    raw->'collectionDetail'->>'rules' AS rules, raw?'citations' AS has_citations
     FROM articles WHERE identity_key = ANY(${identities}::text[])`;
   return new Map(rows.map((r) => [r.identity_key, r]));
 }
@@ -251,7 +252,7 @@ export async function enrichDetails(candidates: CollectionCandidate[], source: S
   return reads;
 }
 
-async function store(sourceId: string, candidates: CollectionCandidate[], backfill: string | null) {
+async function store(sourceId: string, candidates: CollectionCandidate[], backfill: string | null, rss?: Map<string, StoredDetail>) {
   let created = 0;
   let revised = 0;
   for (const c of candidates) {
@@ -266,6 +267,13 @@ async function store(sourceId: string, candidates: CollectionCandidate[], backfi
     }
     // A successful page with no matching field is complete too. Otherwise an undated article at
     // the front of a listing would consume the detail budget forever and strand the remaining ones.
+    // A feed may correct the links without changing the title or the displayed text.
+    if (rss && !res.created && sourceId !== "rss-latent-space" && c.raw) {
+      const refs = (c.raw as {citations?: unknown}).citations;
+      if (refs) await sql`UPDATE articles SET raw=jsonb_set(coalesce(raw,'{}'::jsonb),'{citations}',${sql.json(refs as never)})
+        WHERE id=${res.articleId} AND source_id=${sourceId} AND raw->'citations' IS DISTINCT FROM ${sql.json(refs as never)}`;
+      else if (rss.get(c.identityKey!)?.has_citations) await sql`UPDATE articles SET raw=raw-'citations' WHERE id=${res.articleId} AND source_id=${sourceId} AND raw?'citations'`;
+    }
     if (sourceId === "rss-latent-space" && !res.created) {
       const meta = (c.raw as {latent?: unknown} | null)?.latent;
       if (meta) await sql`UPDATE articles SET raw = jsonb_set(CASE WHEN jsonb_typeof(raw)='object' THEN raw ELSE '{}'::jsonb END, '{latent}', ${sql.json(meta as never)})
@@ -399,7 +407,7 @@ export async function collectSource(sourceId: string, opts: { force?: boolean; x
     if (found) { nextCursor.detailDatedOut = datedOut; nextCursor.detailRetries = reads.retries; }
     if (!d || !Object.keys(nextCursor.detailDatedOut ?? {}).length) delete nextCursor.detailDatedOut;
     if (!d || !Object.keys(nextCursor.detailRetries ?? {}).length) delete nextCursor.detailRetries;
-    const stored = await store(sourceId, candidates, firstImport ? "first-import" : null);
+    const stored = await store(sourceId, candidates, firstImport ? "first-import" : null, source.kind==="rss"?known:undefined);
     ({ created, revised } = stored);
     for (const id of await fillScheduledPublications(sourceId)) await queueProcessing(id);
 

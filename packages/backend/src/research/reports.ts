@@ -12,7 +12,7 @@ import { observeCareers } from "./careers.ts";
 import { companyRelations, findCompany, techinTimeline, webAddress, type ChannelResult } from "./techin.ts";
 
 const DAY = 86400000;
-export const researchInput = z.object({ topic: z.string().trim().min(2).max(120), repo: z.string().trim().regex(repoPattern).optional(), origin:z.string().regex(/^(story|official|patent|paper)\/[\w.-]+$/).max(180).optional() });
+export const researchInput = z.object({ topic: z.string().trim().min(2).max(120), repo: z.string().trim().regex(repoPattern).optional(), origin:z.string().regex(/^(story|official|patent|paper|trace)\/[\w.-]+$/).max(180).optional() });
 export type ResearchJob = z.infer<typeof researchInput> & { kind: "research"; id: string; actor: string; team?:{id:string;memberId:string;sourceIds:string[]} };
 
 export async function createResearch(job: ResearchJob, now = new Date(), providers = { techinTimeline, publicSignals }) {

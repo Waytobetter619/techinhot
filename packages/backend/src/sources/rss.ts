@@ -10,7 +10,7 @@ import { sha256, stableJson } from "../lib/ids.ts";
 import { normalizeUrl } from "../lib/url.ts";
 import { isVideoPageUrl } from "../lib/video-url.ts";
 import { FetchError, type Candidate, type SourceRow } from "./types.ts";
-import { latentReferences } from "./references.ts";
+import { latentReferences, rssCitations } from "./references.ts";
 import { readsWhole } from "./uses.ts";
 
 const parser = new XMLParser({
@@ -239,7 +239,7 @@ async function readFeed(source: SourceRow, opts: { force?: boolean }, read: type
         ...(videoExcerpt ? { excerpt: videoExcerpt } : {}),
         media: media.slice(0, 6),
         categories: latent ? [...categories, "latent:" + latent.section] : categories,
-        raw: { guid: guid || null, ...(latent ? { latent } : {}) },
+        raw: { guid: guid || null, ...(latent ? { latent } : rssCitations(contentEncoded || description)) },
       });
     }
     return { candidates: out, validator, notModified: false };
@@ -272,7 +272,7 @@ async function readFeed(source: SourceRow, opts: { force?: boolean }, read: type
         ...(videoExcerpt ? { excerpt: videoExcerpt } : {}),
         media: bodyHtmlRaw ? imagesFrom(bodyHtmlRaw, entryUrl) : [],
         categories: arr(e.category).map((c: any) => c?.["@term"] ?? text(c)).filter(Boolean),
-        raw: { id: text(e.id) || null },
+        raw: { id: text(e.id) || null, ...rssCitations(text(e.content) || text(e.summary)) },
       });
     }
     return { candidates: out, validator, notModified: false };

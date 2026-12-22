@@ -99,7 +99,7 @@ test("Latent Space classifies entries and extracts distinct paper and repository
     {section:"news",papers:["2612.29384"],repositories:["org/repo"]},
     {section:"podcast",papers:[],repositories:[]},{section:"article",papers:[],repositories:[]},
   ]);
-  assert.deepEqual((await read("/latent"))[0]!.raw,{guid:null});
+  assert.deepEqual((await read("/latent"))[0]!.raw,{guid:null,citations:{papers:["2612.29384"],repositories:["org/repo"]}});
 });
 
 

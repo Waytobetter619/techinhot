@@ -18,6 +18,10 @@ export function latentReferences(url: string, title: string, guid: string, categ
   if (!page || !/^https?:$/.test(page.protocol) || !/^(www\.)?latent\.space$/i.test(page.hostname)) return;
   const section = /^\/p\/ainews-/i.test(page.pathname) || /^\[ainews\]/i.test(title) || categories.some(c=>/^ainews:/i.test(c))
     ? "news" : guid.includes(":pod_ep_") || categories.some(c=>/^podcast\b/i.test(c)) ? "podcast" : "article";
+  return {section,...citationLinks(html)};
+}
+
+export function citationLinks(html:string){
   const papers = new Set<string>(), repositories = new Set<string>();
   for (const match of html.matchAll(/(?:^|[\s>"'(])(?:https?:\/\/)?(?:www\.)?(?:arxiv\.org\/(?:abs|pdf)|alphaxiv\.org\/(?:abs|overview))\/(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?(?=$|[?#/<\s"'),;]|\.(?!\w))/gi)) {
     papers.add(match[1]!);
@@ -28,5 +32,11 @@ export function latentReferences(url: string, title: string, guid: string, categ
     if (repo.safeParse(value).success) repositories.add(value);
     if (repositories.size===100) break;
   }
-  return {section, papers:[...papers], repositories:[...repositories]};
+  return {papers:[...papers], repositories:[...repositories]};
+}
+
+export function rssCitations(text:string){
+  if(!/arxiv\.org|github\.com/i.test(text))return {};
+  const refs=citationLinks(text);
+  return refs.papers.length||refs.repositories.length?{citations:refs}:{};
 }

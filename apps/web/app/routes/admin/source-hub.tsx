@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { useAdminAction } from "../../features/admin/action";
+import { TraceTimeline,type Chain } from "../../features/intelligence/TraceTimeline";
 import { Form, Link, isRouteErrorResponse, useLocation, useSearchParams } from "react-router";
 import { SITE } from "@aihot/site";
 import type { Route } from "./+types/source-hub";
@@ -35,7 +38,8 @@ interface Reference {
   observedAt:string|null; codeStatus:string|null; papers:string[]; repositories:string[];
 }
 const sections:Record<string,string>={news:"Latent Space · AI News",podcast:"Latent Space · 播客",article:"Latent Space · 文章",alphaxiv:"alphaXiv · 热门论文"};
-const views = { references:"采集证据", sessions:"渠道授权", economy:"信源贡献", outcomes:"预警回测", canaries: "字段巡检", "paper-github": "跨渠道弱信号预警", metrics: "七日指标", sources: "信源主档", "sync-logs": "同步记录", costs: "成本明细" } as const;
+type Trace={id:string;title:string;source:string;url:string;at:string;digest:string;papers:string[];repositories:string[];chains:Chain[]};
+const views = { traces:"跨渠道研判", references:"采集证据", sessions:"渠道授权", economy:"信源贡献", outcomes:"预警回测", canaries: "字段巡检", "paper-github": "跨渠道弱信号预警", metrics: "七日指标", sources: "信源主档", "sync-logs": "同步记录", costs: "成本明细" } as const;
 type View = keyof typeof views;
 const statusLabels: Record<string, string> = {
   active: "启用", paused: "暂停", error: "异常", success: "成功", partial: "部分成功", failed: "失败",
@@ -55,6 +59,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   }
   const read = <T,>(list: View) => adminGet<Page<T>>(request, `/api/admin/source-hub/${list}?${query}`);
   switch (search.get("view")) {
+    case "traces": return {view:"traces" as const,...await read<Trace>("traces")};
     case "references": {
       const channel = search.get("channel");
       if (channel) query.set("channel", channel);
@@ -91,6 +96,10 @@ function Status({ value }: { value: string }) {
 
 function Results(data: Route.ComponentProps["loaderData"]) {
   switch (data.view) {
+    case "traces": return <div className="divide-y divide-line">
+      {data.rows.map(row=><TraceCard key={row.digest} row={row}/>)}
+      {!data.rows.length&&<p className="p-5">尚无明确引用论文的资讯。</p>}
+    </div>;
     case "references": return <DataTable rows={data.rows} rowKey={r=>r.id} empty="暂无采集证据，请检查对应信源的采集状态" columns={[
       {key:"source",label:"来源 / 栏目",render:r=><div>{sections[r.section] ?? "未识别"}{r.rank && <div>采集时第 {r.rank} 位 · <Time at={r.observedAt}/></div>}</div>},
       {key:"title",label:"原文 / 发表时间",render:r=><div className="max-w-sm whitespace-normal"><a className="text-accent" href={r.url} target="_blank" rel="noreferrer">{r.title}</a><div><Time at={r.published_at}/></div></div>},
@@ -188,7 +197,7 @@ export default function SourceHub({ loaderData }: Route.ComponentProps) {
         <Link to="?view=references">全部</Link><Link to="?view=references&channel=latent">Latent Space</Link>
         <Link to="?view=references&channel=alphaxiv">alphaXiv</Link>
       </div>}
-      {loaderData.view !== "references" && loaderData.view !== "paper-github" && loaderData.view !== "canaries" && loaderData.view !== "outcomes" && loaderData.view !== "economy" && loaderData.view !== "sessions" && <Form method="get" className="flex flex-wrap items-center gap-2">
+      {loaderData.view !== "traces" && loaderData.view !== "references" && loaderData.view !== "paper-github" && loaderData.view !== "canaries" && loaderData.view !== "outcomes" && loaderData.view !== "economy" && loaderData.view !== "sessions" && <Form method="get" className="flex flex-wrap items-center gap-2">
         <input type="hidden" name="view" value={loaderData.view} />
         <Input key={sourceId ?? ""} className="!w-36" name="sourceId" aria-label="信源 ID" placeholder="信源 ID" type="number" min="1" step="1" defaultValue={sourceId ?? ""} />
         <Button type="submit">筛选</Button>
@@ -197,6 +206,7 @@ export default function SourceHub({ loaderData }: Route.ComponentProps) {
     </div>
     {loaderData.view === "references" && <p className="mb-4 text-sm text-ink-2">同一篇文章中的论文和仓库分别列出，未确认对应关系。推荐仓库不自动启用，转载与热榜不重复计入跨渠道预警。</p>}
     {loaderData.view === "paper-github" && <p className="mb-4 text-sm text-ink-2">同一项目至少两个渠道的近七日数量高于各自前四周周均值时触发。专利按标题中的监测词与申请号计数，论文按本站收录的仓库引用计数，GitHub 按默认分支提交计数。</p>}
+    {loaderData.view==="traces"&&<p className="mb-4 text-sm text-ink-2">只展示引用了论文的资讯。同篇提及的仓库须核验后才会建立关联。已存在的论文与 GitHub 预警会自动与报道中的确切标识匹配。</p>}
     <Card pad={false}><Results {...loaderData} /></Card>
     <Pager page={loaderData.page} hasMore={loaderData.hasMore} />
   </AdminPage>;
@@ -209,4 +219,37 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
     <p role="alert" className="mb-3 text-ink-2">{invalid ? "筛选条件无效，请重新选择信源或页码。" : "暂时无法读取信源中心数据。"}</p>
     <ButtonLink to={invalid ? "/admin/source-hub" : location.pathname + location.search}>{invalid ? "重置筛选" : "重试"}</ButtonLink>
   </Card></AdminPage>;
+}
+
+function TraceCard({row:r}:{row:Trace}){
+  const [paper,setPaper]=useState(""),[repo,setRepo]=useState("");
+  const {run,busy}=useAdminAction();
+  const done=r.chains.some(c=>c.repo===repo&&c.paper===paper);
+  return <section className="grid gap-3 p-5">
+    <div className="flex flex-wrap items-center gap-3 text-sm"><Badge tone={r.chains.length?"ok":"muted"}>
+      {r.chains.length?r.chains.length+" 条证据链":"待核验"}</Badge>{r.source} · <Time at={r.at}/>
+      <span>{r.papers.length} 篇论文 · {r.repositories.length} 个仓库线索</span>
+    </div>
+    <a className="text-base font-semibold hover:underline" target="_blank" rel="noreferrer" href={r.url}>{r.title} ↗</a>
+    {r.chains.map(c=><div className="grid gap-2" key={c.origin+c.repo}>
+      <TraceTimeline chain={c}/>
+      <Link className="text-accent" to={"/admin/research?"+new URLSearchParams({topic:c.repo,repo:c.repo,origin:c.origin})}>携带三条原始证据进入研究报告 →</Link>
+    </div>)}
+    {!r.repositories.length?<div className="flex flex-wrap gap-3 text-sm">缺少仓库引用
+      {r.papers.map(id=><a key={id} className="text-accent" href={"https://arxiv.org/abs/"+id} target="_blank" rel="noreferrer">{id} ↗</a>)}</div>:
+    <details>
+      <summary className="cursor-pointer text-sm text-accent">逐项核验论文和仓库</summary>
+      <p className="my-3 text-sm text-ink-2">先阅读原文并选择一对标识。确认后仅查询该论文摘要页和截至报道时的 GitHub 提交，不启动持续采集。</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <select className="max-w-full rounded-control border border-line bg-surface p-2" aria-label="要核验的论文" value={paper} onChange={e=>setPaper(e.target.value)}>
+          <option value="">选择论文</option>{r.papers.map(id=><option key={id}>{id}</option>)}</select>
+        {paper&&<a href={"https://arxiv.org/abs/"+paper} target="_blank" rel="noreferrer" className="text-accent">论文 ↗</a>}
+        <select className="max-w-full rounded-control border border-line bg-surface p-2" aria-label="要核验的仓库" value={repo} onChange={e=>setRepo(e.target.value)}>
+          <option value="">选择仓库</option>{r.repositories.map(id=><option key={id}>{id}</option>)}</select>
+        {repo&&<a href={"https://github.com/"+repo} target="_blank" rel="noreferrer" className="text-accent">仓库 ↗</a>}
+        <Button disabled={busy||!paper||!repo||done} onClick={()=>void run("POST","/api/admin/source-hub/traces",
+          {id:r.id,digest:r.digest,paper,repo,confirmed:true})}>{done?"已有证据链":busy?"核对中…":"确认并核对公开证据"}</Button>
+      </div>
+    </details>}
+  </section>;
 }

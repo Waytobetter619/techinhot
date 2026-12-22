@@ -7,7 +7,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { AdminSourceUpdate } from "@aihot/contracts/admin";
 import { actorOf } from "@aihot/backend/admin/auth";
 import { navCounts } from "@aihot/backend/admin/navigation";
-import { listAudit } from "@aihot/backend/audit";
+import { Conflict,listAudit } from "@aihot/backend/audit";
 import { importSelectBenchRun, listSelectBenchRuns, selectBenchRun } from "@aihot/backend/admin/selectbench";
 import { modelsOverview, switchModel } from "@aihot/backend/admin/models";
 import { contentChain, overrideFields, rerun, searchContent, setSeoIndexed, setVisibility } from "@aihot/backend/admin/content";
@@ -21,6 +21,7 @@ import { compareReports, relatedEvidence } from "@aihot/backend/research/compare
 import { listEditions, copyEdition } from "@aihot/backend/research/editions";
 import { exportFeishu } from "@aihot/backend/research/delivery";
 import { reportWord } from "@aihot/backend/research/word";
+import { traces,traceInput,verifyTrace } from "@aihot/backend/research/traces";
 import { readRadar } from "@aihot/backend/research/radar";
 import { randomUUID } from "node:crypto";
 import { readReport, recentReports, researchInput, editInput, reviseReport } from "@aihot/backend/research/reports";
@@ -111,6 +112,14 @@ export function registerAdmin(app: FastifyInstance) {
   app.post("/api/admin/sources/:id/preview", adminHandler(async (req, reply) => orNotFound(req, reply, await previewStoredSource(param(req, "id")))));
   app.post("/api/admin/sources/:id/fetch", adminHandler(async (req, reply, admin) => orNotFound(req, reply, await fetchNow(param(req, "id"), actorOf(admin)))));
 
+  app.get("/api/admin/source-hub/traces",adminHandler(async req=>{
+    const {page}=z.object({page:z.coerce.number().int().positive().max(100000).default(1)}).parse(req.query);
+    return traces({page});
+  }));
+  app.post("/api/admin/source-hub/traces",adminHandler((req,_reply,admin)=>{
+    if(process.env.COLLECT_ENABLED!=="true")throw new Conflict("管理员尚未启用采集");
+    return verifyTrace(traceInput.parse(body(req)),actorOf(admin));
+  }));
   for (const list of sourceHubLists) {
     app.get(`/api/admin/source-hub/${list}`, adminHandler(async (req) => listSourceHub(list, req.query)));
   }

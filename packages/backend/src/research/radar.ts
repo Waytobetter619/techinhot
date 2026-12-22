@@ -1,3 +1,4 @@
+import { traceEvidence } from "./traces.ts";
 import { sql } from "../db.ts";
 import { latestHotRanking } from "../publication/hot.ts";
 import { webAddress, type Evidence } from "./techin.ts";
@@ -20,6 +21,7 @@ export async function originalEvidence(origin:string,repo?:string):Promise<Evide
     return entry && entry.representativeUrl ? [{channel:"热点事件",title:entry.title,at:entry.latestAt,reference:entry.representativeSource ?? id,url:webAddress(entry.representativeUrl)}] : [];
   }
   if (!repo) return [];
+  if(kind==="trace")return traceEvidence(id,repo);
   if (kind==="official") {
     const [r]=await sql`SELECT channels FROM official_signal_alerts WHERE repo=${repo} AND fingerprint=${id}`;
     return (r?.channels ?? []).map((c:{latest:Evidence})=>c.latest);
