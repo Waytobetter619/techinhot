@@ -300,16 +300,16 @@ function ProjectReview({chain:c}:{chain:Chain}){
 }
 
 type Methods={profiles:number;rows:{id:string;version:string;paper:string;paperTitle:string;repo:string;sha:string;title:string;
-  url:string;relation:string;decision:string;quote:string;reason:string;score:number;snippet:string;hints:string[]}[]};
+  url:string;relation:string;decision:string;quote:string;reason:string;score:number;snippet:string;hints:string[];verification:null|{model:string;receipt:number;secondReceipt?:number;paperQuote:string;policy:string;at:string;snapshot:string}}[]};
 
 function MethodPanel({profiles,rows}:Methods){
   const {run,busy}=useAdminAction();
   const {revalidate}=useRevalidator();
   const [job,start]=useState(""),[message,show]=useState(""),[query,search]=useState("");
-  const [filter,select]=useState("pending"),[limit,more]=useState(8);
+  const [filter,select]=useState("pending"),[limit,more]=useState(8),[relation,choose]=useState("");
   const path="/api/admin/source-hub/methods";
-  const list=rows.filter(r=>(!filter||r.decision===filter)&&
-    (r.url+" "+r.title).toLowerCase().includes(query.trim().toLowerCase()));
+  const list=rows.filter(r=>(!filter||r.decision===filter)&&(!relation||r.relation===relation)&&
+    (r.url+" "+r.title+" "+r.repo+" "+r.paper).toLowerCase().includes(query.trim().toLowerCase()));
   useEffect(()=>{
     if(!job)return;
     let active=true,timer:ReturnType<typeof setTimeout>,tries=0;
@@ -330,17 +330,22 @@ function MethodPanel({profiles,rows}:Methods){
     void poll();return ()=>{active=false;clearTimeout(timer);};
   },[job,revalidate]);
   async function scan(){
-    if(!window.confirm("在已发布资讯中反查相关方法，并用站点模型核对本轮最多 12 条新候选。继续吗？"))return;
+    if(!window.confirm("在已发布资讯中反查相关方法，并用站点模型核对同一论文下最多 8 条待核候选，缺少可信论文原文时跳过。继续吗？"))return;
     const data=await run<{jobId:string}>("POST",path,{query,confirmed:true},{revalidate:false});
     if(data){start(data.jobId);show("正在按技术特征比对…");}
   }
   return <details className="p-5 space-y-4">
     <summary className="cursor-pointer font-semibold">无名称关联 · {profiles} 组论文与仓库 · {rows.filter(r=>r.decision==="pending"&&["method","adjacent"].includes(r.relation)).length} 条模型建议待核验</summary>
+    <p>双侧原文已核对 {rows.filter(r=>r.verification).length} / {rows.length} · 机器判断保留人工复核</p>
     <p>从已发布的新闻反查已收录的论文与项目。已排除直接引用、项目简称命中。检索分用于排序，不能证明采用。</p>
     <div className="flex flex-wrap gap-2">
-      <Input aria-label="反查新闻" placeholder="新闻标题或网址，留空扫描近期资讯" maxLength={100} value={query} onChange={e=>search(e.target.value)}/>
+      <Input aria-label="反查新闻" placeholder="标题、网址、仓库或论文编号" maxLength={100} value={query} onChange={e=>search(e.target.value)}/>
       <select value={filter} onChange={e=>select(e.target.value)} aria-label="关联核验状态">
         <option value="pending">待核验</option><option value="accepted">已认可</option><option value="rejected">已排除</option><option value="">全部</option>
+      </select>
+      <select value={relation} onChange={e=>choose(e.target.value)} aria-label="模型研判">
+        <option value="">全部研判</option>{[["method","方法相关"],["adjacent","相邻技术"],["unrelated","无关"],["insufficient","证据不足"],["candidate","待模型核对"]].map(([key,label])=>
+          <option key={key} value={key}>{label} · {rows.filter(r=>r.relation===key).length}</option>)}
       </select>
       <Button disabled={busy||!!job} onClick={scan}>反查并核对下一批</Button>
       <span role="status">{message}</span>
@@ -349,8 +354,11 @@ function MethodPanel({profiles,rows}:Methods){
     {list.slice(0,limit).map(r=><article key={r.id} className="space-y-2 border-t border-line py-3 break-words">
       <a className="text-accent" href={r.url} target="_blank" rel="noreferrer">{r.title} ↗</a>
       <p><a href={"https://arxiv.org/abs/"+r.paper} target="_blank" rel="noreferrer">{r.paperTitle} ↗</a> · <a href={"https://github.com/"+r.repo+(r.sha?"/tree/"+r.sha:"")} target="_blank" rel="noreferrer">{r.repo} ↗</a></p>
-      <p>{r.relation==="method"?"方法相关":r.relation==="adjacent"?"相邻技术":r.relation==="unrelated"?"模型判断无关":"待模型核对"} · 检索分 {r.score} · {r.hints.join(" / ")}</p>
+      <p>{r.relation==="method"?"方法相关":r.relation==="adjacent"?"相邻技术":r.relation==="unrelated"?"模型判断无关":r.relation==="insufficient"?"证据不足":"待模型核对"} · 检索分 {r.score} · {r.hints.join(" / ")}</p>
+      {r.verification&&<p>报道原文 · <a className="text-accent" href={r.url.includes("#")?r.url:r.url+"#:~:text="+encodeURIComponent(r.quote.slice(0,85))} target="_blank" rel="noreferrer">定位引文 ↗</a></p>}
       <blockquote className="text-sm text-ink-2">{r.quote||r.snippet}</blockquote>
+      {r.verification&&<><p>论文摘要原文</p><blockquote className="text-sm text-ink-2">{r.verification.paperQuote}</blockquote>
+        <small>{r.verification.model} · 回执 {r.verification.receipt}{r.verification.secondReceipt?" / 二次核对 "+r.verification.secondReceipt:""} · {r.verification.policy} · {r.verification.at} · 摘要快照 {r.verification.snapshot.slice(0,12)}</small></>}
       {r.reason&&<p>{r.reason}</p>}
       <div className="flex flex-wrap gap-2">{["accepted","rejected"].filter(d=>d!==r.decision&&(d==="rejected"||["method","adjacent"].includes(r.relation))).map(decision=>
         <Button key={decision} disabled={busy||!!job} onClick={()=>void run("POST",path+"/review",{id:r.id,version:r.version,confirmed:true,decision})}>

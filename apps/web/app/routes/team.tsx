@@ -42,7 +42,7 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
       setCatalogue(c);setWatches(w);setReady(true);setStatus("");
     } catch {setStatus("工作台读取失败，请检查成员权限并重试。");}
   },[token]);
-  useEffect(()=>{if(params.get("page")==="atlas")setWikiSub("atlas");},[params]);
+  useEffect(()=>{if(view==="wiki")setWikiSub(params.get("page")==="graph"?"graph":params.get("page")==="atlas"?"atlas":"wiki");},[params]);
   useEffect(()=>{void refresh();},[refresh]);
   async function change(w:Watch,share:boolean) {
     if(!window.confirm(share?"共享后，团队报告可引用此来源过去及未来的匹配内容。已生成的报告会保留引用。确认共享？":"停止关注并删除该专题的个人笔记及采集历史？"))return;
@@ -58,7 +58,7 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
         {[["ask","知识问答"],["wiki","情报 Wiki"],["ledger","产业台账"],["ledger&panel=projects","项目与复现"],["ledger&panel=market","商业证据"],["ledger&panel=forecast","预测决策"],["reports","研究报告"]].map(([id,name])=>
           <Link key={id} to={"/team?view="+id} aria-current={id===view+(params.has("panel")?"&panel="+params.get("panel"):"")?"page":undefined}>{name}</Link>)}
       </nav>}
-      {asking?<Ask token={token}/> :tab===4 ? <Reports token={token} initial={initial}/> :
+      {asking?<Ask token={token} editor={editor} linked={catalogue.providers?.weknora??false}/> :tab===4 ? <Reports token={token} initial={initial}/> :
         tab===2 ? (["projects","market","forecast"].includes(params.get("panel")??"")?<Decisions token={token} editor={editor}/>:<Industry token={token}/>) :
         !ready ? <p aria-busy="true">加载中…</p> :
         tab===0 ? <Overview key={params.get("pack")} token={token} packs={library.items} watches={watches} onRefreshAll={refresh}/> :
@@ -94,9 +94,9 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
         </> :
         <>
           <div className="ti-segmented" role="group" aria-label="知识视图">
-            <button type="button" aria-pressed={wikiSub==="atlas"} onClick={()=>setWikiSub("atlas")}>自动知识页</button>
-            <button type="button" aria-pressed={wikiSub==="wiki"} onClick={()=>setWikiSub("wiki")}>专题档案</button>
-            <button type="button" aria-pressed={wikiSub==="graph"} onClick={()=>setWikiSub("graph")}>产业图谱</button>
+            <button type="button" aria-pressed={wikiSub==="atlas"} onClick={()=>setParams({view:"wiki",page:"atlas"})}>自动知识页</button>
+            <button type="button" aria-pressed={wikiSub==="wiki"} onClick={()=>setParams({view:"wiki"})}>专题档案</button>
+            <button type="button" aria-pressed={wikiSub==="graph"} onClick={()=>setParams({view:"wiki",page:"graph"})}>产业图谱</button>
           </div>
           {wikiSub==="atlas"?<Atlas key={params.toString()} token={token} range={params.get("scope")??"public"} initial={params.get("q")?.slice(0,120)}/> :wikiSub==="graph"
             ? <Knowledge token={token} editor={editor}/>

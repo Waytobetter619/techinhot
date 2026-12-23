@@ -1,3 +1,4 @@
+import {auditNext} from "@aihot/backend/research/method-audit";
 import {compileAtlas} from "@aihot/backend/teams/atlas";
 import {scanMethods} from "@aihot/backend/research/methods";
 // Cron-style schedules (Asia/Shanghai), the engine's and then the site's modules'. Each run is recorded in
@@ -65,6 +66,7 @@ const ENGINE_SCHEDULES: Scheduled[] = [
   ...(collecting
     ? [
         { name:"teams.atlas",cron:"2-59/5 * * * *",run:compileAtlas },
+        ...(process.env.MODEL_CALLS_ENABLED==="true"?[{name:"research.method-audit",cron:"7,27,47 * * * *",run:()=>auditNext()}]:[]),
         { name:"research.methods",cron:"23 */6 * * *",run:()=>scanMethods() },
         { name:"teams.industry", cron:"*/5 * * * *", run:structureIndustry },
         { name:"teams.assess", cron:"*/5 * * * *", run:assessTeams },

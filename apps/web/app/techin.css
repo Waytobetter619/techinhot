@@ -532,7 +532,7 @@
 .journey-hot b {font-variant-numeric:tabular-nums}
 .journey-ask {padding:clamp(18px,4vw,52px);background:linear-gradient(125deg,color-mix(in srgb,var(--accent) 8%,var(--surface)),var(--surface))}
 .th-site .journey-ask .ti-input {width:auto;min-width:0}
-.th-site .journey-ask input {flex:1;min-width:140px}
+.th-site .journey-ask .ti-input[type=text],.th-site .journey-ask form input {flex:1;min-width:140px}
 .decision-book {overflow-wrap:anywhere;line-height:1.75}
 .decision-book article {padding:18px 0;border-top:1px solid var(--line)}
 .decision-book article p,.decision-book small,.decision-book details {font-size:13px;color:var(--ink-3)}
@@ -557,3 +557,7 @@
   .journey-hot a:nth-child(n+4) {display:none}
   .journey-hot a {padding:6px 0}
 }
+
+.decision-book blockquote {border-left:3px solid var(--accent);margin:8px 0;padding:8px 16px;color:var(--ink);background:var(--bg-sunk)}
+.decision-book details:focus {outline:1px solid var(--accent);outline-offset:4px}
+.journey-ask label {display:inline-flex;gap:8px;align-items:center;font-size:14px}

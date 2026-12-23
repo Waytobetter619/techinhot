@@ -33,28 +33,28 @@ export function searchResults(provider:"yuanbao"|"weknora",payload:unknown) {
     });
   }
   const result=z.object({success:z.literal(true),data:z.array(z.object({
-    content:z.string(),knowledge_title:z.string().nullish(),knowledge_id:z.string().nullish()
+    content:z.string(),knowledge_title:z.string().nullish(),knowledge_id:z.string().nullish(),id:z.string().nullish(),chunk_index:z.number().nullish()
   }))}).parse(payload);
   return result.data.slice(0,10).map(p=>({title:p.knowledge_title || p.knowledge_id || "知识库片段",
-    url:null,excerpt:p.content.slice(0,600),date:""}));
+    document:p.knowledge_id??"",chunk:p.id??String(p.chunk_index??""),url:null,excerpt:p.content.slice(0,600),date:""}));
 }
 
 // Recheck managed titles even on cached provider responses: a delayed
 // remote deletion must not make withdrawn evidence searchable again.
 export async function visibleMatches(team:string,kb:string,raw:unknown) {
-  const hits=z.array(z.object({title:z.string(),url:z.string().nullable(),excerpt:z.string(),date:z.string()})).parse(raw);
+  const hits=z.array(z.object({title:z.string(),url:z.string().nullable(),excerpt:z.string(),date:z.string(),document:z.string().optional(),chunk:z.string().optional(),marker:z.string().optional()})).parse(raw);
   const managed=/^THK[a-f0-9]{32} ([a-f0-9]{32}) /;
-  if(!hits.some(hit=>managed.test(hit.title)))return hits;
+  if(!hits.some(hit=>managed.test(hit.marker??hit.title)))return hits;
   const live=await sql`SELECT p.digest,p.title,p.url FROM knowledge_exports e
     JOIN (${publicKnowledge()}) p ON p.article_id=e.article_id AND p.digest=e.digest
     WHERE e.team_id=${team} AND e.kb=${kb} AND e.state='ready'
-      AND p.digest=ANY(${hits.map(hit=>managed.exec(hit.title)?.[1]??"")}::text[])`;
+      AND p.digest=ANY(${hits.map(hit=>managed.exec(hit.marker??hit.title)?.[1]??"")}::text[])`;
   return hits.filter(hit=>{
-    const match=managed.exec(hit.title);
+    const match=managed.exec(hit.marker??hit.title);
     return !match||live.some(r=>r.digest===match[1]);
   }).map(hit=>{
-    const doc=live.find(r=>r.digest===managed.exec(hit.title)?.[1]);
-    return doc?{...hit,title:doc.title as string,url:doc.url as string}:hit;
+    const doc=live.find(r=>r.digest===managed.exec(hit.marker??hit.title)?.[1]);
+    return doc?{...hit,marker:hit.marker??hit.title,title:doc.title as string,url:doc.url as string}:hit;
   });
 }
 
@@ -64,6 +64,10 @@ export async function investigate(job:Investigation) {
     AND role='editor' AND revoked_at IS NULL`;
   if (!member.length) throw new Error("成员权限失效");
   try {
+    if(job.kind==="research"){
+      const {deepResearch}=await import("./deep-research.ts");
+      return await deepResearch(job);
+    }
     if(job.kind==="question")return await discoverQuestion(job.team,job.member,job.query,job.localOnly);
     if (job.kind==="suggest") {
       if(job.topicId&&!(await sql`SELECT 1 FROM discovery_topics d JOIN member_watches w ON w.id=d.watch_id
@@ -95,6 +99,6 @@ export async function investigate(job:Investigation) {
       return {response:searchResults(job.provider,JSON.parse(response.text()))};
     }));
     await completeReceipt(sql,r.receiptId);
-    return {results:relay?await visibleMatches(job.team,kb!.kb,r.response):r.response};
+    return {results:!yuan?await visibleMatches(job.team,kb!.kb,r.response):r.response};
   } catch { throw new Error("未能取得结果，请检查访问条件、地址或团队额度"); }
 }

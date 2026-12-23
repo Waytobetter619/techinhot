@@ -158,3 +158,12 @@ test("multilingual retrieval covers real author-linked projects without assertin
   assert.deepEqual(query("大模型能力提升"),[]);
   assert.ok(!query("LoRA 语言模型微调使用低秩适配").includes("microsoft/lora"));
 });
+
+test("raw evidence windows exclude generated summaries and follow normalized source offsets",async()=>{
+  const {originalWindow,normalize,segments}=await import("@aihot/backend/research/method-audit");
+  const body="光学测试。\n  The team released the test framework with explicit reproduction steps.";
+  const q=originalWindow(body,"自动摘要与标题 "+body);
+  assert.ok(q&&!q.includes("自动摘要"));
+  assert.ok(segments(q).every(s=>normalize(body).includes(s)));
+  assert.equal(originalWindow("","不会把摘要当原文"),"");
+});

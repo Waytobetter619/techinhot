@@ -1,3 +1,4 @@
+import {DeepResearch} from "./DeepResearch";
 import {useEffect,useState} from "react";
 import {Link,useSearchParams} from "react-router";
 import type {ReportDetail} from "@aihot/contracts/site";
@@ -29,9 +30,20 @@ function Issue({edition}:{edition:string}){
   </Card>;
 }
 
-export function Ask({token}:{token:string}){
+export function Ask({token,editor,linked}:{token:string;editor:boolean;linked:boolean}){
   const [params]=useSearchParams(),edition=params.get("edition");
-  const [input,edit]=useState(""),[q,ask]=useState(""),[scope,change]=useState("all");
+  const [input,edit]=useState(""),[q,ask]=useState(""),[scope,change]=useState("public");
+  const [task,start]=useState(""),[busy,wait]=useState(false),[error,alert]=useState(""),[kb,include]=useState(false);
+  async function research(){
+    const query=(input||q).trim();
+    if(busy||query.length<2)return;
+    if(scope!=="public"&&!window.confirm("选定范围包含个人监测。问题和命中的个人原文将交给站点模型。确认继续？"))return;
+    wait(true);alert("");start("");ask(query);edit("");
+    try{
+      const job=await request<{id:string}>(token,"/investigations","POST",{kind:"research",query,scope,knowledge:kb&&scope==="all"});
+      start(job.id);
+    }catch(e){alert((e as Error).message);}finally{wait(false);}
+  };
   const [book,set]=useState<Book>(),[err,warn]=useState(false);
   const issue=edition&&/^(daily|weekly|monthly)\/[0-9W-]{6,10}$/.test(edition)?edition:"";
   useEffect(()=>{
@@ -42,7 +54,7 @@ export function Ask({token}:{token:string}){
       .then(r=>{if(live)set(r);}).catch(()=>{if(live)warn(true);});
     return ()=>{live=false;};
   },[scope,q,token,issue]);
-  function submit(text:string){ask(text.trim().slice(0,300));edit("");}
+  function submit(text:string){start("");alert("");ask(text.trim().slice(0,300));edit("");}
   if(issue)return <Issue key={issue} edition={issue}/>;
   const p=q?book?.page:null;
   const risk=/风险|复核|否认|疑点|预期/.test(q),multi=/多源|多个来源|交叉/.test(q);
@@ -51,17 +63,23 @@ export function Ask({token}:{token:string}){
   return <div className="th-stack decision-book">
     <div className="journey-ask ti-card th-stack">
       <div className="th-row"><h1 className="th-grow">知识问答</h1>
-        <select className="ti-input" aria-label="问答范围" value={scope} onChange={e=>{change(e.target.value);ask("");}}>
+        <select className="ti-input" disabled={busy} aria-label="问答范围" value={scope} onChange={e=>{change(e.target.value);start("");include(false);ask("");alert("");}}>
           <option value="all">全部可见材料</option><option value="personal">个人监测</option><option value="public">公开情报</option>
         </select></div>
       <form className="th-row" onSubmit={e=>{e.preventDefault();submit(input);}}>
-        <Input aria-label="输入问题" value={input} onChange={e=>edit(e.target.value)} maxLength={300} placeholder="例如，OpenAI 有哪些最新进展？"/>
-        <Button type="submit" variant="primary" disabled={!input.trim()}>提问</Button>
+        <Input disabled={busy} aria-label="输入问题" value={input} onChange={e=>edit(e.target.value)} maxLength={300} placeholder="例如，OpenAI 有哪些最新进展？"/>
+        <Button type="submit" variant="primary" disabled={busy||!input.trim()}>提问</Button>
       </form>
-      <div className="th-row">{book?.list.slice(0,4).map(n=><Button key={n.key} onClick={()=>submit(n.name+" 有哪些进展？")}>{n.name.length>30?n.name.slice(0,29)+"…":n.name}</Button>)}</div>
+      {editor&&<div className="th-row">
+        <Button icon="sparkle" variant="primary" disabled={busy||(input||q).trim().length<2} onClick={research}>{busy?"提交中…":"深度研究"}</Button>
+        {linked?<label><input type="checkbox" disabled={busy} checked={kb} onChange={e=>{include(e.target.checked);if(e.target.checked)change("all");start("");}}/> 同时检索 WeKnora</label>:<small>此团队未绑定 WeKnora</small>}
+        <small>深度研究将问题与选定的原文片段交给站点模型，计入团队额度。知识库片段单列。</small>
+      </div>}
+      {error&&<p role="alert">{error}</p>}
+      <div className="th-row">{book?.list.slice(0,4).map(n=><Button disabled={busy} key={n.key} onClick={()=>submit(n.name+" 有哪些进展？")}>{n.name.length>30?n.name.slice(0,29)+"…":n.name}</Button>)}</div>
       <small>按问题中的主体或项目名称检索原文和事件，可继续核对风险与多源报道。</small>
     </div>
-    {err?<p role="alert">知识页读取失败，请稍后重试。</p>:!book?<p aria-busy="true">查找可引用的材料…</p>:
+    {task?<DeepResearch key={task} token={token} query={q} task={task} knowledge={kb}/>:busy?<p role="status">提交研究任务…</p>:err?<p role="alert">知识页读取失败，请稍后重试。</p>:!book?<p aria-busy="true">查找可引用的材料…</p>:
       !p?(q||!book.total?<p>没有匹配的知识页。请调整范围或输入完整的主体名称。</p>:null):
       <Card title={q}>
         <p>{p.summary}</p>

@@ -918,3 +918,55 @@ test("deal review and forecast closure honor team, role, expiry, withdrawal and 
   assert.equal((await read(a.headers)).total,0);
   assert.equal((await req(a.headers,path+"/review","POST",review)).statusCode,409);
 });
+
+test("deep research isolates jobs, charges the caller, validates references and drops withdrawn evidence",async t=>{
+  const a=await createTeam("深度甲",30000),b=await createTeam("深度乙",0);
+  const reader=await provision(a.id,"只读","reader");
+  const name="QuasarTest",id=randomUUID(),url="https://example.org/"+id;
+  const real="QuasarTest 公开发布了一个光学模型。";
+  const remote=await stub(async hit=>{
+    const data=hit===1?{terms:[name]}:hit===2?{claims:[
+      {kind:"事实",text:real,refs:["E1"]},
+      {kind:"事实",text:"QuasarTest 获得 740 万美元",refs:["E1"]},
+      {kind:"事实",text:"QuasarTest 合作方 ExampleAI",refs:["E1"]},
+      {kind:"事实",text:"伪造文档",refs:["E80"]},
+      {kind:"对比",text:"两方均已发布",refs:["E1","E1"]},
+      {kind:"推断",text:"证据不足的推断",refs:["E1"]}
+    ]}:{supported:[0]};
+    return {choices:[{message:{content:JSON.stringify(data)}}],usage:{total_tokens:18}};
+  });
+  t.after(()=>remote.close());
+  for(const [k,value] of Object.entries({COLLECT_ENABLED:"true",LLM_API_KEY:"test-only",LLM_MODEL:"research-test",
+    TEAM_MODEL_TOKEN_CEILINGS:'{"llm/research-test":2500}',LLM_BASE_URL:remote.url})){
+    const old=process.env[k];process.env[k]=value;
+    t.after(()=>{if(old===undefined)delete process.env[k];else process.env[k]=old;});
+  }
+  await sql`INSERT INTO sources(id,name,kind,config) VALUES(${id},'公开测试','rss','{}')`;
+  await sql`INSERT INTO articles(id,source_id,identity_key,url,title,body_text,discovered_at,timeline_at)
+    VALUES(${id},${id},${id},${url},${name},${real},now(),now())`;
+  await sql`INSERT INTO publications(article_id,title,summary,source_id,channel,url,discovered_at,timeline_at,published_at,sort_at,eligible,selected,visible_after)
+    VALUES(${id},${name},'绝不能当原文的摘要',${id},'news',${url},now(),now(),now(),now(),true,false,now())`;
+  const base="/api/team/investigations",task={kind:"research",query:name,scope:"public",knowledge:false};
+  assert.equal((await req({authorization:"Bearer "+reader.token},base,"POST",task)).statusCode,403);
+  assert.equal((await req(a.headers,base,"POST",{...task,knowledge:true})).statusCode,400);
+  const start=await req(a.headers,base,"POST",task);
+  assert.equal(start.statusCode,202,start.body);
+  const boss=await getBoss(),[job]=await boss.fetch<Investigation>(QUEUES.investigate);
+  assert.ok(job&&job.data.kind==="research"&&job.id===start.json().id);
+  const data=await investigate(job.data);
+  await boss.complete(QUEUES.investigate,job.id,data);
+  const path=base+"/"+job.id;
+  const read=async()=> (await req(a.headers,path)).json().result;
+  assert.equal((await req(b.headers,path)).statusCode,404);
+  const out=await read();
+  assert.equal(out.claims.length,1,JSON.stringify(out));
+  assert.equal(out.refs[0].quote,real);
+  assert.equal(out.refs[0].url,url);
+  assert.equal((await teamBalance(a.id)).spent,54);
+  assert.equal(remote.hits(),3);
+  await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${id}`;
+  const after=await read();
+  assert.equal(after.claims.length,0);assert.equal(after.refs.length,0);
+  assert.ok(!JSON.stringify(after).includes(real));
+  assert.equal(remote.hits(),3);
+});

@@ -7,7 +7,6 @@ import {publicKnowledge} from "../publication/knowledge.ts";
 import {config} from "../config.ts";
 import {concepts} from "./project-assessment.ts";
 import {newsQuery} from "./traces.ts";
-import {inference} from "./project-worker.ts";
 
 export type Profile={key:string;repo:string;paper:string;title:string;overview:string;date:string;sha:string;source:string;cited?:boolean};
 type Document={id:string;title:string;revision:string;body:string;date:string;links?:{papers?:string[];repositories?:string[]}};
@@ -168,28 +167,9 @@ export async function scanMethods(query="",assess=false){
       ON CONFLICT DO NOTHING`;
     found=inserted.count;
   }
-  if(assess&&config.modelCallsEnabled&&hits.length){
-    const batch=await sql`SELECT * FROM method_links WHERE fingerprint=ANY(${hits.map(h=>h.fingerprint)}::text[])
-      AND decision='pending' AND relation='candidate' ORDER BY score DESC,fingerprint LIMIT 12`;
-    // Keep one research target per prompt. A mixed prompt allowed evidence
-    // from a different paper to influence the explanation of the first.
-    const groups=[...new Set(batch.map(h=>h.profile))].slice(0,4);
-    for(const target of groups){
-      const group=batch.filter(h=>h.profile===target);
-      const items=group.map(({profile,snippet},index)=>{
-        const p=profiles.get(profile)!;
-        return {index,spans:passages(snippet).map((text,id)=>({id,text})),title:p.title,abstract:p.overview.slice(0,960)};
-      });
-      const data=await inference("methods:"+sha256(JSON.stringify(items)),"blind",judgments,
-        '逐条核对没有名称或直链的报道与论文。只输出 {"matches":[{"index":0,"relation":"method","span":0,"reason":"中文依据与差异"}]}。每个 index 必须一次。仅将本条 spans 与本条 title 和 abstract 比较，禁止跨条借用事实。共同描述同一独特机制或多项相同的具体步骤为 method，同一具体应用或部署格式但方法未证实为 adjacent，泛主题、否定或无关为 unrelated。不得推断使用该项目或商业采用。span 必须从本条 spans 选择最能证明判断的原文片段 id，禁止自行重写或拼接。若只引述其他方法或共同背景，不能认定方法一致，reason 在100字内。',items,3200);
-      for(const [i,h] of group.entries()){
-        const m=validated(data.matches,i,h.snippet);
-        if(!m)continue;
-        const updated=await sql`UPDATE method_links SET relation=${m.relation},quote=${m.quote},reason=${m.reason},updated_at=now()
-          WHERE fingerprint=${h.fingerprint} AND decision='pending' AND relation='candidate'`;
-        reviewed+=updated.count;
-      }
-    }
+  if(assess&&config.modelCallsEnabled){
+    const {auditNext}=await import("./method-audit.ts");
+    reviewed=await auditNext(query);
   }
   return {scanned,found,reviewed};
 }
@@ -204,7 +184,7 @@ export async function methodBoard(profiles:Map<string,Profile>,approved=false){
     const p=profiles.get(r.profile)!;
     return {id:r.fingerprint,version:r.updated_at.toISOString(),article:r.article_id,profile:p.key,repo:p.repo,
       paper:p.paper,paperTitle:p.title,sha:p.sha,title:r.title,url:r.url,date:r.published.toISOString(),revision:r.revision,
-      hints:r.hints,score:r.score,relation:r.relation,decision:r.decision,quote:r.quote,reason:r.reason,snippet:r.snippet};
+      hints:r.hints,score:r.score,relation:r.relation,decision:r.decision,quote:r.quote,reason:r.reason,snippet:r.snippet,verification:r.verification??null};
   });
 }
 

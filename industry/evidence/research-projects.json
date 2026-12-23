@@ -6,7 +6,10 @@
     "updated": "2017-07-18",
     "repo": "cbfinn/maml",
     "sha": "a7f45f1bcd7457fe97b227a21e89b8a82cc5fa49",
-    "snapshot": "0a57d7a716e90ca469efbffd07e288de23dad57c5214e0374a24f92d13365848"
+    "snapshot": "0a57d7a716e90ca469efbffd07e288de23dad57c5214e0374a24f92d13365848",
+    "abstractHash": "5a4b74a49134a3a851122a1931ebd16710effb20fba922b0396111420665d1e1",
+    "readmePath": "README.md",
+    "readmeHash": "b25a4124885f9d00ff57af71beba38a505b6cd76f7c59de95194e3b8817f4161"
   },
   {
     "paper": "1706.05806",
@@ -15,7 +18,10 @@
     "updated": "2017-11-08",
     "repo": "google/svcca",
     "sha": "1f3fbf19bd31bd9b76e728ef75842aa1d9a4cd2b",
-    "snapshot": "2608cec8cd17e2e4a3f1b47e96712024cb836bf3b1e1ab230bfefa8de8f5397a"
+    "snapshot": "2608cec8cd17e2e4a3f1b47e96712024cb836bf3b1e1ab230bfefa8de8f5397a",
+    "abstractHash": "f38f2f38ec8cceb7139afdb2ab12127d5db063dd567f2fbe235ee82cc4054bd9",
+    "readmePath": "README.md",
+    "readmeHash": "98b37bd503baac36e89efe12bb99d07b302954d7facd38a602aeccd06a9a97c0"
   },
   {
     "paper": "2106.09685",
@@ -24,7 +30,10 @@
     "updated": "2021-10-16",
     "repo": "microsoft/lora",
     "sha": "c4593f060e6a368d7bb5af5273b8e42810cdef90",
-    "snapshot": "28e812d222471627a53bab985f271e179ac1086d2b4d2afbe4685b0aca36b208"
+    "snapshot": "28e812d222471627a53bab985f271e179ac1086d2b4d2afbe4685b0aca36b208",
+    "abstractHash": "789a5aabe38fc61fd82439a62bbe38d7f4e5da7b21779f16d892dc13c4072553",
+    "readmePath": "README.md",
+    "readmeHash": "ce0b726fedd1198ebd841093b53ff5490672ffb2264479d8be044b5826a791c6"
   },
   {
     "paper": "2203.03466",
@@ -33,7 +42,10 @@
     "updated": "2022-03-28",
     "repo": "microsoft/mup",
     "sha": "19814971934ef91dd546f88e913fc963e096d11c",
-    "snapshot": "068a9a3973550babee4e8066ac299cc67f12ec38112281e8f31819b82137f307"
+    "snapshot": "068a9a3973550babee4e8066ac299cc67f12ec38112281e8f31819b82137f307",
+    "abstractHash": "6d3c1e1dd7c71bcbee4f4a93c0be5d21ae805016732e583808e083abf366f286",
+    "readmePath": "README.md",
+    "readmeHash": "bbcde1822a34ae54bd2ac22e76089ee9d1e8bead024d7026220ae02a0f01f1db"
   },
   {
     "paper": "2206.04615",
@@ -42,7 +54,10 @@
     "updated": "2023-06-12",
     "repo": "google/big-bench",
     "sha": "092b196c1f8f14a54bbc62f24759d43bde46dd3b",
-    "snapshot": "fbdebd8c38b7724b82cf4909d6d833f9948844fd9b6a4e7662f795d5be84ca37"
+    "snapshot": "fbdebd8c38b7724b82cf4909d6d833f9948844fd9b6a4e7662f795d5be84ca37",
+    "abstractHash": "021e395904dacd8ca0479f037ff02b85f123af3fb44b271426f4074d5d4a03ec",
+    "readmePath": "README.md",
+    "readmeHash": "be15e44863b6070a1dda2000d4ba16b89e8d82208cae92b07a3ab6531e885a12"
   },
   {
     "paper": "2212.10560",
@@ -51,7 +66,10 @@
     "updated": "2023-05-25",
     "repo": "yizhongw/self-instruct",
     "sha": "0b26ccaa415992100fa32df62d41b994cf928e23",
-    "snapshot": "73f649b1d6c7f453c0dc5a9c790d817e8a903d30b6c2526405eb06196ea31290"
+    "snapshot": "73f649b1d6c7f453c0dc5a9c790d817e8a903d30b6c2526405eb06196ea31290",
+    "abstractHash": "78e5a36f04e30d6979e01d44573df46e4de1667d4452e280ea225a8955fbb95a",
+    "readmePath": "README.md",
+    "readmeHash": "70874ae37f4999bde3ca4a4963ead0f7783cd76cbcb3a2e808fd41cbf234de7e"
   },
   {
     "paper": "2402.11208",
@@ -60,7 +78,10 @@
     "updated": "2024-10-29",
     "repo": "lancopku/agent-backdoor-attacks",
     "sha": "7129f0c329fb5e44231a3a1fb6fc62fa4f524b33",
-    "snapshot": "939d9ed26efb19037cb8c22af516188ff1f75caabde1b8a7fa166ac680fce431"
+    "snapshot": "939d9ed26efb19037cb8c22af516188ff1f75caabde1b8a7fa166ac680fce431",
+    "abstractHash": "8a00f68d32c29b7ab49b837363d41242db0bc2a4d2c4483a29eaf1d2c7aa88d2",
+    "readmePath": "README.md",
+    "readmeHash": "903aa594e155de0a6e14a54769770575f41e96fa07cff698bfcf051790487a7d"
   },
   {
     "paper": "2405.07987",
@@ -69,7 +90,10 @@
     "updated": "2024-07-25",
     "repo": "minyoungg/platonic-rep",
     "sha": "dcd76ba3c950c1b197a2ae8b1c6713535c94ecf9",
-    "snapshot": "d16cb143dabaddddb1ff9911bb207c564f6735e24da300935160bdf54f3dd4fb"
+    "snapshot": "d16cb143dabaddddb1ff9911bb207c564f6735e24da300935160bdf54f3dd4fb",
+    "abstractHash": "8b5f372acc391894093d16012fff5e7494be1c699a6c2f7b7429410dcbad0896",
+    "readmePath": "README.md",
+    "readmeHash": "650cc2699e28b7c72c554bcce82df0aac62b926d7d593209a668edd4431eba99"
   },
   {
     "paper": "2508.02324",
@@ -78,7 +102,10 @@
     "updated": "2025-08-04",
     "repo": "qwenlm/qwen-image",
     "sha": "6b5e1f5cec987d404be5ac6657db3b9aacb56a89",
-    "snapshot": "92fafea314ec24f80aa7a32d263f1b8e6354aae21c790d383a641fb19996ee95"
+    "snapshot": "92fafea314ec24f80aa7a32d263f1b8e6354aae21c790d383a641fb19996ee95",
+    "abstractHash": "6ef44a297f0df6f57d9386085fa8280fc4246fdbd77262bd3c1bb5bf193285c7",
+    "readmePath": "README.md",
+    "readmeHash": "12878946f055f1e1bd5f58e90891b845ad178171a71154dbb6a841dcb1fed5c6"
   },
   {
     "paper": "2510.20270",
@@ -87,7 +114,10 @@
     "updated": "2025-10-23",
     "repo": "safety-research/impossiblebench",
     "sha": "d4f9a149db2b9cec0fed7bab01d91c07ee10aca2",
-    "snapshot": "a621d43e55403603b771ae1abf91ddc1daa3b20c5a973de3f0cb7525128588bd"
+    "snapshot": "a621d43e55403603b771ae1abf91ddc1daa3b20c5a973de3f0cb7525128588bd",
+    "abstractHash": "62979951cd29c8dc7ca65cecc665bc47a3efa9beef73ca4955e1de205123fe82",
+    "readmePath": "README.md",
+    "readmeHash": "cd256f333220a07b7cbbafc039f0d670195b0c02b3e70d99602c3196b4bd8d79"
   },
   {
     "paper": "2511.08544",
@@ -96,7 +126,10 @@
     "updated": "2025-11-14",
     "repo": "rbalestr-lab/lejepa",
     "sha": "c293d291ca87cd4fddee9d3fffe4e914c7272052",
-    "snapshot": "5b5a928a353522750ef067b24d0155fd4088685a2afed15c16e57e154c16ca22"
+    "snapshot": "5b5a928a353522750ef067b24d0155fd4088685a2afed15c16e57e154c16ca22",
+    "abstractHash": "4f4d348df167bb445a914d876ad5fa947b7b774735ba53e7f6599c543cfd75ab",
+    "readmePath": "README.md",
+    "readmeHash": "a6dac7b7a2053d67a4f06235696b341248dcc9f6d3711e3b5b57242f25cad6c3"
   },
   {
     "paper": "2512.15688",
@@ -105,7 +138,10 @@
     "updated": "2025-12-17",
     "repo": "redwoodresearch/basharena_public",
     "sha": "86082fd9111ec58b39c078c628323431e608cfd2",
-    "snapshot": "7e11106b99f03f2460ee12142e8c6baa949531061367d268e439e9d291fdcad3"
+    "snapshot": "7e11106b99f03f2460ee12142e8c6baa949531061367d268e439e9d291fdcad3",
+    "abstractHash": "3b92840ed22e629fe67613d947e46586be4489ae142adcbbb25f5c431c7c1d6c",
+    "readmePath": "README.md",
+    "readmeHash": "d61b8ecf98a4977472cd1b69c1cb7fd50043e1490c965640a3ba9ba48c7e6972"
   },
   {
     "paper": "2512.24601",
@@ -114,7 +150,10 @@
     "updated": "2026-05-11",
     "repo": "alexzhang13/rlm",
     "sha": "11bca9a755ab7ec62fde89481ca118d3046cea56",
-    "snapshot": "bbb81454184a690020d63cc3423308278b8ea635d83d2ecae80a846649f1a0d7"
+    "snapshot": "bbb81454184a690020d63cc3423308278b8ea635d83d2ecae80a846649f1a0d7",
+    "abstractHash": "a241c6f5bcdb63d8e2a4520357a0a14ce0c2af609dd56457fd068046ece8cbd1",
+    "readmePath": "README.md",
+    "readmeHash": "164657e6ebaafa9fd6845136e502169d6504ce05629b3aed4495ab8e3bd26a62"
   },
   {
     "paper": "2603.09972",
@@ -123,7 +162,10 @@
     "updated": "2026-03-10",
     "repo": "lucasprietoal/correlations-feature-geometry",
     "sha": "142dc316066d1e3d7543910883ea79064cf6a00e",
-    "snapshot": "e9266ac6bf602abf2058bc6113ab5af26f541885ffe57b6067886cf48da2b254"
+    "snapshot": "e9266ac6bf602abf2058bc6113ab5af26f541885ffe57b6067886cf48da2b254",
+    "abstractHash": "93afe57994016a8ca0298d9a99c3c5dff1daccc1ac2cdb3e8142b05ede45cc26",
+    "readmePath": "README.md",
+    "readmeHash": "dd7fa5644eb636eba7d3b0753213448e02847800a58ddd3c4689015f7b4e076f"
   },
   {
     "paper": "2604.18556",
@@ -132,7 +174,10 @@
     "updated": "2026-11-10",
     "repo": "ist-daslab/gsq",
     "sha": "03fc16484c369e3127225615d5e03e8d3a6043e3",
-    "snapshot": "e86aca669b298519557dfaeeb5dce1aa307ddc0915a13a9a1243b094ade851f2"
+    "snapshot": "e86aca669b298519557dfaeeb5dce1aa307ddc0915a13a9a1243b094ade851f2",
+    "abstractHash": "e6cb61869ec8f67447dfe7fd1beb7c28c048658ef33f9d22ec77833f32f8e7fa",
+    "readmePath": "README.md",
+    "readmeHash": "e5a93a69eef9a9d8e47a1a9df5574eff20996dc98c297967dfab1b664c31d903"
   },
   {
     "paper": "2605.00649",
@@ -141,7 +186,10 @@
     "updated": "2026-09-27",
     "repo": "ist-daslab/rco",
     "sha": "9a1e09c07d468109cbe60a1b87d5036034a79d10",
-    "snapshot": "fe0caf31ca60889fdcbcb370356591c3c0c18e7833c7556abde7c5bedf3d89fe"
+    "snapshot": "fe0caf31ca60889fdcbcb370356591c3c0c18e7833c7556abde7c5bedf3d89fe",
+    "abstractHash": "58542fba54039e7aa322c484b9b355eaa3b5c7888bc2871e44ec3fe22bf8b13c",
+    "readmePath": "README.md",
+    "readmeHash": "16c4159ae4bd3e2e5f45866d39db290620f111126f9f32a89049854241171ff8"
   },
   {
     "paper": "2609.24170",
@@ -150,7 +198,10 @@
     "updated": "2026-12-10",
     "repo": "roboprobe/roboprobe",
     "sha": "3c0bc68383a75bf3fa2d7bfc5ab1d1241c7e171e",
-    "snapshot": "5e39963f9ecb677b1e1da7732e0461ab1bd8ba8c426bea73b1f5b232a87b6fca"
+    "snapshot": "5e39963f9ecb677b1e1da7732e0461ab1bd8ba8c426bea73b1f5b232a87b6fca",
+    "abstractHash": "a30945d5fa491d992fdae3027fce58a148acded67962c7b31cc478cfbd4d6abb",
+    "readmePath": "README.md",
+    "readmeHash": "fbb8d4a0db584d8da93c0c8e833537506e4e7c4a06dacd43aced347e6d3b04da"
   },
   {
     "paper": "2609.24972",
@@ -159,7 +210,10 @@
     "updated": "2026-10-04",
     "repo": "google-research/rrsi",
     "sha": "59cfe486ba9048bc3016544b2f6213fef18bdd49",
-    "snapshot": "d4465ffbb1df1fba35dbf8e102546863942a864c284b3946bffb0a03511e2e0e"
+    "snapshot": "d4465ffbb1df1fba35dbf8e102546863942a864c284b3946bffb0a03511e2e0e",
+    "abstractHash": "98f1ebb80a79e3585e78d10ed4fafc725b2f60d3ef84c6bdc94a38633621434b",
+    "readmePath": "README.md",
+    "readmeHash": "181d07476aaa951b6887ceff85b20ddc9ab8b3035dc06f1c208597dac61b8974"
   },
   {
     "paper": "2610.03448",
@@ -168,7 +222,10 @@
     "updated": "2026-10-02",
     "repo": "lzwhehe/benign-instruction-bench",
     "sha": "5d0ae7c438a7b01be2ac0a2e8bc943e45c8f851f",
-    "snapshot": "9ba0f95a57d6f3d1403bd51866a7c764299b63a061db084bd5f1d2e4a68bd251"
+    "snapshot": "9ba0f95a57d6f3d1403bd51866a7c764299b63a061db084bd5f1d2e4a68bd251",
+    "abstractHash": "5d918634f1747192255c6d6259d4079bced822b379c726322905d2d59e180790",
+    "readmePath": "README.md",
+    "readmeHash": "5d6318e09d748a40a150bb2413538feca33aef1f2dc5068e03b30a33ea755f3d"
   },
   {
     "paper": "2610.37741",
@@ -177,7 +234,10 @@
     "updated": "2026-12-22",
     "repo": "safety-research/agentic-backdoor",
     "sha": "212278d89c6b3228f8a3cfd2b1aa7c0017f47fad",
-    "snapshot": "cc66df30ae264fda86316b92ff580f1d040c7100a46eebc76d3d0b84adea6c76"
+    "snapshot": "cc66df30ae264fda86316b92ff580f1d040c7100a46eebc76d3d0b84adea6c76",
+    "abstractHash": "f94a99bc3f2e5863f8d44e20adb9e160001be5b58ccb17c32200e1119a4b6321",
+    "readmePath": "README.md",
+    "readmeHash": "ec00c573b913ef291f8d41c661ea013836822913c84f4c6a196677df01fc0dd2"
   },
   {
     "paper": "2611.09476",
@@ -186,7 +246,10 @@
     "updated": "2026-11-06",
     "repo": "n1rv4n4/lemmo",
     "sha": "ebcc1ac9a6d3a658e62eb73b77b326e3dd2dfc0a",
-    "snapshot": "68ab7e355e78972acfbd909e21c7ba1b04a35723bc0613b6e5bb3da9404c6064"
+    "snapshot": "68ab7e355e78972acfbd909e21c7ba1b04a35723bc0613b6e5bb3da9404c6064",
+    "abstractHash": "934d62c6e916f9847f0bc3be2bf4f89a59960b52bb04cd8c961dd48df862fe73",
+    "readmePath": "README.md",
+    "readmeHash": "5177e4d659ea8520b097ab29e469e532c83fc64709077d63951e3e35ab4a89c4"
   },
   {
     "paper": "2611.17621",
@@ -195,7 +258,10 @@
     "updated": "2026-11-20",
     "repo": "slai-aitp/ascendgym",
     "sha": "8e2800bdc87c63ce0c48637ededb1302dcd798fe",
-    "snapshot": "085f8d806bb09793e84a9d6ce58d8fbb4f3b5ebce4f6c2424330b27de84bbf57"
+    "snapshot": "085f8d806bb09793e84a9d6ce58d8fbb4f3b5ebce4f6c2424330b27de84bbf57",
+    "abstractHash": "cbeb1fa3dfc84d58bb9794894131aa4f364a7d27cc0f893c11c5aae4d9402b68",
+    "readmePath": "README.md",
+    "readmeHash": "ac087fd2120c0bd2fcdece030a9aacee1d738e22d0d1a9e485c6343d3ea01610"
   },
   {
     "paper": "2611.21541",
@@ -204,7 +270,10 @@
     "updated": "2026-11-16",
     "repo": "btwestyo/sciresearch-eval",
     "sha": "7c6ab00c7dfac2835f0abd936eac6750f8b2e8df",
-    "snapshot": "f061bfcac3dae1a5f4f1e194402c54ca2235d3cc9ed6ffc2d5d739d927720b8f"
+    "snapshot": "f061bfcac3dae1a5f4f1e194402c54ca2235d3cc9ed6ffc2d5d739d927720b8f",
+    "abstractHash": "2b1db9a7aa9f1ac6b682661d59492b267d693990c59dde9b29f862618f42919b",
+    "readmePath": "README.md",
+    "readmeHash": "9683c7e1d4df96b71c39f32084a515f32a4d7a5deb119fecee79dc3f0999003b"
   },
   {
     "paper": "2612.02442",
@@ -213,7 +282,10 @@
     "updated": "2026-12-09",
     "repo": "microsoft/freehand",
     "sha": "e8dfbed8698628f766c4ee719cbe7df94e4cf20e",
-    "snapshot": "6929e5f703a152beb999b5e1d4ecd92a6c463fbada3f5052278e4a90eda4bd51"
+    "snapshot": "6929e5f703a152beb999b5e1d4ecd92a6c463fbada3f5052278e4a90eda4bd51",
+    "abstractHash": "d5ebaf5f5b3e4555890888d53ffd91653b2e4bc7b8c44f03fffb1cec0a0c0b0c",
+    "readmePath": "README.md",
+    "readmeHash": "df51035d30d081a62b86a570ff9e317e7c33f32ab3c339d1776a62c25e876884"
   },
   {
     "paper": "2612.26987",
@@ -222,6 +294,9 @@
     "updated": "2026-12-16",
     "repo": "jsmy-cth/why-jepa-can-fail",
     "sha": "cb374ec23ceb2db6fd827fa88c400dd51a0a979c",
-    "snapshot": "d9eb883bec0804526f454e653313d9ede70fcad49b963541bc0af34fbb358a46"
+    "snapshot": "d9eb883bec0804526f454e653313d9ede70fcad49b963541bc0af34fbb358a46",
+    "abstractHash": "68f8b05fe5a2e13e91d8c613ed6dfed171a47210b0e90abc2a8b457947baee71",
+    "readmePath": "README.md",
+    "readmeHash": "ee569df8bd8169a0b6e4953d97fd1b4444fab53bca2d1227a2bfe2d37463f13e"
   }
 ]

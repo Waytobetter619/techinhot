@@ -26,7 +26,12 @@ test("guests see public metrics and members without watches land on the shared h
     if(url.pathname==="/api/team/login")return {token:"fixture",account:{team:"量子团队",name:"编辑",role:"editor",budget:{remaining:300}}};
     if(req.headers.authorization!=="Bearer fixture"){res.statusCode=401;return {};}
     if(url.pathname.endsWith("/packs"))return {items:[],news:[]};
-    if(url.pathname.endsWith("/pool"))return {sources:[],providers:{}};
+    if(url.pathname.endsWith("/industry/atlas"))return {page:null,list:[],total:0,kinds:[]};
+    if(url.pathname.endsWith("/investigations"))return {id:"research-1"};
+    if(url.pathname.endsWith("/investigations/research-1"))return {state:"completed",result:{
+      status:"生成并复核",at:new Date().toISOString(),terms:["芯片"],remote:[],claims:[{kind:"事实",text:"产品已发布",refs:["E1"]}],
+      refs:[{id:"E1",title:"产品公告",channel:"资讯原文",source:"测试新闻",url:"https://example.org/story",quote:"推出全新芯片产品",version:"v1",offset:1}]}};
+    if(url.pathname.endsWith("/pool"))return {sources:[],providers:{weknora:true}};
     if(url.pathname.endsWith("/watches"))return [];
     if(url.pathname.endsWith("/industry"))return {summary:{entities:1,events:2,documents:3},entities:[],events:[]};
     return {};
@@ -61,6 +66,13 @@ test("guests see public metrics and members without watches land on the shared h
       await expect(page).toHaveURL(web.origin+"/");
       await expect(page.getByText("量子团队 · 编辑")).toBeVisible();
       await expect(page.getByText("2条",{exact:true})).toBeVisible();
+      await nav.getByRole("link",{name:"知识问答"}).click();
+      await page.getByLabel("输入问题").fill("芯片进展");
+      await page.getByRole("button",{name:"深度研究"}).click();
+      await page.getByRole("button",{name:/E1.*测试新闻/}).click();
+      await expect(page.getByText("推出全新芯片产品")).toBeVisible();
+      await expect(page.getByText("同时检索 WeKnora")).toBeVisible();
+      await nav.getByRole("link",{name:"情报纵览"}).click();
       await page.getByRole("button",{name:"退出团队"}).click();
       await expect(page.getByText("量子团队 · 编辑")).toHaveCount(0);
       await expect(page.getByText("2条",{exact:true})).toHaveCount(0);

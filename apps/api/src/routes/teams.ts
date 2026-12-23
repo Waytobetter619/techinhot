@@ -1,3 +1,4 @@
+import {readResearch,researchInputSchema} from "@aihot/backend/teams/deep-research";
 import {decisions,decisionQuery,reviewDeal,reviewCommercial,freezeDecision,closeDecision,caseInput,closeInput} from "@aihot/backend/teams/decisions";
 import {atlas,atlasQuery} from "@aihot/backend/teams/atlas";
 import { traces } from "@aihot/backend/research/traces";
@@ -181,6 +182,7 @@ export function registerTeams(app:FastifyInstance) {
   }));
   app.post("/api/team/investigations",teamRoute(async(m,req,reply)=>{
     const input=z.union([
+      researchInputSchema,
       intake.extend({kind:z.literal("preview"),candidateId:z.uuid().optional()}),
       z.object({kind:z.literal("question"),query:z.string().trim().min(2).max(300),localOnly:z.boolean().optional()}).strict(),
       z.object({kind:z.literal("suggest"),query:searchQuery}).strict(),
@@ -189,6 +191,7 @@ export function registerTeams(app:FastifyInstance) {
         reviewId:z.uuid(),confirmed:z.literal(true)}).strict()
     ]).parse(req.body);
     if (input.kind!=="suggest" && input.kind!=="question" && process.env.COLLECT_ENABLED!=="true") throw new Conflict("管理员尚未启用采集");
+    if (input.kind==="research"&&input.knowledge&&!connectors(m.team_id).weknora)throw new Conflict("团队未连接知识库");
     if (input.kind==="lookup" && !connectors(m.team_id)[input.provider]) throw new Conflict("团队未连接该服务");
     const task:Investigation={...input,member:m.id,team:m.team_id};
     const id=await sql.begin(async tx=>{
@@ -203,6 +206,8 @@ export function registerTeams(app:FastifyInstance) {
   }));
   app.get("/api/team/investigations/:id",teamRoute(async(m,req)=>{
     const job=await investigation(m,req);
+    if(job?.data.kind==="research"&&job.state==="completed")
+      return {state:job.state,result:await readResearch(job.data,job.output)};
     return job && {state:job.state,result:job.state==="completed"?job.output:null};
   }));
   app.post("/api/team/investigations/:id/confirm",teamRoute(async(m,req)=>{
