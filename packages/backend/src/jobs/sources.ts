@@ -1,3 +1,4 @@
+import {scanMethods} from "../research/methods.ts";
 // Collection jobs: per-source fetch runs and body extraction before analysis.
 import type { PgBoss } from "pg-boss";
 import { dajialaConfigured } from "../providers/dajiala.ts";
@@ -19,6 +20,7 @@ export async function registerSourceJobs(boss: PgBoss) {
   });
   await work(boss, QUEUES.inspectSource, { localConcurrency: 1, pollingIntervalSeconds: 1 }, job =>
     {
+      if (job.kind === "methods") return scanMethods(job.query,true);
       if (job.kind === "project") return evaluateProject(job);
       if (job.kind === "research") {
         if (process.env.COLLECT_ENABLED !== "true") throw new Error("请先启用采集，再发起跨渠道侦察");

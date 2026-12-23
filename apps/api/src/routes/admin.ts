@@ -1,3 +1,4 @@
+import {methodBoard,catalog,decideMethod,scanInput,decisionInput} from "@aihot/backend/research/methods";
 // /api/admin/*: queries are GET, creation POST, edits PATCH, business commands POST.
 // Every route goes through adminHandler (session + CSRF); manual changes are audited in the modules.
 import { z } from "zod";
@@ -114,6 +115,20 @@ export function registerAdmin(app: FastifyInstance) {
   app.post("/api/admin/sources/:id/preview", adminHandler(async (req, reply) => orNotFound(req, reply, await previewStoredSource(param(req, "id")))));
   app.post("/api/admin/sources/:id/fetch", adminHandler(async (req, reply, admin) => orNotFound(req, reply, await fetchNow(param(req, "id"), actorOf(admin)))));
 
+  app.get("/api/admin/source-hub/methods",adminHandler(async()=>{
+    const profiles=await catalog();
+    return {profiles:profiles.size,rows:await methodBoard(profiles)};
+  }));
+  app.post("/api/admin/source-hub/methods",adminHandler(async(req,reply)=>{
+    const {query}=scanInput.parse(body(req));
+    if(process.env.COLLECT_ENABLED!=="true")throw new Conflict("未启用采集。");
+    const jobId=await enqueue(QUEUES.inspectSource,{kind:"methods",query},{singletonKey:"methods:"+sha256(query)});
+    if(!jobId)throw new Conflict("已有任务等待处理。");
+    reply.code(202);
+    return {jobId};
+  }));
+  app.post("/api/admin/source-hub/methods/review",adminHandler((req,_reply,admin)=>
+    decideMethod(decisionInput.parse(body(req)),actorOf(admin))));
   app.post("/api/admin/source-hub/projects",adminHandler(async(req,reply,admin)=>{
     const {origin,repo,auto}=command.parse(body(req));
     if(process.env.COLLECT_ENABLED!=="true")throw new Conflict("未启用采集。");

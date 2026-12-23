@@ -1,6 +1,6 @@
 import {TraceTimeline,type Chain} from "./TraceTimeline";
 import { useEffect,useState } from "react";
-import {useLocation} from "react-router";
+import {Link,useLocation} from "react-router";
 import { Button,Card,Input,request,stamp } from "./ui";
 
 type Entity={name:string;entity_key:string;kind:string;aliases:string[];documents:number;url:string};
@@ -39,6 +39,7 @@ export function Industry({token}:{token:string}){
   const total=data?(entities?data.summary.entities:data.summary.events):0;
   return <>
     <div className="th-row"><h1 className="th-grow">产业台账</h1>
+      <Link className="ti-link" to={"/team?view=wiki&page=atlas&q="+encodeURIComponent(filters.q)}>打开知识页 ↗</Link>
       <Button onClick={()=>reload(n=>n+1)}>刷新台账</Button></div>
     <PublicTraces token={token}/>
     <section className="ti-card ti-card--pad th-stack">

@@ -672,6 +672,13 @@ test("materialized personal events are scoped, idempotent, revision-safe and dis
     assert.equal(r.statusCode,200,r.body);return r.json();
   };
   await structureIndustry();
+  const personal=async(owner:typeof a)=>(await req(owner.headers,"/api/team/industry/atlas?scope=personal&q=CATL")).json();
+  const mineAtlas=await personal(a);
+  assert.equal(mineAtlas.page.name,"宁德时代");
+  assert.equal(mineAtlas.page.history.length,0);
+  assert.equal(mineAtlas.page.docs[0].events[0].status,"计划或预期");
+  assert.equal((await personal(b)).page,null);
+  assert.equal((await req(b.headers,"/api/team/industry/atlas?scope=personal&key="+encodeURIComponent(mineAtlas.page.key))).json().page,null);
   const mine=await ledger(a,"&category="+encodeURIComponent("投资扩产"));
   assert.equal(mine.summary.events,1);assert.equal(mine.events[0].actor,"宁德时代");
   assert.ok(Number.isFinite(Date.parse(mine.events[0].processed_at)));
@@ -705,11 +712,23 @@ test("industry ledger honors embargo, edits without revision increments, and imm
   await sql`UPDATE publications SET visible_after=now()-interval '1 second' WHERE article_id=${id}`;
   await structureIndustry();
   assert.equal((await read()).events[0].category,"政策监管");
+  const {compileAtlas}=await import("@aihot/backend/teams/atlas");
+  const wiki=async()=> (await req(a.headers,"/api/team/industry/atlas?q="+encodeURIComponent("工信部"))).json().page;
+  await compileAtlas();
+  assert.equal((await compileAtlas())?.changed,0);
+  const first=await wiki();
+  assert.equal(first.synced,true);
+  assert.ok(first.related.some((e:{name:string})=>e.name==="政策监管"));
   await sql`UPDATE publications SET title='工信部发布新规征求意见' WHERE article_id=${id}`;
   assert.equal((await read()).summary.events,0);
+  assert.equal(await wiki(),null);
   await structureIndustry();assert.equal((await read()).summary.events,1);
+  assert.notEqual((await wiki()).version,first.version);
+  await compileAtlas();
+  assert.equal((await wiki()).docs[0].change,"修订");
   await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${id}`;
   assert.equal((await read()).summary.entities,0);
+  assert.equal(await wiki(),null);
   assert.equal((await structureIndustry())?.removed,1);
 });
 

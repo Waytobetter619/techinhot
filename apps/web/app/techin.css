@@ -504,3 +504,19 @@
 .trace-assessment details[open] summary,.trace-assessment details section {margin-bottom:10px}
 .trace-assessment blockquote {padding-left:12px;border-left:2px solid var(--accent);font-size:13px}
 .trace-assessment small {color:var(--ink-3)}
+
+.atlas { overflow-wrap:anywhere; min-width:0 }
+.atlas-controls { display:grid; grid-template-columns:minmax(0,1fr) 150px 155px;gap:10px }
+.atlas .th-graph aside p { padding:12px 12px 0 }
+.atlas-links { display:grid; max-height:310px;overflow:auto;gap:4px }
+.atlas-links>div {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;align-items:center;
+  gap:10px;border-bottom:1px solid var(--ti-border);padding-block:5px }
+.atlas-links button:first-child {color:var(--ti-text-brand);text-align:left;cursor:pointer;font-weight:600}
+.atlas small {color:var(--ti-text-secondary);font-size:12px}
+.atlas summary {cursor:pointer}
+.atlas article .ti-chip {white-space:normal;height:auto;text-align:left}
+@media(max-width:700px){
+ .atlas-controls {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .atlas-controls input {grid-column:1/-1}
+ .atlas .th-graph aside {max-height:150px}
+}

@@ -1,3 +1,5 @@
+import {compileAtlas} from "@aihot/backend/teams/atlas";
+import {scanMethods} from "@aihot/backend/research/methods";
 // Cron-style schedules (Asia/Shanghai), the engine's and then the site's modules'. Each run is recorded in
 // job_runs; missed slots run once.
 import type { PgBoss } from "pg-boss";
@@ -62,6 +64,8 @@ const ENGINE_SCHEDULES: Scheduled[] = [
   { name: "reports.source-health", cron: "0 9 * * 1", missed: "once", run: () => sourceHealthWeekly() },
   ...(collecting
     ? [
+        { name:"teams.atlas",cron:"2-59/5 * * * *",run:compileAtlas },
+        { name:"research.methods",cron:"23 */6 * * *",run:()=>scanMethods() },
         { name:"teams.industry", cron:"*/5 * * * *", run:structureIndustry },
         { name:"teams.assess", cron:"*/5 * * * *", run:assessTeams },
         ...(process.env.WEKNORA_SYNC_TEAM ? [{ name:"teams.knowledge", cron:"*/5 * * * *", run:()=>syncKnowledge() }] : []),

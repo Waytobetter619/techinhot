@@ -20,7 +20,7 @@ type Proof={article_id:string;paper_id:string;repo:string;paper_title:string;pap
   paper_version:number|null;version_date:string|null;commit_sha:string;commit_at:Date;commit_subject:string;
   checked_at:Date;news_digest:string|null;commits_7d:number|null;commits_prior_28d:number|null};
 
-function newsQuery(visible:boolean){
+export function newsQuery(visible:boolean){
   const links=sql`CASE WHEN a.source_id='rss-latent-space' THEN a.raw->'latent' ELSE a.raw->'citations' END`;
   return sql`SELECT a.id,${visible?sql`p.title`:sql`a.title`} AS title,a.url,s.name AS source,a.published_at AS at,
     md5(jsonb_build_array(a.id,a.revision,a.url,a.title,extract(epoch from a.published_at),${links})::text) AS digest,

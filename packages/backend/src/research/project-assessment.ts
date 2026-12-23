@@ -47,7 +47,7 @@ export async function inspectSnapshot(repo:string,sha:string,read=fetchPublic){
 
 // A bilingual concept match widens retrieval. Only a grounded model decision may infer a link
 // without the project name. In particular, “批量化” is not evidence of tensor quantization.
-const concepts=[
+export const concepts=[
   ["低精度量化",/低比特|低精度|(?<!批)量化|quantiz|quantis|\bgguf\b|\b(?:fp|int)[248]\b|[2348][ -]?bit\b/i],
   ["模型压缩",/模型压缩|model compression|压缩模型|pruning|剪枝|稀疏化|sparsity/i],
   ["优化约束",/预算约束|约束优化|budget constraint|constrained optimi|riemannian|黎曼|exact budget/i],

@@ -26,7 +26,7 @@ async function candidates(repo:string,paper:string,id:string,since:string){
     r.content.toLowerCase().includes("github.com/"+repo)||r.content.includes(paper))}));
 }
 
-async function inference<T extends z.ZodType>(subject:string,phase:string,schema:T,system:string,payload:unknown,limit:number){
+export async function inference<T extends z.ZodType>(subject:string,phase:string,schema:T,system:string,payload:unknown,limit:number){
   const user=JSON.stringify(payload);
   const result=await chatJson({model:"default",purpose:"research_assessment",subject,
     promptVersion:policy+"-"+phase+":"+sha256(user),temperature:0,maxTokens:limit,schema,user,

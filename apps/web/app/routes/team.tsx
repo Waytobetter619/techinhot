@@ -1,3 +1,4 @@
+import {Atlas} from "../features/intelligence/Atlas";
 import {useCallback,useEffect,useState} from "react";
 import {Link,Navigate,useSearchParams} from "react-router";
 import {AccountPanel,PersonalNav} from "../components/shell/Sidebar";
@@ -23,7 +24,7 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
   const [sourceSub,setSourceSub]=useState<"packs"|"discover"|"watches"|"quality">("packs");
   const [library,setLibrary]=useState<Library>({items:[],news:[]});
   const [search,setSearch]=useState("");
-  const [wikiSub,setWikiSub]=useState<"wiki"|"graph">("wiki");
+  const [wikiSub,setWikiSub]=useState<"wiki"|"graph"|"atlas">(params.get("page")==="atlas"?"atlas":"wiki");
   const [watches,setWatches]=useState<Watch[]>([]);
   const [catalogue,setCatalogue]=useState<Catalogue>({sources:[],providers:{yuanbao:false,weknora:false}});
   const [status,setStatus]=useState(""),[ready,setReady]=useState(false);
@@ -35,6 +36,7 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
       setCatalogue(c);setWatches(w);setReady(true);setStatus("");
     } catch {setStatus("工作台读取失败，请检查成员权限并重试。");}
   },[token]);
+  useEffect(()=>{if(params.get("page")==="atlas")setWikiSub("atlas");},[params]);
   useEffect(()=>{void refresh();},[refresh]);
   async function change(w:Watch,share:boolean) {
     if(!window.confirm(share?"共享后，团队报告可引用此来源过去及未来的匹配内容。已生成的报告会保留引用。确认共享？":"停止关注并删除该专题的个人笔记及采集历史？"))return;
@@ -73,10 +75,11 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
         </> :
         <>
           <div className="ti-segmented" role="group" aria-label="知识视图">
+            <button type="button" aria-pressed={wikiSub==="atlas"} onClick={()=>setWikiSub("atlas")}>自动知识页</button>
             <button type="button" aria-pressed={wikiSub==="wiki"} onClick={()=>setWikiSub("wiki")}>专题档案</button>
             <button type="button" aria-pressed={wikiSub==="graph"} onClick={()=>setWikiSub("graph")}>产业图谱</button>
           </div>
-          {wikiSub==="graph"
+          {wikiSub==="atlas"?<Atlas token={token} initial={params.get("q")?.slice(0,120)}/> :wikiSub==="graph"
             ? <Knowledge token={token} editor={editor}/>
             : <Journal key="wiki" token={token} watches={watches} wiki={true} editor={editor} discover={()=>openSources("discover")} refresh={refresh}/>}
         </>}

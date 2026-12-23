@@ -84,3 +84,60 @@ test("assessments stay bound to the verified chain, report review, scheduled con
   assert.equal((await originalEvidence(origin,repo)).length,3);
   assert.deepEqual((await get())?.project?.findings,[]);
 });
+
+test("blind technical retrieval excludes names, direct links, later papers and generic headlines",async()=>{
+  const {retrieval,validated}=await import("@aihot/backend/research/methods");
+  const profile={key:"p",source:"seed",paper:"2401.01234",repo,sha,title:"GSQ: scalar quantization via Gumbel-Softmax",
+    overview:"Low precision post-training quantization at 2-bit",date:"2024-01-01"};
+  const lookup=retrieval([profile]);
+  const news={id:"sample",revision:"1",title:"技术分析",date:"2024-06-03",body:"低位宽下的标量量化与离散采样"};
+  assert.equal(lookup(news)[0]?.profile,"p");
+  for(const extra of ["GSQ","gsq-v2","https://github.com/lab/gsq","arxiv.org/abs/2401.01234"])
+    assert.deepEqual(lookup({...news,body:news.body+" "+extra}),[]);
+  assert.deepEqual(lookup({...news,links:{repositories:[repo]}}),[]);
+  assert.deepEqual(lookup({...news,date:"2023-01-01"}),[]);
+  assert.deepEqual(lookup({...news,body:"大模型发布带动批量化生产"}),[]);
+  const m={index:0,relation:"method" as const,quote:news.body,reason:"同种机制"};
+  assert.ok(validated([m],0,news.body));
+  assert.equal(validated([m,m],0,news.body),undefined);
+  assert.equal(validated([m],0,"另一段文字"),undefined);
+});
+
+test("inferred methods remain pending until review and never survive a changed source",async t=>{
+  const {catalog,scanMethods,methodBoard,decideMethod}=await import("@aihot/backend/research/methods");
+  const {atlas,atlasQuery}=await import("@aihot/backend/teams/atlas");
+  const {structureIndustry}=await import("@aihot/backend/teams/industry");
+  const old=process.env.COLLECT_ENABLED;
+  process.env.COLLECT_ENABLED="true";
+  t.after(()=>{if(old===undefined)delete process.env.COLLECT_ENABLED;else process.env.COLLECT_ENABLED=old;});
+  const text="低位宽下的标量量化与离散采样";
+  await sql`INSERT INTO sources(id,name,kind,config) VALUES('blind','试验','rss','{}')`;
+  for(const id of ["seed-a","other-a"]){
+    const url="https://example.org/"+id;
+    const raw={citations:{papers:["2301.01111"],repositories:["example/study"]}};
+    await sql`INSERT INTO articles(id,source_id,identity_key,title,url,raw,body_text,published_at,discovered_at,timeline_at)
+      VALUES (${id},'blind',${id},'报道',${url},${id==="seed-a"?sql.json(raw):null},${text},now(),now(),now())`;
+    await sql`INSERT INTO publications(article_id,title,source_id,channel,url,discovered_at,timeline_at,published_at,sort_at,eligible,selected,visible_after)
+      VALUES(${id},${id},'blind','news',${url},now(),now(),now(),now(),true,false,now())`;
+  }
+  const n=(await traces({id:"seed-a"})).rows[0]!;
+  await sql`INSERT INTO paper_news_checks(article_id,paper_id,repo,news_digest,paper_title,paper_version,paper_date,version_date,commit_sha,commit_at,commit_subject)
+    VALUES('seed-a','2301.01111','example/study',${n.digest},'Study: Scalar quantization via Gumbel-Softmax',1,'2023-01-03','2023-01-04',${sha},'2023-01-04','paper')`;
+  await structureIndustry();
+  await scanMethods();
+  assert.equal((await scanMethods()).found,0);
+  const board=async()=> (await methodBoard(await catalog())).find(r=>r.article==="other-a");
+  const hit=(await board())!;
+  assert.equal(hit.decision,"pending");
+  const command={id:hit.id,version:hit.version,decision:"accepted" as const,confirmed:true as const};
+  await assert.rejects(decideMethod(command,"test"),/缺少有效/);
+  const page=async()=> (await atlas("00000000-0000-0000-0000-000000000001",atlasQuery.parse({q:"example/study"}))).page;
+  assert.equal((await page())?.count,1);
+  await sql`UPDATE method_links SET relation='method',quote=${text} WHERE fingerprint=${hit.id}`;
+  await decideMethod(command,"test");
+  assert.equal((await page())?.count,2);
+  await assert.rejects(decideMethod(command,"test"),/刷新/);
+  await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id='other-a'`;
+  assert.equal(await board(),undefined);
+  assert.equal((await page())?.count,1);
+});
