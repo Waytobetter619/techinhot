@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { useLocation, useRevalidator } from "react-router";
 import { IntentLink } from "../ui/IntentLink";
-import { tabs, type TabKey } from "./nav";
+import { tabs, sidebarIsActive, type TabKey } from "./nav";
 import { noteScreen, rememberedTab, useScreen } from "./screens";
 import { markBack } from "./transitions";
 import { scrollBehavior } from "../../lib/motion";
@@ -25,10 +25,8 @@ export function TabBar({ changelogVersion }: { changelogVersion: string | null }
   const last = useRef<TabKey | undefined>(undefined);
   const restored = useSyncExternalStore(subscribe, () => rememberedTab(key), serverTab);
   const items = tabs();
-  const requested = pathname === "/team"
-    ? (new URLSearchParams(search).get("view") === "mine" ? "featured" : "me")
-    : screen.tab ?? restored ?? last.current ?? screen.home;
-  const active = requested && !items.some((t) => t.key === requested) ? "featured" : requested;
+  const requested = items.find(t=>sidebarIsActive(t,pathname,search))?.key ?? screen.tab ?? restored ?? last.current ?? screen.home;
+  const active = requested && !items.some((t) => t.key === requested) ? undefined : requested;
   useIsoLayoutEffect(() => {
     // Do not overwrite a saved entry with the server fallback before hydration reads this browser's tab.
     if (restored === null) return;
@@ -50,10 +48,10 @@ export function TabBar({ changelogVersion }: { changelogVersion: string | null }
               key={t.key}
               to={t.to}
               aria-current={on ? "page" : undefined}
-              viewTransition={on && pathname !== t.to}
+              viewTransition={on && pathname+search !== t.to}
               onClick={(event) => {
                 if (!on || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                if (pathname !== t.to) return markBack();
+                if (pathname+search !== t.to) return markBack();
                 event.preventDefault();
                 if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: scrollBehavior() });
                 else if (revalidator.state === "idle") void revalidator.revalidate();

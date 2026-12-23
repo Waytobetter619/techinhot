@@ -1,3 +1,4 @@
+import projects from "../../../../industry/evidence/research-projects.json" with {type:"json"};
 import {z} from "zod";
 import {sql} from "../db.ts";
 import {audit,Conflict} from "../audit.ts";
@@ -8,7 +9,7 @@ import {concepts} from "./project-assessment.ts";
 import {newsQuery} from "./traces.ts";
 import {inference} from "./project-worker.ts";
 
-export type Profile={key:string;repo:string;paper:string;title:string;overview:string;date:string;sha:string;source:string};
+export type Profile={key:string;repo:string;paper:string;title:string;overview:string;date:string;sha:string;source:string;cited?:boolean};
 type Document={id:string;title:string;revision:string;body:string;date:string;links?:{papers?:string[];repositories?:string[]}};
 export const scanInput=z.object({confirmed:z.literal(true),query:z.string().trim().max(100).default("")}).strict();
 export const decisionInput=z.object({confirmed:z.literal(true),id:z.string().regex(/^[a-f0-9]{64}$/),
@@ -28,6 +29,14 @@ export async function catalog(){
     const id=m.paper_url.match(/^https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\/(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?$/i)?.[1];
     if(id)for(const repo of m.repos)add({repo,paper:id,title:m.paper_title,overview:m.summary,date:m.published_at.toISOString().slice(0,10),sha:"",source:m.article_id});
   }
+  // The author links the repository. The news item need only cite the paper.
+  // This is not evidence of usage, or of a commit existing on the news date.
+  const anchors=await sql`SELECT n.id,n.digest,n.links FROM (${newsQuery(true)}) n ORDER BY n.at DESC,n.id`;
+  for(const p of projects){
+    const a=anchors.find(n=>Array.isArray(n.links?.papers)&&n.links.papers.includes(p.paper));
+    if(a)add({paper:p.paper,title:p.title,repo:p.repo,sha:p.sha,date:p.date,
+      overview:"",source:a.id+":"+a.digest,cited:true});
+  }
   const rows=await sql`SELECT n.id,c.repo,c.paper_id,c.paper_title,c.commit_sha,to_char(c.paper_date,'YYYY-MM-DD') AS day,
       coalesce(a.result->'snapshot'->>'overview','') AS overview,n.digest
     FROM (${newsQuery(true)}) n JOIN paper_news_checks c ON n.id=c.article_id AND c.news_digest=n.digest
@@ -41,6 +50,18 @@ export async function catalog(){
 // Sparse bilingual vectors. Keep distinctive technical tokens alongside concept
 // dimensions. Generic product words and a single shared concept are insufficient.
 const specific=[
+  ["低秩适配",/low[- ]rank adaptation|低秩适配|低秩自适应/i],
+  ["元学习",/meta[- ]learning|元学习/i],["快速适应",/fast adaptation|快速适应/i],
+  ["奇异向量",/singular vector|奇异向量/i],["典型相关",/canonical correlation|典型相关/i],
+  ["超参迁移",/hyperparameter transfer|超参(?:数)?迁移/i],["零样本",/zero[- ]shot|零样本/i],
+  ["合成指令",/self.generated instructions|自生成指令|合成指令/i],
+  ["智能体框架",/agent harness|智能体框架/i],["递归改进",/recursive self.improvement|递归自我改进/i],
+  ["递归语言模型",/recursive language model|递归语言模型/i],
+  ["电磁模型",/electromagnetic model|电磁模型/i],["信号理解",/signal understanding|信号理解/i],
+  ["算子优化",/kernel optimization|算子优化|内核优化/i],["昇腾处理器",/ascend npu|昇腾芯片|昇腾处理器/i],
+  ["预测表征",/predictive representation|预测表征/i],["全局最优",/global optim|全局最优/i],
+  ["表征假说",/representation hypothesis|表征假说/i],["特征几何",/feature geometry|特征几何/i],
+  ["特征叠加",/superposition|特征叠加/i],["机器人策略",/robot policy|机器人策略/i],
   ["标量量化",/scalar quanti[sz]|标量量化/i],["离散采样",/gumbel[- ]softmax|离散采样/i],
   ["分组量化",/group.wise quant|k.quant|分组量化/i],["量化格式",/\bggufs?\b|量化格式/i],
   ["预算等式",/exact (?:equality )?budget|精确预算|等式预算/i],["流形约束",/riemannian|黎曼流形/i],

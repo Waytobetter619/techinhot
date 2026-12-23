@@ -141,3 +141,20 @@ test("inferred methods remain pending until review and never survive a changed s
   assert.equal(await board(),undefined);
   assert.equal((await page())?.count,1);
 });
+
+test("multilingual retrieval covers real author-linked projects without asserting adoption",async()=>{
+  const {retrieval}=await import("@aihot/backend/research/methods");
+  const rows=(await import("../industry/evidence/research-projects.json",{with:{type:"json"}})).default;
+  const find=retrieval(rows.map(p=>({...p,key:p.repo,source:p.paper,overview:""})));
+  const query=(body:string)=>find({body,title:"技术观察",revision:"1",date:"2026-12-23",id:"probe"}).map(p=>p.profile);
+  for(const [text,repo] of [
+    ["语言模型微调使用低秩适配","microsoft/lora"],
+    ["通过元学习来实现快速适应","cbfinn/maml"],
+    ["从奇异向量提取典型相关信息","google/svcca"],
+    ["零样本超参数迁移","microsoft/mup"],
+    ["针对昇腾芯片进行算子优化","slai-aitp/ascendgym"],
+    ["特征几何与特征叠加","lucasprietoal/correlations-feature-geometry"]
+  ] as const)assert.ok(query(text).includes(repo),repo);
+  assert.deepEqual(query("大模型能力提升"),[]);
+  assert.ok(!query("LoRA 语言模型微调使用低秩适配").includes("microsoft/lora"));
+});

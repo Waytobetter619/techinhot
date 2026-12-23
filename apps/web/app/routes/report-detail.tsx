@@ -55,7 +55,8 @@ export default function ReportDetailPage() {
   const { report, index, today } = useLoaderData<typeof loader>();
   return (
     <ReportLayout kind={report.kind} index={index} current={report.key} today={today} outline={reportOutline(report)}>
-      {session?.account.role==="editor"&&<CopyLink className="o-login" to={"/team?view=reports&edition="+encodeURIComponent(report.kind+"/"+report.key)}>转为团队报告 →</CopyLink>}
+      {report&&<CopyLink className="ti-link" to={"/team?view=ask&edition="+encodeURIComponent(report.kind+"/"+report.key)}>本期提问 →</CopyLink>}
+      {report&&session?.account.role==="editor"&&<CopyLink className="o-login" to={"/team?view=reports&edition="+encodeURIComponent(report.kind+"/"+report.key)}>转为团队报告 →</CopyLink>}
       <ReportPaper report={report} index={index} />
     </ReportLayout>
   );

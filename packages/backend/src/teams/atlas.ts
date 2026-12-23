@@ -44,7 +44,7 @@ async function graph(member?:string,scope="public"){
     links.set(row.record_key,[...links.get(row.record_key)??[],{title:p.paper,url:"https://arxiv.org/abs/"+p.paper},
       {title:p.repo,url:"https://github.com/"+p.repo+(p.sha?"/tree/"+p.sha:"")}]);
   }
-  for(const p of profiles.values())research(p.source.split(":")[0]!,p.key,p.sha?"明确引用":"论文提及仓库");
+  for(const p of profiles.values())research(p.source.split(":")[0]!,p.key,p.cited?"新闻引用论文，论文列出仓库":p.sha?"明确引用":"论文提及仓库");
   for(const m of methods)research(m.article,m.profile,m.relation==="method"?"方法相关，未证实采用":"相邻技术，未证实采用");
   const pages=new Map<string,Page>();
   for(const d of records){
@@ -102,15 +102,22 @@ export async function compileAtlas(){
   return changed;
 }
 
-export const atlasQuery=z.object({q:z.string().trim().max(120).default(""),key:z.string().max(400).default(""),
+export const atlasQuery=z.object({question:z.string().trim().max(300).optional(),q:z.string().trim().max(120).default(""),key:z.string().max(400).default(""),
   scope:z.enum(["public","personal","all"]).default("public"),via:z.string().max(400).default(""),
   kind:z.string().max(24).default(""),offset:z.coerce.number().int().min(0).max(100000).default(0)});
 export async function atlas(member:string,input:z.infer<typeof atlasQuery>){
   const pages=await graph(member,input.scope);
-  const query=input.q.toLowerCase();
+  const question=input.question?.toLowerCase();
+  const terms=question?[...new Set([...pages.values()].flatMap(p=>[p.name,...p.aliases]))]
+    .map(t=>t.trim().toLowerCase()).filter(t=>{
+      if(t.length<2||!question.includes(t))return false;
+      if(!/^[a-z0-9]+$/i.test(t))return true;
+      return question.split(/[^a-z0-9]+/).includes(t);
+    }).sort((a,b)=>b.length-a.length):[];
+  const query=question?(terms[0]??question):input.q.toLowerCase();
   const matches=[...pages.values()].filter(n=>(!input.kind||input.kind===n.kind)&&
     [n.name,...n.aliases].some(a=>a.toLowerCase().includes(query))).sort((a,b)=>
-      Number(b.name.toLowerCase()===query)-Number(a.name.toLowerCase()===query)||b.docs.length-a.docs.length||a.key.localeCompare(b.key));
+      Number([b.name,...b.aliases].some(v=>v.toLowerCase()===query))-Number([a.name,...a.aliases].some(v=>v.toLowerCase()===query))||b.docs.length-a.docs.length||a.key.localeCompare(b.key));
   const list=matches.slice(0,60).map(n=>({key:n.key,name:n.name,kind:n.kind,count:n.docs.length}));
   const p=input.key?pages.get(input.key):matches[0];
   const kinds=[...new Set([...pages.values()].map(n=>n.kind))].sort();

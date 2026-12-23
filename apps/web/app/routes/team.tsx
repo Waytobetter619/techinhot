@@ -1,7 +1,9 @@
+import {Ask} from "../features/intelligence/Ask";
+import {Decisions} from "../features/intelligence/Decisions";
 import {Atlas} from "../features/intelligence/Atlas";
 import {useCallback,useEffect,useState} from "react";
 import {Link,Navigate,useSearchParams} from "react-router";
-import {AccountPanel,PersonalNav} from "../components/shell/Sidebar";
+import {AccountPanel} from "../components/shell/Sidebar";
 import {sections} from "../components/shell/nav";
 import {useTeam} from "../features/intelligence/session";
 import {Button,Card,Icon,Input,request,stamp} from "../features/intelligence/ui";
@@ -19,9 +21,13 @@ export type Account={team:string;name:string;role:"reader"|"editor";budget:Budge
 
 function Workspace({token,initial}:{token:string;initial:Account}) {
   const [params,setParams]=useSearchParams();
-  const tab=Math.max(0,sections.findIndex(([key])=>key===params.get("view")));
-  function go(i:number){setParams({view:sections[i][0]});}
-  const [sourceSub,setSourceSub]=useState<"packs"|"discover"|"watches"|"quality">("packs");
+  const view=params.get("view"),monitoring=view==="monitor",asking=view==="ask";
+  const tab=monitoring?1:Math.max(0,sections.findIndex(([key])=>key===view));
+  type Sub="packs"|"discover"|"watches"|"quality";
+  const sourceSub:Sub=monitoring?(params.get("page")==="quality"?"quality":"watches"):(params.get("page")==="discover"?"discover":"packs");
+  function setSourceSub(page:Sub){
+    setParams({view:page==="watches"||page==="quality"?"monitor":"sources",page});
+  }
   const [library,setLibrary]=useState<Library>({items:[],news:[]});
   const [search,setSearch]=useState("");
   const [wikiSub,setWikiSub]=useState<"wiki"|"graph"|"atlas">(params.get("page")==="atlas"?"atlas":"wiki");
@@ -44,27 +50,40 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
     catch(e){setStatus((e as Error).message);}
   }
   if(ready&&!params.has("view")&&!watches.length&&!library.items.length)return <Navigate to="/" replace/>;
-  function openSources(sub:"discover"|"watches"="discover"){setSourceSub(sub);go(1);setStatus("");}
+  function openSources(sub:"discover"|"watches"="discover"){setSourceSub(sub);setStatus("");}
   return <div className="th-work th-stack">
-    <div className="o-mobile wide:hidden"><PersonalNav inWorkspace/><AccountPanel/></div>
+    <div className="o-mobile wide:hidden"><Link to="/more">更多与设置</Link><AccountPanel/></div>
       {status && <div className="th-hint" role="status">{status} <Button variant="text" onClick={refresh}>刷新</Button></div>}
-      {tab===4 ? <Reports token={token} initial={initial}/> :
-        tab===2 ? <Industry token={token}/> :
+      {(asking||tab>=2)&&<nav className="journey-nav" aria-label="研判工具">
+        {[["ask","知识问答"],["wiki","情报 Wiki"],["ledger","产业台账"],["ledger&panel=projects","项目与复现"],["ledger&panel=market","商业证据"],["ledger&panel=forecast","预测决策"],["reports","研究报告"]].map(([id,name])=>
+          <Link key={id} to={"/team?view="+id} aria-current={id===view+(params.has("panel")?"&panel="+params.get("panel"):"")?"page":undefined}>{name}</Link>)}
+      </nav>}
+      {asking?<Ask token={token}/> :tab===4 ? <Reports token={token} initial={initial}/> :
+        tab===2 ? (["projects","market","forecast"].includes(params.get("panel")??"")?<Decisions token={token} editor={editor}/>:<Industry token={token}/>) :
         !ready ? <p aria-busy="true">加载中…</p> :
         tab===0 ? <Overview key={params.get("pack")} token={token} packs={library.items} watches={watches} onRefreshAll={refresh}/> :
         tab===1 ? <>
+          <div className="th-row"><h1 className="th-grow">{monitoring?"监测管理":"信源挖掘"}</h1>
+            <Link className="ti-link" to={monitoring?"/team?view=sources":"/topics"}>{monitoring?"配置新信源包 →":"从主题索引筛选 →"}</Link></div>
           <div className="ti-segmented bp-tabs" role="group" aria-label="信源与监测视图">
+          {!monitoring?<>
             <button type="button" aria-pressed={sourceSub==="packs"} onClick={()=>setSourceSub("packs")}>信源包</button>
             <button type="button" aria-pressed={sourceSub==="discover"} onClick={()=>{setSearch("");setSourceSub("discover");}}>发现信源</button>
+          </>:<>
             <button type="button" aria-pressed={sourceSub==="watches"} onClick={()=>setSourceSub("watches")}>我的监测 · {watches.length}</button>
-            <button type="button" aria-pressed={sourceSub==="quality"} onClick={()=>setSourceSub("quality")}>采集质量</button>
+            <button type="button" aria-pressed={sourceSub==="quality"} onClick={()=>setSourceSub("quality")}>采集质量</button></>}
+
           </div>
-          {sourceSub==="packs"?<PackEditor key={params.toString()} token={token} editor={editor} library={library} watches={watches}
+          {sourceSub==="packs"?<PackEditor key={params.toString()} token={token} editor={editor} library={library} editId={params.get("edit")} watches={watches}
             catalogue={catalogue} article={params.get("article")??""} topic={(params.get("topic")??"").slice(0,80)}
             refresh={refresh} monitor={id=>setParams({view:"mine",pack:id})}/>:sourceSub==="quality"?<Quality token={token} search={q=>{setSearch(q);setSourceSub("discover");}}/>:sourceSub==="discover"
             ? <Discover initialQuery={search} token={token} catalogue={catalogue} following={new Set(watches.flatMap(w=>w.source_id&&!w.terms?.length&&!w.exclusions?.length?[w.source_id]:[]))} editor={editor} onDone={()=>{void refresh();setSourceSub("watches");}}/>
-            : <><div className="th-row"><h1 className="th-grow">我的监测</h1>{editor&&<Button variant="primary" icon="plus" onClick={()=>setSourceSub("discover")}>发现信源</Button>}</div>
-              {!watches.length && <p className="th-hint">还没有关注内容。</p>}
+            : <><div className="th-row"><Link to="/team?view=mine" className="ti-link">查看监测结果 →</Link><Link to="/team?view=ledger" className="ti-link">产业台账</Link></div>{library.items.length>0&&<Card title="我的信源包">{library.items.map(p=><div className="th-row" key={p.id}>
+              <Link className="th-grow ti-link" to={"/team?view=mine&pack="+p.id}>{p.name} ↗</Link>
+              <span>{p.sources.length+p.watches.length} 个信源 · {p.terms.length} 个词</span>
+              {editor&&<Link className="ti-link" to={"/team?view=sources&edit="+p.id}>编辑</Link>}
+            </div>)}</Card>}<div className="th-row"><h1 className="th-grow">我的监测</h1>{editor&&<Button variant="primary" icon="plus" onClick={()=>setSourceSub("discover")}>发现信源</Button>}</div>
+              {!watches.length&&!library.items.length && <p className="th-hint">还没有关注内容。</p>}
               <div className="th-grid">{watches.map(w=><Card title={w.name} key={w.id}>
                 <p>{({topic:"公共池 · 主题匹配",source:"公共池 · 统一更新",address:"个人网址 · 半小时检查"})[w.kind]}</p>
                 {(w.kind==="address"||w.terms?.length||w.exclusions?.length) ? <p>包含 · {w.terms?.join("、")||"全部"}　排除 · {w.exclusions?.join("、")||"无"}</p>:null}
@@ -79,7 +98,7 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
             <button type="button" aria-pressed={wikiSub==="wiki"} onClick={()=>setWikiSub("wiki")}>专题档案</button>
             <button type="button" aria-pressed={wikiSub==="graph"} onClick={()=>setWikiSub("graph")}>产业图谱</button>
           </div>
-          {wikiSub==="atlas"?<Atlas token={token} initial={params.get("q")?.slice(0,120)}/> :wikiSub==="graph"
+          {wikiSub==="atlas"?<Atlas key={params.toString()} token={token} range={params.get("scope")??"public"} initial={params.get("q")?.slice(0,120)}/> :wikiSub==="graph"
             ? <Knowledge token={token} editor={editor}/>
             : <Journal key="wiki" token={token} watches={watches} wiki={true} editor={editor} discover={()=>openSources("discover")} refresh={refresh}/>}
         </>}

@@ -19,6 +19,7 @@ test("guests see public metrics and members without watches land on the shared h
   const requests:string[]=[];
   const api=fakeApi((url,res,req)=>{
     if(url.pathname==="/api/site/timeline")return {filters:{channel:"all",category:null,tag:null},cards:[],dayCounts:{},nextCursor:null,hot:null};
+    if(url.pathname==="/api/site/hot")return {windowHours:48,entries:[{story:{publicId:"event",title:"芯片产业热点"}}]};
     if(url.pathname==="/api/site/pulse")return {hours:Array(24).fill(3),week:163,sources:30,ranking:[],topics:[],latest:[]};
     if(!url.pathname.startsWith("/api/team"))return;
     requests.push(url.pathname);
@@ -40,7 +41,9 @@ test("guests see public metrics and members without watches land on the shared h
       await expect(page.getByText("163条",{exact:true})).toBeVisible();
       assert.deepEqual(requests,[]);
       const nav=page.getByRole("navigation",{name:"主导航"});
-      await expect(nav.getByRole("link",{name:"情报总览"})).toHaveAttribute("aria-current","page");
+      assert.deepEqual(await nav.getByRole("link").allTextContents(),["情报纵览","信源挖掘","监测管理","产业日报","知识问答"]);
+      await expect(page.getByRole("link",{name:/芯片产业热点/})).toHaveAttribute("href","/story/event");
+      await expect(nav.getByRole("link",{name:"情报纵览"})).toHaveAttribute("aria-current","page");
       await expect(nav.getByRole("link",{name:/全部动态|我的关注|AI 精选/})).toHaveCount(0);
       const scopes=page.getByRole("group",{name:"情报范围"});
       await expect(scopes.getByRole("link",{name:"AI 精选"})).toHaveAttribute("aria-current","page");
@@ -48,7 +51,7 @@ test("guests see public metrics and members without watches land on the shared h
       await page.getByRole("link",{name:"更多与设置"}).click();
       await expect(page.getByRole("link",{name:/Agent 接入/})).toBeVisible();
       await expect(page.getByRole("link",{name:"意见反馈"})).toBeVisible();
-      await nav.getByRole("link",{name:"情报总览"}).click();
+      await nav.getByRole("link",{name:"情报纵览"}).click();
       await expect(page.getByText("163条",{exact:true})).toBeVisible();
       await page.getByRole("link",{name:"登录团队账号"}).click();
       await page.getByLabel("账号").fill("fixture");
@@ -127,11 +130,11 @@ test("team sign-out clears private data before another member signs in",async t=
   await expect(page.getByRole("heading",{name:"个人监测态势"})).toBeVisible();
   await expect(page.getByRole("group",{name:"情报范围"}).getByRole("link",{name:"全部动态"})).toHaveAttribute("href","/all");
   await expect(page.getByText("200条")).toBeVisible();
-  await page.getByRole("link",{name:"信源与监测",exact:true}).click();
+  await page.getByRole("link",{name:"信源挖掘",exact:true}).click();
   await expect(page.getByRole("heading",{name:"我的信源包"})).toBeVisible();
   await page.getByRole("button",{name:"发现信源",exact:true}).click();
   await expect(page.getByText("产业观察")).toBeVisible();
-  await expect(page.getByRole("navigation",{name:"主导航"}).getByRole("link",{name:"信源与监测"})).toHaveAttribute("aria-current","page");
+  await expect(page.getByRole("navigation",{name:"主导航"}).getByRole("link",{name:"信源挖掘"})).toHaveAttribute("aria-current","page");
   await page.setViewportSize({width:768,height:960});
   await expect(page.getByRole("navigation",{name:"主导航"}).getByRole("link",{name:"信源",exact:true})).toHaveAttribute("aria-current","page");
   await page.setViewportSize({width:1280,height:800});

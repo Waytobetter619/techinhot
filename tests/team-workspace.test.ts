@@ -851,3 +851,70 @@ test("questions derive a private plan and require a separate human decision befo
   assert.deepEqual((await req(b.headers,packs)).json().items,[]);
   assert.equal((await sql`SELECT id FROM yuanbao_reviews WHERE member_id=${a.memberId}`).length,0);
 });
+
+import {commercial,forecast,labSummary} from "@aihot/backend/teams/decisions";
+
+test("commercial signals, numerical evidence and strictly historical windows",()=>{
+  assert.equal(commercial("拟签订合同")?.status,"意向或预期");
+  assert.equal(commercial("尚未完成交付")?.status,"否认或变更");
+  assert.equal(commercial("Q2 营收 221 亿美元")?.stage,"收入披露");
+  assert.equal(commercial("采购合同已完成验收")?.stage,"交付");
+  assert.equal(commercial("收到货款 100 万元")?.stage,"回款");
+  assert.equal(commercial("积极探索机会"),null);
+  const d=86400000;
+  assert.equal(forecast(1,[d],0,2*d).probability,null);
+  const base=forecast(1,[d,2*d],0,9*d);
+  const changed=forecast(1,[d,2*d,8*d,10*d],0,9*d);
+  assert.equal(changed.tests.length,6);
+  assert.equal(changed.tests[0]?.probability,base.tests[0]?.probability);
+  assert.equal(changed.tests[0]?.actual,1);
+  assert.deepEqual(changed.tests.slice(1),base.tests.slice(1));
+  const run=labSummary();
+  assert.ok(run.passed&&run.maximum.residual<1e-6);
+  assert.match(run.commit,/^[0-9a-f]{40}$/);
+});
+
+test("deal review and forecast closure honor team, role, expiry, withdrawal and concurrent updates",async()=>{
+  const a=await createTeam("决策甲",0),b=await createTeam("决策乙",0);
+  const reader=await provision(a.id,"读者","reader");
+  const path="/api/team/decisions",q=randomUUID();
+  await sql`INSERT INTO sources(id,name,kind,config) VALUES (${q},'公开材料','rss','{}')`;
+  for(const [i,days] of [9,4,2].entries()){
+    const id=q+i,url="https://example.org/"+id,title=q+" 签署采购合同 "+i;
+    const at=new Date(Date.now()-days*86400000);
+    await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at)
+      VALUES(${id},${q},${id},${url},${title},${at},${at})`;
+    await sql`INSERT INTO publications(article_id,title,source_id,channel,url,discovered_at,timeline_at,published_at,sort_at,eligible,selected,visible_after)
+      VALUES(${id},${title},${q},'news',${url},${at},${at},${at},${at},true,false,${at})`;
+  }
+  const read=async(h:Record<string,string>)=>{
+    const res=await req(h,path+"?q="+q);
+    assert.equal(res.statusCode,200,res.body);
+    return res.json();
+  };
+  const first=await read(a.headers);
+  assert.equal(first.total,3);
+  const review={fingerprint:first.items[0].fingerprint,buyer:"甲方",seller:"乙方",reference:"原件",decision:"confirmed"};
+  assert.equal((await req({authorization:"Bearer "+reader.token},path+"/review","POST",review)).statusCode,403);
+  const save=await req(a.headers,path+"/review","POST",review);
+  assert.equal(save.statusCode,200,save.body);
+  assert.equal((await req(a.headers,path+"/review","POST",review)).statusCode,409);
+  assert.equal((await read(a.headers)).orders.length,1);
+  assert.equal((await read(b.headers)).items[0].reference,"");
+  const input={q,days:1,rival:{explanation:"发布期即将结束",probability:0.25},note:"检验供应商",choice:"采购",assumptions:{build:1,buy:2,partner:3,wait:4,months:12,benefit:6}};
+  assert.equal((await req(a.headers,path,"POST",{...input,q:randomUUID()})).statusCode,409);
+  const created=await req(a.headers,path,"POST",input);
+  assert.equal(created.statusCode,200,created.body);
+  const id=created.json().id,close=path+"/"+id+"/close",outcome={actual:5,note:"继续观察"};
+  assert.equal((await read(b.headers)).cases.length,0);
+  assert.equal((await req(b.headers,close,"POST",outcome)).statusCode,404);
+  assert.equal((await req(a.headers,close,"POST",outcome)).statusCode,409);
+  await sql`UPDATE decision_cases SET created_at=now()-interval '3 days',due_at=now()-interval '1 day' WHERE id=${id}`;
+  assert.equal((await req(a.headers,close,"POST",outcome)).statusCode,200);
+  assert.equal((await read(a.headers)).cases[0].outcome.event,1);
+  assert.equal((await read(a.headers)).cases[0].outcome.rivalLoss,0.5625);
+  assert.equal((await req(a.headers,close,"POST",outcome)).statusCode,404);
+  await sql`UPDATE publications SET eligible=false WHERE source_id=${q}`;
+  assert.equal((await read(a.headers)).total,0);
+  assert.equal((await req(a.headers,path+"/review","POST",review)).statusCode,409);
+});

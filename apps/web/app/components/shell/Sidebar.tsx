@@ -3,14 +3,14 @@ import { Link, useLocation } from "react-router";
 import { IntentLink } from "../ui/IntentLink";
 import { SITE } from "@aihot/site";
 import {useTeam} from "../../features/intelligence/session";
-import { Brand,Icon as Glyph } from "../../features/intelligence/ui";
+import { request,Brand,Icon as Glyph } from "../../features/intelligence/ui";
 import { RingMark } from "@aihot/site/brand/Logo.tsx";
 import { useChangelogSeen } from "../../lib/local-state";
 import { rail, railIsActive, sidebar, sidebarIsActive, sections, teamItem, type Destination } from "./nav";
 import { useScreen } from "./screens";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { Filings } from "./Filings";
-import { IconMore } from "../icons";
+import { IconMore,IconBookmark } from "../icons";
 
 /** True while the changelog has an entry newer than the one this reader last opened. */
 export function useChangelogDot(latestVersion: string | null): boolean {
@@ -68,6 +68,7 @@ function Rail({ dot }: { dot: boolean }) {
           );
         })}
       </nav>
+      <Link className="mt-auto p-3" to="/more" aria-label="更多与设置"><IconMore/></Link>
     </aside>
   );
 }
@@ -90,7 +91,21 @@ export function AccountPanel(){
     <button type="button" onClick={logout}>退出团队</button></div>;
 }
 
+function MyPacks({token}:{token:string}){
+  const {key,search}=useLocation();
+  const [packs,set]=useState<{id:string;name:string}[]>([]);
+  useEffect(()=>{
+    let live=true;
+    request<{items:typeof packs}>(token,"/packs").then(p=>{if(live)set(p.items??[]);}).catch(()=>{if(live)set([]);});
+    return ()=>{live=false;};
+  },[token,key]);
+  return <section className="th-nav-section"><h2>我的专题</h2>
+    {packs.slice(0,8).map(p=><Link key={p.id} className="th-side-link" aria-current={new URLSearchParams(search).get("pack")===p.id?"page":undefined} to={"/team?view=mine&pack="+p.id}><Glyph name="layers"/><span className="truncate">{p.name}</span></Link>)}
+    <Link className="th-side-link" to="/team?view=sources"><Glyph name="plus"/>配置信源包</Link>
+  </section>;
+}
 export function Sidebar({ changelogVersion }: { changelogVersion: string | null }) {
+  const {session}=useTeam();
   const dot = useChangelogDot(changelogVersion);
   // The links scroll between the wordmark and the footer; in a short window the footer would leave them
   // only a few rows, so the whole column scrolls instead.
@@ -104,12 +119,14 @@ export function Sidebar({ changelogVersion }: { changelogVersion: string | null 
         <nav className="scrollbar-thin -mx-1 flex-1 overflow-y-auto px-1 short:flex-none short:overflow-visible" aria-label="主导航">
           {sidebar().map((section,index) => (
             <section className="th-nav-section" key={section.title}>
-              <h2><span aria-hidden="true" className="ti-num">{String(index+1).padStart(2,"0")}</span>{section.title}</h2>
+              {index>0&&<h2>{section.title}</h2>}
               {section.items.map(item=><SideLink key={item.to} item={item} dot={dot}/>)}
             </section>
           ))}
         </nav>
+        {session&&<div className="overflow-y-auto max-h-[32vh]"><MyPacks key={session.token} token={session.token}/></div>}
         <div className="th-sidebar-footer">
+          <SideLink item={{to:"/starred",label:"我的收藏",icon:IconBookmark}} dot={false}/>
           <SideLink item={{to:"/more",label:"更多与设置",icon:IconMore,changelog:true}} dot={dot}/>
           <AccountPanel/>
           <ThemeSwitch className="mx-1 touch:h-11" />

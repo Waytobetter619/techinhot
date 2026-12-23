@@ -1,3 +1,4 @@
+import type {HotResponse} from "@aihot/contracts/site";
 import {useEffect,useState,type CSSProperties,type ReactNode} from "react";
 import {Link,useLocation,useNavigate,useRevalidator} from "react-router";
 import {inNav} from "../../components/shell/nav";
@@ -164,6 +165,15 @@ export function Overview({token,watches=[],packs=[],onRefreshAll,children}:Props
   const count24=pulse?hours.reduce((a,b)=>a+b,0):"—";
   const sources=pulse?.ranking??[];
   const showHot=inNav("/hot");
+  const [ranking,rank]=useState<HotResponse>();
+  useEffect(()=>{
+    if(!showHot||personal)return;
+    const ctrl=new AbortController();
+    const update=()=>fetch("/api/site/hot",{signal:ctrl.signal}).then(r=>r.ok?r.json():null).then(r=>{if(r?.entries?.length>=0)rank(r);}).catch(()=>{});
+    void update();
+    const timer=setInterval(update,300000);
+    return ()=>{clearInterval(timer);ctrl.abort();};
+  },[showHot,personal]);
   const focused=packs.some(p=>p.id===watch);
   const hot=!focused&&session&&ledger?.entities.length?ledger.entities.slice(0,6).map(e=>[e.name,e.documents] as [string,number]):pulse?.topics??[];
   const tickerItems=pulse?.latest??[];
@@ -185,6 +195,7 @@ export function Overview({token,watches=[],packs=[],onRefreshAll,children}:Props
           </div>
         </div>
         <div className="th-cmd__ctrl">
+          <Link to="/more" className="o-sign lg:hidden">更多</Link>
           {!session&&<Link to="/team" className="o-sign wide:hidden">登录</Link>}
           <div className="th-cmd-seg" role="group" aria-label="情报范围">
             <Link to={"/"+suffix} aria-current={pathname==="/"?"page":undefined}>AI 精选</Link>
@@ -277,6 +288,11 @@ export function Overview({token,watches=[],packs=[],onRefreshAll,children}:Props
       </section>}
 
       <aside className="th-rail">
+        {showHot&&!personal&&<section className="ti-card th-panel th-radar-card">
+          <header className="th-panel__head"><h2><Icon name="trend"/>热点榜</h2><Link className="ti-link" to="/hot">{ranking?ranking.windowHours+" 小时 · ":""}全部 →</Link></header>
+          <div className="journey-hot">{ranking?.entries.length?ranking.entries.slice(0,5).map(({story},i)=>
+            <Link key={story.publicId} to={"/story/"+story.publicId}><b>0{i+1}</b>{story.title}</Link>):<Link to="/hot">查看热点趋势 →</Link>}</div>
+        </section>}
         <section className="ti-card th-panel th-radar-card">
           <header className="th-panel__head"><h2><Icon name="trend"/>{!focused&&session&&ledger?.entities.length?"活跃实体信号":"热门主题"}</h2><span className="th-code-tag">TOP {hot.length}</span></header>
           <div className="th-panel__body">{hot.length?<Rank rows={hot} onPick={n=>personal&&!focused?navigate("/team?view=ledger",{state:{entity:n}}):navigate("/all?q="+encodeURIComponent(n))}/>:<div className="th-void">暂无</div>}</div>

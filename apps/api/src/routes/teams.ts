@@ -1,3 +1,4 @@
+import {decisions,decisionQuery,reviewDeal,reviewCommercial,freezeDecision,closeDecision,caseInput,closeInput} from "@aihot/backend/teams/decisions";
 import {atlas,atlasQuery} from "@aihot/backend/teams/atlas";
 import { traces } from "@aihot/backend/research/traces";
 import { randomUUID } from "node:crypto";
@@ -79,6 +80,10 @@ export function registerTeams(app:FastifyInstance) {
     const result=await traces({visible:true,page});
     return {chains:result.rows.flatMap(r=>r.chains),hasMore:result.hasMore};
   }));
+  app.get("/api/team/decisions",teamRoute((m,req)=>decisions(m,decisionQuery.parse(req.query))));
+  app.post("/api/team/decisions/review",teamRoute((m,req)=>reviewCommercial(m,reviewDeal.parse(req.body))));
+  app.post("/api/team/decisions",teamRoute((m,req)=>freezeDecision(m,caseInput.parse(req.body))));
+  app.post("/api/team/decisions/:id/close",teamRoute((m,req)=>closeDecision(m,uuid(req),closeInput.parse(req.body))));
   app.get("/api/team/industry/atlas",teamRoute((m,req)=>atlas(m.id,atlasQuery.parse(req.query))));
   app.get("/api/team/industry",teamRoute((m,req)=>industryLedger(m.id,industryQuery.parse(req.query))));
   app.get("/api/team/knowledge",teamRoute(m=>dashboard(m.team_id)));

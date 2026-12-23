@@ -6,13 +6,13 @@ type Edge=Item&{relation:string};
 type News={at:string;url:string;source:string;title:string};
 type Citation=News&{personal:boolean;id:string;change:string;events:{id:string;stage:string;status:string;quote:string;role:string}[];
   edges:Edge[];links:{url:string;title:string}[]};
-type Book={kinds:string[];list:Item[];total:number;page:null|Item&{summary:string;synced:boolean;removed:number;
+export type Book={kinds:string[];list:Item[];total:number;page:null|Item&{summary:string;synced:boolean;removed:number;
   sections:{stage:string;status:string;role:string;count:number;evidence:{url:string;at:string;title:string;quote:string}[]}[];
   highlights:(News&{qualifier:string})[];related:Edge[];docs:Citation[];history:{id:number;at:string;count:number}[]}};
 const empty={q:"",key:"",kind:"",via:"",offset:0};
 
-export function Atlas({token,initial=""}:{token:string;initial?:string}){
-  const [scope,change]=useState("public"),[f,update]=useState({...empty,q:initial});
+export function Atlas({token,initial="",range="public"}:{token:string;initial?:string;range?:string}){
+  const [scope,change]=useState(["all","personal"].includes(range)?range:"public"),[f,update]=useState({...empty,q:initial});
   const [data,set]=useState<Book>(),[busy,wait]=useState(false),[err,warn]=useState(false);
   const [trail,remember]=useState<typeof f[]>([]);
   useEffect(()=>{

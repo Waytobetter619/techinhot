@@ -1,0 +1,227 @@
+[
+  {
+    "paper": "1703.03400",
+    "title": "Model-Agnostic Meta-Learning for Fast Adaptation of Deep Networks",
+    "date": "2017-03-09",
+    "updated": "2017-07-18",
+    "repo": "cbfinn/maml",
+    "sha": "a7f45f1bcd7457fe97b227a21e89b8a82cc5fa49",
+    "snapshot": "0a57d7a716e90ca469efbffd07e288de23dad57c5214e0374a24f92d13365848"
+  },
+  {
+    "paper": "1706.05806",
+    "title": "SVCCA: Singular Vector Canonical Correlation Analysis for Deep Learning Dynamics and Interpretability",
+    "date": "2017-06-19",
+    "updated": "2017-11-08",
+    "repo": "google/svcca",
+    "sha": "1f3fbf19bd31bd9b76e728ef75842aa1d9a4cd2b",
+    "snapshot": "2608cec8cd17e2e4a3f1b47e96712024cb836bf3b1e1ab230bfefa8de8f5397a"
+  },
+  {
+    "paper": "2106.09685",
+    "title": "LoRA: Low-Rank Adaptation of Large Language Models",
+    "date": "2021-06-17",
+    "updated": "2021-10-16",
+    "repo": "microsoft/lora",
+    "sha": "c4593f060e6a368d7bb5af5273b8e42810cdef90",
+    "snapshot": "28e812d222471627a53bab985f271e179ac1086d2b4d2afbe4685b0aca36b208"
+  },
+  {
+    "paper": "2203.03466",
+    "title": "Tensor Programs V: Tuning Large Neural Networks via Zero-Shot Hyperparameter Transfer",
+    "date": "2022-03-07",
+    "updated": "2022-03-28",
+    "repo": "microsoft/mup",
+    "sha": "19814971934ef91dd546f88e913fc963e096d11c",
+    "snapshot": "068a9a3973550babee4e8066ac299cc67f12ec38112281e8f31819b82137f307"
+  },
+  {
+    "paper": "2206.04615",
+    "title": "Beyond the Imitation Game: Quantifying and extrapolating the capabilities of language models",
+    "date": "2022-06-09",
+    "updated": "2023-06-12",
+    "repo": "google/big-bench",
+    "sha": "092b196c1f8f14a54bbc62f24759d43bde46dd3b",
+    "snapshot": "fbdebd8c38b7724b82cf4909d6d833f9948844fd9b6a4e7662f795d5be84ca37"
+  },
+  {
+    "paper": "2212.10560",
+    "title": "Self-Instruct: Aligning Language Models with Self-Generated Instructions",
+    "date": "2022-12-20",
+    "updated": "2023-05-25",
+    "repo": "yizhongw/self-instruct",
+    "sha": "0b26ccaa415992100fa32df62d41b994cf928e23",
+    "snapshot": "73f649b1d6c7f453c0dc5a9c790d817e8a903d30b6c2526405eb06196ea31290"
+  },
+  {
+    "paper": "2402.11208",
+    "title": "Watch Out for Your Agents! Investigating Backdoor Threats to LLM-Based Agents",
+    "date": "2024-02-17",
+    "updated": "2024-10-29",
+    "repo": "lancopku/agent-backdoor-attacks",
+    "sha": "7129f0c329fb5e44231a3a1fb6fc62fa4f524b33",
+    "snapshot": "939d9ed26efb19037cb8c22af516188ff1f75caabde1b8a7fa166ac680fce431"
+  },
+  {
+    "paper": "2405.07987",
+    "title": "The Platonic Representation Hypothesis",
+    "date": "2024-05-13",
+    "updated": "2024-07-25",
+    "repo": "minyoungg/platonic-rep",
+    "sha": "dcd76ba3c950c1b197a2ae8b1c6713535c94ecf9",
+    "snapshot": "d16cb143dabaddddb1ff9911bb207c564f6735e24da300935160bdf54f3dd4fb"
+  },
+  {
+    "paper": "2508.02324",
+    "title": "Qwen-Image Technical Report",
+    "date": "2025-08-04",
+    "updated": "2025-08-04",
+    "repo": "qwenlm/qwen-image",
+    "sha": "6b5e1f5cec987d404be5ac6657db3b9aacb56a89",
+    "snapshot": "92fafea314ec24f80aa7a32d263f1b8e6354aae21c790d383a641fb19996ee95"
+  },
+  {
+    "paper": "2510.20270",
+    "title": "ImpossibleBench: Measuring LLMs' Propensity of Exploiting Test Cases",
+    "date": "2025-10-23",
+    "updated": "2025-10-23",
+    "repo": "safety-research/impossiblebench",
+    "sha": "d4f9a149db2b9cec0fed7bab01d91c07ee10aca2",
+    "snapshot": "a621d43e55403603b771ae1abf91ddc1daa3b20c5a973de3f0cb7525128588bd"
+  },
+  {
+    "paper": "2511.08544",
+    "title": "LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics",
+    "date": "2025-11-11",
+    "updated": "2025-11-14",
+    "repo": "rbalestr-lab/lejepa",
+    "sha": "c293d291ca87cd4fddee9d3fffe4e914c7272052",
+    "snapshot": "5b5a928a353522750ef067b24d0155fd4088685a2afed15c16e57e154c16ca22"
+  },
+  {
+    "paper": "2512.15688",
+    "title": "BashArena: A Control Setting for Highly Privileged AI Agents",
+    "date": "2025-12-17",
+    "updated": "2025-12-17",
+    "repo": "redwoodresearch/basharena_public",
+    "sha": "86082fd9111ec58b39c078c628323431e608cfd2",
+    "snapshot": "7e11106b99f03f2460ee12142e8c6baa949531061367d268e439e9d291fdcad3"
+  },
+  {
+    "paper": "2512.24601",
+    "title": "Recursive Language Models",
+    "date": "2025-12-31",
+    "updated": "2026-05-11",
+    "repo": "alexzhang13/rlm",
+    "sha": "11bca9a755ab7ec62fde89481ca118d3046cea56",
+    "snapshot": "bbb81454184a690020d63cc3423308278b8ea635d83d2ecae80a846649f1a0d7"
+  },
+  {
+    "paper": "2603.09972",
+    "title": "From Data Statistics to Feature Geometry: How Correlations Shape Superposition",
+    "date": "2026-03-10",
+    "updated": "2026-03-10",
+    "repo": "lucasprietoal/correlations-feature-geometry",
+    "sha": "142dc316066d1e3d7543910883ea79064cf6a00e",
+    "snapshot": "e9266ac6bf602abf2058bc6113ab5af26f541885ffe57b6067886cf48da2b254"
+  },
+  {
+    "paper": "2604.18556",
+    "title": "GSQ: Highly-Accurate Low-Precision Scalar Quantization for LLMs via Gumbel-Softmax Sampling",
+    "date": "2026-04-20",
+    "updated": "2026-11-10",
+    "repo": "ist-daslab/gsq",
+    "sha": "03fc16484c369e3127225615d5e03e8d3a6043e3",
+    "snapshot": "e86aca669b298519557dfaeeb5dce1aa307ddc0915a13a9a1243b094ade851f2"
+  },
+  {
+    "paper": "2605.00649",
+    "title": "Model Compression with Exact Budget Constraints via Riemannian Manifolds",
+    "date": "2026-05-01",
+    "updated": "2026-09-27",
+    "repo": "ist-daslab/rco",
+    "sha": "9a1e09c07d468109cbe60a1b87d5036034a79d10",
+    "snapshot": "fe0caf31ca60889fdcbcb370356591c3c0c18e7833c7556abde7c5bedf3d89fe"
+  },
+  {
+    "paper": "2609.24170",
+    "title": "An Unexpected Robot Policy: Early Evaluations of GPT-6 Astra on RoboDojo and Beyond",
+    "date": "2026-09-21",
+    "updated": "2026-12-10",
+    "repo": "roboprobe/roboprobe",
+    "sha": "3c0bc68383a75bf3fa2d7bfc5ab1d1241c7e171e",
+    "snapshot": "5e39963f9ecb677b1e1da7732e0461ab1bd8ba8c426bea73b1f5b232a87b6fca"
+  },
+  {
+    "paper": "2609.24972",
+    "title": "RRSI: Regularized Recursive Self-Improvement of Agent Harnesses",
+    "date": "2026-09-21",
+    "updated": "2026-10-04",
+    "repo": "google-research/rrsi",
+    "sha": "59cfe486ba9048bc3016544b2f6213fef18bdd49",
+    "snapshot": "d4465ffbb1df1fba35dbf8e102546863942a864c284b3946bffb0a03511e2e0e"
+  },
+  {
+    "paper": "2610.03448",
+    "title": "Passing the Test You Trained On: Re-evaluating Prompt-Injection Detectors for LLM Agents",
+    "date": "2026-10-02",
+    "updated": "2026-10-02",
+    "repo": "lzwhehe/benign-instruction-bench",
+    "sha": "5d0ae7c438a7b01be2ac0a2e8bc943e45c8f851f",
+    "snapshot": "9ba0f95a57d6f3d1403bd51866a7c764299b63a061db084bd5f1d2e4a68bd251"
+  },
+  {
+    "paper": "2610.37741",
+    "title": "Agentic Backdoors via Pretraining Poisoning",
+    "date": "2026-10-27",
+    "updated": "2026-12-22",
+    "repo": "safety-research/agentic-backdoor",
+    "sha": "212278d89c6b3228f8a3cfd2b1aa7c0017f47fad",
+    "snapshot": "cc66df30ae264fda86316b92ff580f1d040c7100a46eebc76d3d0b84adea6c76"
+  },
+  {
+    "paper": "2611.09476",
+    "title": "LEMMO: A Large Electromagnetic Model leveraging Pretrained LLMs for Million-Sample Signal Understanding",
+    "date": "2026-11-06",
+    "updated": "2026-11-06",
+    "repo": "n1rv4n4/lemmo",
+    "sha": "ebcc1ac9a6d3a658e62eb73b77b326e3dd2dfc0a",
+    "snapshot": "68ab7e355e78972acfbd909e21c7ba1b04a35723bc0613b6e5bb3da9404c6064"
+  },
+  {
+    "paper": "2611.17621",
+    "title": "AscendGYM: A Cost-Aware Kernel Optimization Benchmark for Real-World Workloads on Ascend NPUs",
+    "date": "2026-11-13",
+    "updated": "2026-11-20",
+    "repo": "slai-aitp/ascendgym",
+    "sha": "8e2800bdc87c63ce0c48637ededb1302dcd798fe",
+    "snapshot": "085f8d806bb09793e84a9d6ce58d8fbb4f3b5ebce4f6c2424330b27de84bbf57"
+  },
+  {
+    "paper": "2611.21541",
+    "title": "SciResearch-Eval: Evaluating Scientific Judgment in Autonomous Experimental Agents",
+    "date": "2026-11-16",
+    "updated": "2026-11-16",
+    "repo": "btwestyo/sciresearch-eval",
+    "sha": "7c6ab00c7dfac2835f0abd936eac6750f8b2e8df",
+    "snapshot": "f061bfcac3dae1a5f4f1e194402c54ca2235d3cc9ed6ffc2d5d739d927720b8f"
+  },
+  {
+    "paper": "2612.02442",
+    "title": "Freehand: The Bitter Lesson Comes to Agent Harnesses",
+    "date": "2026-12-01",
+    "updated": "2026-12-09",
+    "repo": "microsoft/freehand",
+    "sha": "e8dfbed8698628f766c4ee719cbe7df94e4cf20e",
+    "snapshot": "6929e5f703a152beb999b5e1d4ecd92a6c463fbada3f5052278e4a90eda4bd51"
+  },
+  {
+    "paper": "2612.26987",
+    "title": "Why JEPA and LeJEPA Can Fail at Every Global Optimum: A Mathematical Impossibility Result for Predictive Representation Learning",
+    "date": "2026-12-16",
+    "updated": "2026-12-16",
+    "repo": "jsmy-cth/why-jepa-can-fail",
+    "sha": "cb374ec23ceb2db6fd827fa88c400dd51a0a979c",
+    "snapshot": "d9eb883bec0804526f454e653313d9ede70fcad49b963541bc0af34fbb358a46"
+  }
+]

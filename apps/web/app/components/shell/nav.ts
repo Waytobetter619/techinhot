@@ -1,10 +1,10 @@
 // Site navigation in one place: the desktop sidebar's sections and the phone tab bar's tabs, the engine's
 // and the site's modules'.
 import type { ReactNode } from "react";
-import { NAV, withSubject } from "@aihot/site";
+import { NAV } from "@aihot/site";
 import { webModules } from "../../site-modules";
 import {
-  IconBolt, IconBookmark, IconDoc, IconFlame, IconGrid, IconRss, IconUser,
+  IconBolt, IconDoc, IconGrid, IconRss, IconMessage,
 } from "../icons";
 
 export interface NavItem {
@@ -18,7 +18,7 @@ export interface NavItem {
 }
 
 export const sections = [
-  ["mine", "我的关注", "home"], ["sources", "信源与监测", "layers"], ["ledger", "产业台账", "trend"],
+  ["mine", "我的关注", "home"], ["sources", "信源挖掘", "layers"], ["ledger", "产业台账", "trend"],
   ["wiki", "情报 Wiki", "network"], ["reports", "研究报告", "file-text"],
 ] as const;
 
@@ -29,20 +29,13 @@ export function teamItem([view, label, glyph]: typeof sections[number]): TeamIte
 export type Destination = NavItem | TeamItem;
 type Group = { title: string; items: Destination[] };
 
-// The three feeds share the same overview. Switching the scope preserves feed filters.
-const SECTIONS: Group[] = [
-  { title: "浏览情报", items: [
-    { to: "/", label: "情报总览", icon: IconBolt, end: true },
-    { to: "/hot", label: "热点榜", icon: IconFlame },
-    { to: "/daily", label: withSubject("日报"), icon: IconDoc },
-  ] },
-  { title: "持续跟踪", items: [
-    { to: "/topics", label: "主题索引", icon: IconGrid },
-    teamItem(sections[1]),
-    { to: "/starred", label: "我的收藏", icon: IconBookmark },
-  ] },
-  { title: "分析研判", items: sections.slice(2).map(teamItem) },
-];
+const SECTIONS: Group[] = [{title:"工作台",items:[
+  { to:"/",label:"情报纵览",icon:IconBolt,end:true },
+  teamItem(sections[1]),
+  { to:"/team?view=monitor",label:"监测管理",icon:IconGrid },
+  { to:"/daily",label:"产业日报",icon:IconDoc },
+  { to:"/team?view=ask",label:"知识问答",icon:IconMessage },
+]}];
 
 /** Whether an engine page is a way in from the navigation (site.ts NAV.hidden); a hidden page still opens. */
 export const inNav = (to: string) => !(NAV.hidden as readonly string[]).includes(to);
@@ -76,19 +69,16 @@ export function sidebar(): Group[] {
 
 export function sidebarIsActive(item: Destination, pathname: string, search: string): boolean {
   const view = pathname === "/team" ? new URLSearchParams(search).get("view") || "mine" : null;
-  if ("view" in item) return view === item.view;
-  if (item.to === "/") return pathname === "/" || pathname === "/all" || view === "mine";
+  if (item.to === "/team?view=sources") return view==="sources" || /^\/topics?(\/|$)/.test(pathname);
+  if (item.to === "/team?view=ask") return !!view && ["ledger","wiki","reports","ask"].includes(view);
+  if (item.to === "/team?view=monitor") return view==="monitor";
+  if (item.to === "/") return pathname === "/" || pathname === "/all" || pathname==="/hot" || pathname.startsWith("/story/") || view === "mine";
   if (item.to === "/more") return ["/more", "/agent", "/about", "/feedback", "/changelog", "/terms", "/privacy"].includes(pathname);
-  if (item.end) return pathname === item.to;
+  if ("end" in item&&item.end) return pathname === item.to;
   if (item.to === "/daily") return /^\/(daily|weekly|monthly)(\/|$)/.test(pathname);
   return pathname === item.to || pathname.startsWith(`${item.to}/`);
 }
 
-/**
- * The phone tab bar: 全部 lives beside 精选 as a switch, 热点 and 日报 are tabs, and "我的" at /more holds
- * 收藏, 外观, the tools and the site's own pages. Which tab a page sits under is declared by the page
- * itself (components/shell/screens.ts).
- */
 export type TabKey =
   | "featured"
   | "hot"
@@ -107,27 +97,16 @@ export interface Tab {
 
 const ENGINE_TABS: Tab[] = [
   { key: "featured", to: "/", label: "总览", icon: IconBolt },
-  { key: "hot", to: "/hot", label: "热点", icon: IconFlame },
-  { key: "daily", to: "/daily", label: "日报", icon: IconDoc },
-  { key: "me", to: "/more", label: "我的", icon: IconUser, changelog: true },
+  { key:"sources", to:"/team?view=sources", label:"信源", icon:IconRss },
+  { key:"monitor", to:"/team?view=monitor", label:"监测", icon:IconGrid },
+  { key:"daily", to:"/daily", label:"日报", icon:IconDoc },
+  { key:"ask", to:"/team?view=ask", label:"问答", icon:IconMessage },
 ];
 
-/** The tab bar: the engine's, the modules' before 我的. */
 export function tabs(): Tab[] {
-  return [...ENGINE_TABS.slice(0, -1).filter((t) => inNav(t.to)), ...webModules().flatMap((m) => m.tabs ?? []), ENGINE_TABS.at(-1)!];
+  return [...ENGINE_TABS.filter(t=>inNav(t.to)),...webModules().flatMap(m=>m.tabs??[])];
 }
-
-/** Compact desktops have room for a direct link to source configuration. */
-export function rail(): Tab[] {
-  const all = tabs();
-  return [...all.slice(0, 1), { key: "sources", to: teamItem(sections[1]).to, label: "信源", icon: IconRss }, ...all.slice(1)];
-}
-
-export function railIsActive(tab: Tab, pathname: string, search: string, screenTab: TabKey | undefined): boolean {
-  if (pathname === "/team") {
-    const view = new URLSearchParams(search).get("view") || "mine";
-    return tab.key === (view === "mine" ? "featured" : view === "sources" ? "sources" : "me");
-  }
-  if (tab.key === "me") return pathname === tab.to || screenTab === "me";
-  return sidebarIsActive(tab, pathname, search);
+export const rail=tabs;
+export function railIsActive(tab:Tab,pathname:string,search:string,_screenTab?:TabKey){
+  return sidebarIsActive(tab,pathname,search);
 }

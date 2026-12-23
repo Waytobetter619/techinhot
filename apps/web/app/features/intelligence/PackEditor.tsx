@@ -11,7 +11,7 @@ type Pack=Draft & {id:string;version:number};
 export type Library={items:Pack[];news:News[]};
 type Pick={id:string;name:string;score:number|null;reason:string;entities:string[];examples:News[];review?:string;decision:string};
 type Props={token:string;catalogue:Catalogue;watches:Watch[];library:Library;editor:boolean;refresh:()=>Promise<void>;
-  article:string;topic:string;monitor:(id:string)=>void};
+  editId?:string|null;article:string;topic:string;monitor:(id:string)=>void};
 const unique=(xs:string[])=>[...new Set(xs)];
 const split=(text:string)=>unique(text.split(/[，,、;；\n]/).map(v=>v.trim()).filter(Boolean));
 const empty=():Draft=>({name:"",full_feed:false,industry:null,terms:[],sources:[],watches:[],articles:[]});
@@ -139,9 +139,10 @@ function ReviewDialog({batch,token,close,save}:{batch:ReviewBatch;token:string;c
   </dialog>;
 }
 
-export function PackEditor({token,catalogue,watches,library,editor,refresh,article,topic,monitor}:Props){
-  const [draft,put]=useState<Draft>(()=>({...empty(),name:topic,terms:topic?[topic]:[]}));
-  const [editing,edit]=useState<Pack>(),[terms,text]=useState(topic),[filter,search]=useState("");
+export function PackEditor({token,catalogue,watches,library,editor,refresh,article,topic,monitor,editId}:Props){
+  const current=editor?library.items.find(p=>p.id===editId):undefined;
+  const [draft,put]=useState<Draft>(()=>current?fields(current):({...empty(),name:topic,terms:topic?[topic]:[]}));
+  const [editing,edit]=useState<Pack|undefined>(current),[terms,text]=useState(current?.terms.join("、")??topic),[filter,search]=useState("");
   const [mode,select]=useState<"pool"|"url"|"saved">("pool"),[busy,lock]=useState(false),[error,fail]=useState("");
   const [target,pick]=useState("");
   const [batch,reviewBatch]=useState<ReviewBatch>();
