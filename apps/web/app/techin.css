@@ -526,7 +526,7 @@
 .journey-nav a {font-size:14px;font-weight:500;border-radius:var(--radius-control);padding:8px 12px;color:var(--ink-3)}
 .journey-nav a[aria-current],.journey-nav a:hover {color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
 .journey-hot {padding:0 17px 10px}
-.journey-hot a {display:flex;gap:12px;padding:10px 0;font-size:13px;line-height:1.65}
+.journey-hot a {display:grid;grid-template-columns:20px minmax(0,1fr) auto 14px;align-items:center;gap:8px;padding:10px 0;font-size:13px;line-height:1.65}
 .journey-hot a+a {border-top:1px solid var(--line)}
 .journey-hot b,.journey-hot a:hover {color:var(--accent)}
 .journey-hot b {font-variant-numeric:tabular-nums}
@@ -548,3 +548,12 @@
 .th-site .journey-ask form input {width:100%;min-width:0;height:44px}
 .th-site .journey-ask form button {height:44px}
 .th-site .journey-ask .th-row button {max-width:100%;white-space:normal;text-align:left;overflow-wrap:anywhere;height:auto;min-height:36px}
+
+.journey-hot a:only-child:not(:has(b)) {display:block}
+.journey-hot .num {font-weight:600;color:var(--ink-3)}
+@media(max-width:1200px) {
+  .th-dash .th-rail {display:contents}
+  .journey-ranking {order:-1}
+  .journey-hot a:nth-child(n+4) {display:none}
+  .journey-hot a {padding:6px 0}
+}

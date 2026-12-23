@@ -18,8 +18,8 @@ import {fakeApi,startWebServer,visit} from "./web-server.ts";
 test("guests see public metrics and members without watches land on the shared home", {timeout:45000},async()=>{
   const requests:string[]=[];
   const api=fakeApi((url,res,req)=>{
-    if(url.pathname==="/api/site/timeline")return {filters:{channel:"all",category:null,tag:null},cards:[],dayCounts:{},nextCursor:null,hot:null};
-    if(url.pathname==="/api/site/hot")return {windowHours:48,entries:[{story:{publicId:"event",title:"芯片产业热点"}}]};
+    if(url.pathname==="/api/site/timeline")return {filters:{channel:"all",category:null,tag:null},cards:[],dayCounts:{},nextCursor:null,hot:[{rank:1,title:"芯片产业热点",heat:18,trend:"up",storyPublicId:"event",itemId:null,participants:[],participantCount:0}]};
+    if(url.pathname==="/api/site/hot")return {windowHours:48,entries:[]};
     if(url.pathname==="/api/site/pulse")return {hours:Array(24).fill(3),week:163,sources:30,ranking:[],topics:[],latest:[]};
     if(!url.pathname.startsWith("/api/team"))return;
     requests.push(url.pathname);
@@ -42,6 +42,7 @@ test("guests see public metrics and members without watches land on the shared h
       assert.deepEqual(requests,[]);
       const nav=page.getByRole("navigation",{name:"主导航"});
       assert.deepEqual(await nav.getByRole("link").allTextContents(),["情报纵览","信源挖掘","监测管理","产业日报","知识问答"]);
+      await expect(page.getByText("芯片产业热点",{exact:true})).toHaveCount(1);
       await expect(page.getByRole("link",{name:/芯片产业热点/})).toHaveAttribute("href","/story/event");
       await expect(nav.getByRole("link",{name:"情报纵览"})).toHaveAttribute("aria-current","page");
       await expect(nav.getByRole("link",{name:/全部动态|我的关注|AI 精选/})).toHaveCount(0);

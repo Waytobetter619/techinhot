@@ -1,4 +1,5 @@
-import type {HotResponse} from "@aihot/contracts/site";
+import {HotTopics} from "../feed/HotTopics";
+import type {HotResponse,HotStripEntry} from "@aihot/contracts/site";
 import {useEffect,useState,type CSSProperties,type ReactNode} from "react";
 import {Link,useLocation,useNavigate,useRevalidator} from "react-router";
 import {inNav} from "../../components/shell/nav";
@@ -10,7 +11,7 @@ type Hit={watch:string;url:string;title:string;published:string|null;observed:st
 type MiniEntity={name:string;entity_key:string;kind:string;documents:number};
 type MiniEvent={record_key:string;event_key:string;actor:string|null;stage:string;category:string;status:string;url:string;published_at:string|null};
 type MiniLedger={summary:{entities:number;events:number;documents:number};entities:MiniEntity[];events:MiniEvent[]};
-type Props={token?:string;watches?:Watch[];packs?:{id:string;name:string}[];onRefreshAll?:()=>void;children?:ReactNode};
+type Props={hotEntries?:HotStripEntry[]|null;token?:string;watches?:Watch[];packs?:{id:string;name:string}[];onRefreshAll?:()=>void;children?:ReactNode};
 type Pulse={week:number;sources:number;hours:number[];topics:[string,number][];ranking:[string,number][];
   latest:{title:string;url:string;observed:string}[]};
 
@@ -97,7 +98,7 @@ function Rank({rows,active,onPick}:{rows:[string,number][];active?:string;onPick
     </li>)}</ol>;
 }
 
-export function Overview({token,watches=[],packs=[],onRefreshAll,children}:Props){
+export function Overview({hotEntries,token,watches=[],packs=[],onRefreshAll,children}:Props){
   const {session}=useTeam();
   const {pathname,search}=useLocation();
   const filters=new URLSearchParams(search);
@@ -167,13 +168,13 @@ export function Overview({token,watches=[],packs=[],onRefreshAll,children}:Props
   const showHot=inNav("/hot");
   const [ranking,rank]=useState<HotResponse>();
   useEffect(()=>{
-    if(!showHot||personal)return;
+    if(!showHot||personal||hotEntries?.length)return;
     const ctrl=new AbortController();
     const update=()=>fetch("/api/site/hot",{signal:ctrl.signal}).then(r=>r.ok?r.json():null).then(r=>{if(r?.entries?.length>=0)rank(r);}).catch(()=>{});
     void update();
     const timer=setInterval(update,300000);
     return ()=>{clearInterval(timer);ctrl.abort();};
-  },[showHot,personal]);
+  },[showHot,personal,hotEntries]);
   const focused=packs.some(p=>p.id===watch);
   const hot=!focused&&session&&ledger?.entities.length?ledger.entities.slice(0,6).map(e=>[e.name,e.documents] as [string,number]):pulse?.topics??[];
   const tickerItems=pulse?.latest??[];
@@ -288,11 +289,8 @@ export function Overview({token,watches=[],packs=[],onRefreshAll,children}:Props
       </section>}
 
       <aside className="th-rail">
-        {showHot&&!personal&&<section className="ti-card th-panel th-radar-card">
-          <header className="th-panel__head"><h2><Icon name="trend"/>热点榜</h2><Link className="ti-link" to="/hot">{ranking?ranking.windowHours+" 小时 · ":""}全部 →</Link></header>
-          <div className="journey-hot">{ranking?.entries.length?ranking.entries.slice(0,5).map(({story},i)=>
-            <Link key={story.publicId} to={"/story/"+story.publicId}><b>0{i+1}</b>{story.title}</Link>):<Link to="/hot">查看热点趋势 →</Link>}</div>
-        </section>}
+        {showHot&&!personal&&<HotTopics hours={hotEntries?.length?undefined:ranking?.windowHours}
+          entries={hotEntries?.length?hotEntries:(ranking?.entries??[]).map(e=>({...e,storyPublicId:e.story.publicId,itemId:null,title:e.story.title}))}/>}
         <section className="ti-card th-panel th-radar-card">
           <header className="th-panel__head"><h2><Icon name="trend"/>{!focused&&session&&ledger?.entities.length?"活跃实体信号":"热门主题"}</h2><span className="th-code-tag">TOP {hot.length}</span></header>
           <div className="th-panel__body">{hot.length?<Rank rows={hot} onPick={n=>personal&&!focused?navigate("/team?view=ledger",{state:{entity:n}}):navigate("/all?q="+encodeURIComponent(n))}/>:<div className="th-void">暂无</div>}</div>
