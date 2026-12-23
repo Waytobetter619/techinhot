@@ -29,8 +29,8 @@ test("guests see public metrics and members without watches land on the shared h
     if(url.pathname.endsWith("/industry/atlas"))return {page:null,list:[],total:0,kinds:[]};
     if(url.pathname.endsWith("/investigations"))return {id:"research-1"};
     if(url.pathname.endsWith("/investigations/research-1"))return {state:"completed",result:{
-      status:"生成并复核",at:new Date().toISOString(),terms:["芯片"],remote:[],claims:[{kind:"事实",text:"产品已发布",refs:["E1"]}],
-      refs:[{id:"E1",title:"产品公告",channel:"资讯原文",source:"测试新闻",url:"https://example.org/story",quote:"推出全新芯片产品",version:"v1",offset:1}]}};
+      status:"生成并复核",indexStatus:"已联合检索",at:new Date().toISOString(),terms:["芯片"],remote:[],claims:[{kind:"事实",text:"产品已发布",refs:["E1"]}],
+      refs:[{id:"E1",title:"产品公告",channel:"资讯原文",source:"测试新闻",url:"https://example.org/story",quote:"推出全新芯片产品",link:{document:"doc-73",chunk:"chunk-24"},entities:["测试芯片企业"],events:["产品 · 发布"],version:"v1",offset:1}]}};
     if(url.pathname.endsWith("/pool"))return {sources:[],providers:{weknora:true}};
     if(url.pathname.endsWith("/watches"))return [];
     if(url.pathname.endsWith("/industry"))return {summary:{entities:1,events:2,documents:3},entities:[],events:[]};
@@ -71,6 +71,9 @@ test("guests see public metrics and members without watches land on the shared h
       await page.getByRole("button",{name:"深度研究"}).click();
       await page.getByRole("button",{name:/E1.*测试新闻/}).click();
       await expect(page.getByText("推出全新芯片产品")).toBeVisible();
+      await expect(page.getByText(/WeKnora 文档 doc-73.*chunk-24/)).toBeVisible();
+      await expect(page.getByText(/相关实体.*测试芯片企业/)).toBeVisible();
+      await expect(page.getByText("已联合检索")).toBeVisible();
       await expect(page.getByText("同时检索 WeKnora")).toBeVisible();
       await nav.getByRole("link",{name:"情报纵览"}).click();
       await page.getByRole("button",{name:"退出团队"}).click();

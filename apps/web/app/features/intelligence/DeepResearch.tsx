@@ -2,8 +2,8 @@ import {useEffect,useState} from "react";
 import {Link} from "react-router";
 import {Button,Card,stamp,request} from "./ui";
 
-type Evidence={id:string;source:string;channel:string;at:string;quote:string;title:string;url:string;version:string;offset:number;indexed?:string};
-type Research={claims:{kind:string;text:string;refs:string[]}[];refs:Evidence[];terms:string[];
+type Evidence={entities?:string[];events?:string[];link?:{document:string;chunk:string};id:string;source:string;channel:string;at:string;quote:string;title:string;url:string;version:string;offset:number;indexed?:string};
+type Research={indexStatus?:string;claims:{kind:string;text:string;refs:string[]}[];refs:Evidence[];terms:string[];
   remote:{title:string;excerpt:string;document?:string;chunk?:string;url:string|null}[];at:string;status:string;kbStatus:string};
 
 export function DeepResearch({token,query,task,knowledge}:{token:string;query:string;task:string;knowledge:boolean}){
@@ -29,6 +29,10 @@ export function DeepResearch({token,query,task,knowledge}:{token:string;query:st
   return <Card title={query}>
     <div className="th-row"><span className="ti-tag ti-tag--brand">{r.status}</span>
       <small>{stamp(r.at)} · {r.refs.length} 份材料 · {domains.size} 个域名 · {r.claims.length} 条研判</small></div>
+    {r.indexStatus&&<div className="th-row">
+      <span className="ti-tag ti-tag--brand">{r.indexStatus}</span>
+      <small>WeKnora 原文索引命中 {r.refs.filter(e=>e.link).length} 份 · 关联实体或事件 {r.refs.filter(e=>e.entities?.length||e.events?.length).length} 份</small>
+    </div>}
     <small>检索词　{r.terms.join(" · ")}</small>
     {domains.size<2&&<p className="th-hint">当前原文不足两个域名，缺少跨来源印证。</p>}
     {r.claims.map((c,i)=><article key={i}>
@@ -40,13 +44,16 @@ export function DeepResearch({token,query,task,knowledge}:{token:string;query:st
     <small>点击编号核对原文。多域名可能转载同一消息，AI 复核仍需要人工判断。</small>
     <h3>原文依据</h3>
     {r.refs.map(e=><details id={"evidence-"+e.id} key={e.id} tabIndex={-1}>
-      <summary>[{e.id}] {e.channel} · {e.title}</summary>
+      <summary>[{e.id}] {e.channel}{e.link?" · WeKnora":""} · {e.title}</summary>
+      {!!e.entities?.length&&<p>相关实体　{e.entities.join("、")}</p>}
+      {!!e.events?.length&&<p>事件检索线索　{e.events.join(" / ")}</p>}
+      {e.link&&<small style={{overflowWrap:"anywhere"}}>WeKnora 文档 {e.link.document} · 片段 {e.link.chunk}</small>}
       <blockquote>{e.quote}</blockquote>
       <small>{e.source} · {e.at?stamp(e.at)+" · ":""}版本 {e.version.slice(0,12)} · 规范化文本位置 {e.offset}{e.indexed?" · 索引于 "+stamp(e.indexed):""}</small>
       <p><a target="_blank" rel="noreferrer" className="ti-link" href={e.url.includes("#")?e.url:e.url+"#:~:text="+encodeURIComponent(e.quote.slice(0,85))}>打开原文 ↗</a></p>
     </details>)}
     {knowledge&&<section className="th-stack">
-      <h3>WeKnora · {r.kbStatus} · {r.remote.length} 条片段</h3>
+      <h3>WeKnora 团队资料 · {r.kbStatus} · {r.remote.length} 条片段</h3>
       <small>团队知识库结果单独列出，不发送给生成模型。</small>
       {r.remote.map((h,i)=><details key={i}><summary>{h.title}</summary>
         <blockquote>{h.excerpt}</blockquote><small>文档 {h.document||"未提供"} · 片段 {h.chunk||"未提供"}</small>

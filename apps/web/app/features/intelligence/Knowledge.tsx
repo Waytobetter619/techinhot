@@ -32,6 +32,9 @@ export function Knowledge({token,editor}:{token:string;editor:boolean}) {
     {data&&<>
       <div className="th-hint th-stack">
         <p>近 90 天分析 {data.analyzed} 篇公开资讯 · {data.nodes.length} 个跨文档主题 · 按原文网址和标题去重</p>
+        {data.counts.length>0&&<><h3>公开资料同步</h3>
+          <progress aria-label="公开资料索引进度" style={{width:"100%"}} value={count("ready")} max={data.counts.reduce((n,s)=>n+s.n,0)||1}/>
+          <small>资讯、论文摘要和仓库文档按版本更新。个人监测不写入共享索引。</small></>}
         <p>{data.counts.length?"WeKnora 已索引 "+count("ready")+" · 排队 "+count("queued")+" · 索引中 "+count("indexing")+" · 待重试 "+count("failed")+" · 撤回中 "+count("removing"):"暂无 WeKnora 同步记录"}</p>
       </div>
       <div className="th-graph">

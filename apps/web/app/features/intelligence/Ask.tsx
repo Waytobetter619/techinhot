@@ -73,7 +73,7 @@ export function Ask({token,editor,linked}:{token:string;editor:boolean;linked:bo
       {editor&&<div className="th-row">
         <Button icon="sparkle" variant="primary" disabled={busy||(input||q).trim().length<2} onClick={research}>{busy?"提交中…":"深度研究"}</Button>
         {linked?<label><input type="checkbox" disabled={busy} checked={kb} onChange={e=>{include(e.target.checked);if(e.target.checked)change("all");start("");}}/> 同时检索 WeKnora</label>:<small>此团队未绑定 WeKnora</small>}
-        <small>深度研究将问题与选定的原文片段交给站点模型，计入团队额度。知识库片段单列。</small>
+        <small>深度研究会联合检索已连接的公开索引、产业实体和事件。问题和命中的原文将交给站点模型，计入团队额度。勾选后额外查询团队知识库，私有片段单列。</small>
       </div>}
       {error&&<p role="alert">{error}</p>}
       <div className="th-row">{book?.list.slice(0,4).map(n=><Button disabled={busy} key={n.key} onClick={()=>submit(n.name+" 有哪些进展？")}>{n.name.length>30?n.name.slice(0,29)+"…":n.name}</Button>)}</div>

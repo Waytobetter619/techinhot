@@ -2,12 +2,13 @@ import {z} from "zod";
 import {sql} from "../db.ts";
 import {sha256} from "../lib/ids.ts";
 import {identityKeyForUrl} from "../lib/url.ts";
+import {industryVersion} from "./industry.ts";
 import {industryInputs} from "../publication/industry.ts";
 import {catalog} from "../research/methods.ts";
 import {normalize,segments} from "../research/method-audit.ts";
 import {inference} from "../research/project-worker.ts";
 import {config} from "../config.ts";
-import {binding,investigate,visibleMatches} from "./discovery.ts";
+import {binding,investigate,visibleMatches,lookupIndex} from "./discovery.ts";
 import {teamBilling} from "./budget.ts";
 import type {Investigation} from "./monitors.ts";
 import projects from "../../../../industry/evidence/research-projects.json" with {type:"json"};
@@ -16,9 +17,10 @@ export const researchInputSchema=z.object({kind:z.literal("research"),query:z.st
   scope:z.enum(["public","personal","all"]),knowledge:z.boolean()}).strict()
   .refine(x=>!x.knowledge||x.scope==="all");
 type Job=Extract<Investigation,{kind:"research"}>;
-type Source={key:string;url:string;title:string;source:string;at:string;body:string;version:string;channel:string;indexed?:string};
+type IndexLink={document:string;chunk:string;marker:string};
+type Source={entities?:string[];events?:string[];link?:IndexLink;hint?:string;key:string;url:string;title:string;source:string;at:string;body:string;version:string;channel:string;indexed?:string};
 type Ref=Omit<Source,"body">&{quote:string;id:string;offset:number};
-type Remote={marker?:string;document?:string;chunk?:string;url:string|null;title:string;excerpt:string;date:string};
+type Remote={recordKey?:string;marker?:string;document?:string;chunk?:string;url:string|null;title:string;excerpt:string;date:string};
 const claim=z.object({kind:z.enum(["事实","对比","推断","分歧"]),text:z.string().trim().min(4).max(350),
   refs:z.array(z.string()).min(1).max(5)});
 const draft=z.object({claims:z.array(z.unknown()).max(16).transform(rows=>rows.flatMap(c=>{
@@ -26,7 +28,7 @@ const draft=z.object({claims:z.array(z.unknown()).max(16).transform(rows=>rows.f
   return item.success?[item.data]:[];
 }))});
 type Claim=z.infer<typeof draft>["claims"][number];
-type Result={claims:Claim[];refs:Ref[];terms:string[];remote:Remote[];bindingHash:string;status:string;kbStatus:string;at:string};
+type Result={indexStatus?:string;claims:Claim[];refs:Ref[];terms:string[];remote:Remote[];bindingHash:string;status:string;kbStatus:string;at:string};
 
 const plan=z.object({terms:z.array(z.string().trim().min(2).max(48)).max(8)});
 const review=z.object({supported:z.array(z.number().int()).max(10)});
@@ -37,20 +39,29 @@ function words(input:string){
     .filter(t=>t.length>=2&&t.length<=48&&!/^(最近|论文|问题|消息|公司|目前|最新|情报|依据|有哪些)$/.test(t)).slice(0,10);
 }
 
-async function materials(job:Job,terms:string[],only?:string[]){
+async function materials(job:Job,terms:string[],only?:string[],hits:Remote[]=[]){
   const publicScope=job.scope!=="personal";
+  const semantic=[...new Set(hits.flatMap(r=>r.recordKey?[r.recordKey]:[]))];
   const rows=await sql<Source[]>`WITH candidates AS (
     SELECT s.record_key AS key,s.url,s.title,s.source,s.observed AS at,
       s.digest||':'||s.revision::text||':'||coalesce(a.revision::text,'') AS version,
+      ARRAY(SELECT DISTINCT e.name FROM industry_entities e WHERE e.record_key=d.record_key
+        AND EXISTS(SELECT FROM unnest(${terms}::text[]) t WHERE position(t IN lower(e.name||' '||array_to_string(e.aliases,' ')))>0)
+        ORDER BY 1 LIMIT 6) AS entities,
+      ARRAY(SELECT DISTINCT concat_ws(' · ',e.category,e.stage,e.status) FROM industry_events e WHERE e.record_key=d.record_key
+        AND EXISTS(SELECT FROM unnest(${terms}::text[]) t WHERE position(t IN lower(concat_ws(' ',e.category,e.stage,e.status,e.quote)))>0)
+        ORDER BY 1 LIMIT 4) AS events,
       CASE WHEN s.watch_id IS NULL THEN '资讯原文' ELSE '个人监测' END AS channel,
       CASE WHEN s.watch_id IS NULL THEN left(coalesce(nullif(a.body_text,''),a.excerpt,''),100000)
         ELSE left(s.summary,5000) END AS body
     FROM (${industryInputs(job.member)}) s LEFT JOIN articles a ON a.id=s.article_id
+    LEFT JOIN industry_documents d ON d.record_key=s.record_key AND d.digest=s.digest AND d.revision=s.revision AND d.extractor=${industryVersion}
     WHERE s.observed<=now() AND (${job.scope==="all"} OR (s.watch_id IS NULL)=${publicScope})
       AND (${!only} OR s.record_key=ANY(${only??[]}::text[]))
-  ) SELECT * FROM candidates c WHERE length(c.body)>8 AND (${!!only} OR EXISTS(
+  ) SELECT * FROM candidates c WHERE length(c.body)>8 AND (${!!only} OR c.key=ANY(${semantic}::text[])
+      OR cardinality(entities)+cardinality(events)>0 OR EXISTS(
       SELECT FROM unnest(${terms}::text[]) AS t WHERE position(t IN lower(c.title||' '||c.body))>0))
-    ORDER BY at DESC,key LIMIT 160`;
+    ORDER BY (key=ANY(${semantic}::text[])) DESC,(cardinality(entities)+cardinality(events)>0) DESC,at DESC,key LIMIT 160`;
   const docs:Source[]=rows.map(r=>({...r,at:new Date(r.at).toISOString()}));
   if(publicScope){
     const available=new Set([...(await catalog()).values()].map(p=>p.paper+"/"+p.repo));
@@ -64,6 +75,13 @@ async function materials(job:Job,terms:string[],only?:string[]){
         source:"GitHub",channel:"仓库文档",title:p.repo+" · "+p.sha.slice(0,8),at:"",indexed:t.imported_at.toISOString(),body:t.readme,version:p.sha});
     }
   }
+  for(const doc of docs){
+    const h=hits.find(r=>r.recordKey===doc.key&&r.marker&&r.document&&r.chunk);
+    if(h){
+      doc.link={document:h.document!,chunk:h.chunk!,marker:h.marker!};
+      doc.hint=normalize(h.excerpt);
+    }
+  }
   return docs.filter(d=>/^https?:\/\//i.test(d.url)&&URL.canParse(d.url));
 }
 export function rankEvidence(docs:Source[],terms:string[]){
@@ -72,13 +90,16 @@ export function rankEvidence(docs:Source[],terms:string[]){
     let best="",score=0;
     for(const part of segments(text)){
       const lower=part.toLowerCase();
-      const value=terms.reduce((n,t,i)=>n+(lower.includes(t)?(i===0?4:2):0),0);
+      // Only a verbatim span from the original can be cited.
+      const overlap=d.hint&&part.length>=30&&d.hint.includes(part);
+      const entity=d.entities?.some(name=>name.length>1&&lower.includes(name.toLowerCase()));
+      const value=(overlap?5:0)+(entity?2:0)+terms.reduce((n,t,i)=>n+(lower.includes(t)?(i===0?4:2):0),0);
       if(value>score&&(!/^https?:\/\//i.test(part)&&!/^!\[/.test(part))){score=value;best=part;}
     }
     if(!best)return [];
-    const {body,...meta}=d;
+    const {body,hint,...meta}=d;
     return [{...meta,quote:best,offset:text.indexOf(best),domain:new URL(d.url).hostname,
-      score:score+terms.reduce((n,t)=>n+(title.includes(t)?2:0),0)}];
+      score:score+(d.link?3:0)+(d.events?.length?1:0)+terms.reduce((n,t)=>n+(title.includes(t)?2:0),0)}];
   }).sort((a,b)=>b.score-a.score||b.at.localeCompare(a.at)||a.key.localeCompare(b.key));
   const selected:Ref[]=[],seen=new Set<string>(),domains=new Map<string,number>();
   for(const cap of [1,3,6])for(const row of rows){
@@ -124,7 +145,21 @@ export async function deepResearch(job:Job):Promise<Result>{
     const expansion=await ask("plan",plan,'仅提取问题中具体对象、产品与方法的中英文别名、用于查找反证的术语，去掉泛词。返回 {"terms":["..."]}，最多 6 个。不要回答问题。',{query:job.query},480);
     result.terms=[...new Set([...result.terms,...expansion.terms.map(t=>t.toLowerCase())])].slice(0,12);
   }catch{result.status="扩词不可用";}
-  result.refs=rankEvidence(await materials(job,result.terms),result.terms);
+  let hits:Remote[]=[];
+  if(job.scope!=="personal"&&binding(job.team,true)){
+    try{
+      const found=await lookupIndex(job.team,job.member,job.query);
+      if(!found||!("results" in found))throw Error("No index");
+      hits=found.results as Remote[];
+      const focus=job.query.match(/[A-Za-z][A-Za-z0-9.-]{1,}/)?.[0];
+      if(focus&&focus!==job.query&&hits.filter(h=>(h.title+" "+h.excerpt).toLowerCase().includes(focus.toLowerCase())).length<2){
+        const extra=await lookupIndex(job.team,job.member,focus).catch(()=>null);
+        if(extra&&"results" in extra)hits=[...extra.results as Remote[],...hits];
+      }
+      result.indexStatus="已联合检索";
+    }catch{result.indexStatus="索引暂不可用，已用本地检索";}
+  }
+  result.refs=rankEvidence(await materials(job,result.terms,undefined,hits),result.terms);
   if(!result.refs.length){result.status="没有足够的可定位原文";return result;}
   if(!config.modelCallsEnabled)return result;
   const sources=result.refs.map(({id,channel,quote,at})=>({id,channel,quote,at}));
@@ -145,13 +180,21 @@ export async function deepResearch(job:Job):Promise<Result>{
 export async function readResearch(job:Job,value:unknown){
   const data=value as Result;
   if(!data?.refs||!Array.isArray(data.claims))return null;
-  const live=await materials(job,[],data.refs.map(r=>r.key));
+  const target=binding(job.team,true);
+  const bridges=data.refs.flatMap(r=>r.link?[{...r.link,excerpt:"",title:r.link.marker,url:null,date:""}]:[]);
+  const valid:Remote[]=target&&bridges.length?await visibleMatches(job.team,target.kb,bridges,true):[];
+  const live=await materials(job,data.terms,data.refs.map(r=>r.key));
   const refs=data.refs.filter(r=>live.some(s=>s.key===r.key&&s.version===r.version&&r.url===s.url&&
-    normalize(s.body).slice(r.offset,r.offset+r.quote.length)===r.quote));
+    normalize(s.body).slice(r.offset,r.offset+r.quote.length)===r.quote&&
+    (!r.link||valid.some(h=>h.recordKey===r.key&&h.marker===r.link?.marker&&h.document===r.link?.document))))
+    .map(r=>{
+      const now=live.find(s=>s.key===r.key)!;
+      return {...r,entities:now.entities,events:now.events};
+    });
   const claims=data.claims.filter(c=>supported(c,refs));
   const kb=binding(job.team);
   const remote=kb&&data.bindingHash===bindingHash(job.team)&&job.knowledge&&job.scope==="all"?
     await visibleMatches(job.team,kb.kb,data.remote):[];
-  return {...data,bindingHash:undefined,remote:remote.map(({marker,...h})=>h),refs,claims,
+  return {...data,bindingHash:undefined,remote:remote.map(({marker,...h})=>h),refs:refs.map(r=>({...r,link:r.link&&{document:r.link.document,chunk:r.link.chunk}})),claims,
     status:refs.length<data.refs.length?"材料变化，已移除相关研判，请重新研究":data.status};
 }

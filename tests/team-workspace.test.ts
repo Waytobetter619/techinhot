@@ -261,6 +261,11 @@ test("alternate feeds, HTML lists, page changes and provider contracts use actua
   assert.equal((await trial('<article><a href="/notice">投资项目公告</a></article>')).plan.mode,"list");
   assert.equal((await trial("<main>Research and development update</main>")).plan.mode,"page");
   assert.equal(searchResults("yuanbao",{Response:{Pages:["bad",JSON.stringify({url,title:"研报",passage:"材料"})]}})[0]?.excerpt,"材料");
+  const chunks=Array.from({length:12},(_,i)=>({id:"c"+i,knowledge_id:"d"+i,content:"普通片段"}));
+  const tail={id:"relevant",knowledge_id:"gsq",content:"GSQ 量化方法"};
+  const matched=searchResults("weknora",{success:true,data:[...chunks,tail,tail]},"GSQ 量化方法");
+  assert.equal(matched[0]?.excerpt,tail.content);
+  assert.equal(matched.length,13);
   assert.equal(searchResults("weknora",{success:true,data:[{content:"可检索片段"}]})[0]?.excerpt,"可检索片段");
 });
 
@@ -382,6 +387,15 @@ test("public graph tracks corrections, team decisions, lost acknowledgements and
   const hits=[...remote.values()].map(d=>({title:d.title,url:null,excerpt:"摘要",date:""}));
   assert.equal((await visibleMatches(a.id,"test",hits)).length,2);
   assert.equal((await visibleMatches(b.id,"test",hits)).length,0);
+  const first=[...remote.values()][0]!;
+  const located={...hits[0],document:first.id,chunk:"chunk-a"};
+  const scoped=await visibleMatches(a.id,"test",[located],true);
+  assert.equal(scoped.length,1);
+  assert.ok(scoped[0]!.url?.startsWith("https://kg"));
+  assert.deepEqual(await visibleMatches(b.id,"test",[located],true),[]);
+  assert.deepEqual(await visibleMatches(a.id,"test",[{...located,document:"wrong"}],true),[]);
+  assert.deepEqual(await visibleMatches(a.id,"test",[{...located,title:"unmanaged"}],true),[]);
+  assert.deepEqual(await visibleMatches(a.id,"test",[{...located,title:"其他私有文档",document:"unknown"}],true),[]);
   const feedback={id:node.id,decision:"确认"};
   assert.equal((await req(b.headers,base+"/review","POST",feedback)).statusCode,404);
   const reader=await provision(a.id,"只读","reader");
