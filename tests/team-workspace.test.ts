@@ -14,6 +14,8 @@ import {getBoss,QUEUES,stopBoss} from "@aihot/backend/jobs/queue";
 import {scheduleDiscovery} from "@aihot/backend/teams/candidates";
 import {inspectAddress} from "@aihot/backend/teams/intake";
 import {collectWatch,confirm} from "@aihot/backend/teams/monitors";
+import {rankEvidence} from "@aihot/backend/teams/deep-research";
+import {titleTargets} from "@aihot/backend/teams/knowledge-index";
 import {investigate,searchResults,visibleMatches} from "@aihot/backend/teams/discovery";
 import {sourceEvidence} from "@aihot/backend/teams/workspace";
 import {teamBilling,teamBalance,TeamBudgetError} from "@aihot/backend/teams/budget";
@@ -266,6 +268,19 @@ test("alternate feeds, HTML lists, page changes and provider contracts use actua
   const matched=searchResults("weknora",{success:true,data:[...chunks,tail,tail]},"GSQ 量化方法");
   assert.equal(matched[0]?.excerpt,tail.content);
   assert.equal(matched.length,13);
+  const lookup=(query:string)=>searchResults("weknora",{success:true,data:[
+    {...tail,content:"OpenAI retail / MyGSQ2"},
+    {...tail,id:"real",content:"AI 与ＧＳＱ"},
+    {...tail,id:"doc",knowledge_id:"paper",knowledge_title:"Datasette Edit 发布",content:"SQLite"}
+  ]},query);
+  assert.deepEqual(lookup("AI").map(h=>"chunk" in h&&h.chunk),["real"]);
+  assert.deepEqual(lookup("gsq").map(h=>"chunk" in h&&h.chunk),["real"]);
+  assert.deepEqual(lookup("Datasette Edit").map(h=>"chunk" in h&&h.chunk),["doc"]);
+  assert.deepEqual(lookup("Datase"),[]);
+  const doc={key:"article",channel:"资讯原文",at:"2026-01-01",url,title:"OpenAI",source:"news",
+    body:"OpenAI published an update on retail demand.",entities:["OpenAI"],version:"1"};
+  assert.equal(rankEvidence([doc],["ai"]).length,0);
+  assert.equal(rankEvidence([doc],["openai"])[0]?.quote,doc.body);
   assert.equal(searchResults("weknora",{success:true,data:[{content:"可检索片段"}]})[0]?.excerpt,"可检索片段");
 });
 
@@ -387,6 +402,8 @@ test("public graph tracks corrections, team decisions, lost acknowledgements and
   const hits=[...remote.values()].map(d=>({title:d.title,url:null,excerpt:"摘要",date:""}));
   assert.equal((await visibleMatches(a.id,"test",hits)).length,2);
   assert.equal((await visibleMatches(b.id,"test",hits)).length,0);
+  assert.equal((await titleTargets(a.id,"test","电池芯片")).length,2);
+  assert.deepEqual(await titleTargets(b.id,"test","电池芯片"),[]);
   const first=[...remote.values()][0]!;
   const located={...hits[0],document:first.id,chunk:"chunk-a"};
   const scoped=await visibleMatches(a.id,"test",[located],true);
@@ -404,6 +421,7 @@ test("public graph tracks corrections, team decisions, lost acknowledgements and
   assert.equal((await board()).nodes[0].decision,"确认");
   assert.ok(!(await req(b.headers,base)).body.includes("确认"));
   await sql`UPDATE publications SET title='芯片量产延期' WHERE article_id='kg0'`;
+  assert.deepEqual(await titleTargets(a.id,'test','量产'),[]);
   assert.equal((await req(a.headers,base+"/review","POST",feedback)).statusCode,409);
   await run();assert.equal(updates,1);
   const revised=(await board()).nodes[0];
@@ -411,6 +429,7 @@ test("public graph tracks corrections, team decisions, lost acknowledgements and
   assert.ok(!JSON.stringify(revised.history).includes("digest"));
   assert.equal(revised.level,"优先复核");assert.equal(revised.history[0].decision,"确认");assert.equal(revised.decision,null);
   await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id='kg0'`;
+  assert.deepEqual(await titleTargets(a.id,'test','延期'),[]);
   assert.equal((await board()).nodes.length,0);
   assert.equal((await visibleMatches(a.id,"test",hits)).length,1);
   await run();await run();

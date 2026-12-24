@@ -1,0 +1,22 @@
+[Unit]
+Description=TechinHOT knowledge connector (%i)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+EnvironmentFile=/etc/techinhot-link.env
+ExecStart=/usr/bin/python3 -Is /opt/techinhot-link/link.py %i
+Restart=always
+RestartSec=5
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+TasksMax=64
+CPUQuota=55%
+MemoryMax=150M
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

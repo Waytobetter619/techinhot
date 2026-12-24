@@ -9,6 +9,7 @@ import {normalize,segments} from "../research/method-audit.ts";
 import {inference} from "../research/project-worker.ts";
 import {config} from "../config.ts";
 import {binding,investigate,visibleMatches,lookupIndex} from "./discovery.ts";
+import {phraseAt,shortPhrase} from "./knowledge-index.ts";
 import {teamBilling} from "./budget.ts";
 import type {Investigation} from "./monitors.ts";
 import projects from "../../../../industry/evidence/research-projects.json" with {type:"json"};
@@ -92,14 +93,15 @@ export function rankEvidence(docs:Source[],terms:string[]){
       const lower=part.toLowerCase();
       // Only a verbatim span from the original can be cited.
       const overlap=d.hint&&part.length>=30&&d.hint.includes(part);
-      const entity=d.entities?.some(name=>name.length>1&&lower.includes(name.toLowerCase()));
-      const value=(overlap?5:0)+(entity?2:0)+terms.reduce((n,t,i)=>n+(lower.includes(t)?(i===0?4:2):0),0);
+      const entity=d.entities?.some(name=>name.length>1&&phraseAt(lower,name)>=0&&
+        terms.some(t=>phraseAt(name,t)>=0||phraseAt(title,t)>=0));
+      const value=(overlap?5:0)+(entity?2:0)+terms.reduce((n,t,i)=>n+(phraseAt(lower,t)>=0?(i===0?4:2):0),0);
       if(value>score&&(!/^https?:\/\//i.test(part)&&!/^!\[/.test(part))){score=value;best=part;}
     }
     if(!best)return [];
     const {body,hint,...meta}=d;
     return [{...meta,quote:best,offset:text.indexOf(best),domain:new URL(d.url).hostname,
-      score:score+(d.link?3:0)+(d.events?.length?1:0)+terms.reduce((n,t)=>n+(title.includes(t)?2:0),0)}];
+      score:score+(d.link?3:0)+(d.events?.length?1:0)+terms.reduce((n,t)=>n+(phraseAt(title,t)>=0?2:0),0)}];
   }).sort((a,b)=>b.score-a.score||b.at.localeCompare(a.at)||a.key.localeCompare(b.key));
   const selected:Ref[]=[],seen=new Set<string>(),domains=new Map<string,number>();
   for(const cap of [1,3,6])for(const row of rows){
@@ -152,7 +154,7 @@ export async function deepResearch(job:Job):Promise<Result>{
       if(!found||!("results" in found))throw Error("No index");
       hits=found.results as Remote[];
       const focus=job.query.match(/[A-Za-z][A-Za-z0-9.-]{1,}/)?.[0];
-      if(focus&&focus!==job.query&&hits.filter(h=>(h.title+" "+h.excerpt).toLowerCase().includes(focus.toLowerCase())).length<2){
+      if(focus&&focus!==job.query&&!(shortPhrase(job.query)&&hits.length)&&hits.filter(h=>phraseAt(h.title+" "+h.excerpt,focus)>=0).length<2){
         const extra=await lookupIndex(job.team,job.member,focus).catch(()=>null);
         if(extra&&"results" in extra)hits=[...extra.results as Remote[],...hits];
       }
