@@ -18,7 +18,7 @@ No workstation session, public knowledge endpoint, model access or inbound SSH i
 
 1. Run python3 -B deploy/weknora/check.py. Place link.py and link.inc in
    /opt/techinhot-link, install techinhot-link@.service in /etc/systemd/system,
-   and provision a root-only /etc/techinhot-link.env on each host. Set TECHIN_ORIGIN
+   and provision a root-only /etc/techinhot-link.env from .env.link.example on each host. Set TECHIN_ORIGIN
    to the site's HTTPS origin and TECHIN_LINK_TOKEN to the same fresh 64 hex
    digits. Treat that token as sensitive as both knowledge keys. Never log bodies
    or headers. Allow only the consumer host to access this credential.
