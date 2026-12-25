@@ -21,6 +21,13 @@ export function connectors(team:string) {
 }
 
 const page = z.object({title:z.string(),url:z.url({protocol:/^https?$/}),passage:z.string().nullish(),date:z.string().nullish()});
+// WeKnora limits chunks before document deduplication. Give each shortlisted
+// title room for several chunks, without widening the document or team scope.
+export function knowledgeBody(query:string,ids:string[]) {
+  return JSON.stringify({query_text:query,match_count:Math.min(30,Math.max(10,5*ids.length)),
+    ...ids.length?{knowledge_ids:ids,vector_threshold:0,keyword_threshold:0}:{}});
+}
+
 export function searchResults(provider:"yuanbao"|"weknora",payload:unknown,indexQuery?:string) {
   if (provider==="yuanbao") {
     const result=z.object({Response:z.object({Pages:z.array(z.string())})}).parse(payload);
@@ -121,8 +128,7 @@ async function runInvestigation(job:Investigation,indexOnly:boolean) {
       VALUES(${job.provider},10,100,500,'团队扩展检索') ON CONFLICT(service) DO NOTHING`;
     // Provider attempts have site limits and use the team's configured reservation ceiling.
     const lookup=async(ids:string[])=>{
-      const body=yuan?yuanbaoBody(job.query):JSON.stringify({query_text:job.query,match_count:10,
-        ...ids.length?{knowledge_ids:ids,vector_threshold:0,keyword_threshold:0}:{}});
+      const body=yuan?yuanbaoBody(job.query):knowledgeBody(job.query,ids);
       const r=await teamBilling.run(job.team,()=>paidRequest({service:job.provider,purpose:"member_lookup",
         identity:{url,body,...indexOnly?{policy:"public-index-3"}:{},member:job.member,window:Math.floor(Date.now()/900000)}},async()=>{
         if (relay) {

@@ -16,10 +16,21 @@ import {inspectAddress} from "@aihot/backend/teams/intake";
 import {collectWatch,confirm} from "@aihot/backend/teams/monitors";
 import {rankEvidence} from "@aihot/backend/teams/deep-research";
 import {titleTargets} from "@aihot/backend/teams/knowledge-index";
-import {investigate,searchResults,visibleMatches} from "@aihot/backend/teams/discovery";
+import {investigate,knowledgeBody,searchResults,visibleMatches} from "@aihot/backend/teams/discovery";
 import {sourceEvidence} from "@aihot/backend/teams/workspace";
 import {teamBilling,teamBalance,TeamBudgetError} from "@aihot/backend/teams/budget";
 import {paidRequest,ProviderRejectedError} from "@aihot/backend/providers/receipts";
+
+test("short title lookup reserves chunk space without expanding document scope",()=>{
+  assert.deepEqual(JSON.parse(knowledgeBody("AWS",[])),{query_text:"AWS",match_count:10});
+  const ids=["a","b","c","d","e","f"];
+  const body=JSON.parse(knowledgeBody("AWS",ids));
+  assert.deepEqual(body,{query_text:"AWS",match_count:30,knowledge_ids:ids,vector_threshold:0,keyword_threshold:0});
+  const chunks=ids.flatMap(knowledge_id=>[1,2,3].map(i=>({knowledge_id,id:knowledge_id+i,
+    knowledge_title:"AWS",content:"AWS SDK"})));
+  const matches=searchResults("weknora",{success:true,data:chunks.slice(0,body.match_count)},"AWS");
+  assert.deepEqual(matches.map(x=>"document" in x&&x.document),ids);
+});
 
 const app=await buildApp();
 if (!ADMIN) registerTeams(app);
