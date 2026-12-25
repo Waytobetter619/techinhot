@@ -44,7 +44,14 @@ No workstation session, public knowledge endpoint, model access or inbound SSH i
 
 ## Original model and Wiki checks
 
-Run node deploy/weknora/check-model.mjs in the configured worker. A successful
+Run node deploy/weknora/check-model.mjs --catalog-only in the worker to check the
+exact configured identifier on GET /v1/models without generating text. Omit
+--catalog-only to also test a fixed JSON prompt and verify the response model.
+The monitor connector requires this OpenAI-compatible catalog. On a missing
+model, invalid response, refused credential or transport failure it skips
+sending monitoring content and keeps the rule-based preview. A catalog change
+does not grant permission to switch models. This guard is specific to the
+TechinHOT worker. WeKnora uses its own model settings. A successful
 search or embedding is independent of this generation check. Also verify the
 original endpoint from the knowledge host. Never send private inputs to a
 different provider for diagnosis. Run wiki-health.sql through psql on the

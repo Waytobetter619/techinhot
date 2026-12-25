@@ -11,6 +11,23 @@ export function relayPost(target:Destination, key:string, body:string, timeoutMs
   return send(model,key,path,"POST",body,timeoutMs,testSocket);
 }
 
+// A model endpoint can be repointed while both its address and key still work.
+// Check the fixed catalog without user content. Never select another advertised ID.
+export async function monitorAvailability(model:string,key:string,timeoutMs:number,testSocket?:string) {
+  try {
+    const res=await send(true,key,"/v1/models","GET","",Math.min(5000,timeoutMs),testSocket);
+    if(!res.ok)return {state:"http",status:res.status} as const;
+    const catalog=await res.json();
+    if(!catalog||typeof catalog!=="object"||!("data" in catalog)||!Array.isArray(catalog.data))return {state:"invalid_catalog"} as const;
+    const ids:string[]=catalog.data.flatMap((row:unknown)=>
+      row&&typeof row==="object"&&"id" in row&&typeof row.id==="string"?[row.id]:[]);
+    return ids.includes(model)?{state:"available"} as const:{state:"missing",count:ids.length} as const;
+  } catch(error) {
+    if(error instanceof SyntaxError)return {state:"invalid_catalog"} as const;
+    return {state:"unreachable"} as const;
+  }
+}
+
 export function manualRequest(kb:string,key:string,marker:string,op:"find"|"create"|"update"|"remove",
   id:string,body:string,testSocket?:string) {
   if(!/^[\w-]+$/.test(kb) || !/^THK[a-f0-9]{32}$/.test(marker) ||

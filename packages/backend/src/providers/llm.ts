@@ -5,7 +5,7 @@
 import type { z } from "zod";
 import type { ModelPreset } from "@aihot/contracts/site-config";
 import { PRESETS } from "@aihot/site/models";
-import { relayPost } from "./private-relay.ts";
+import { monitorAvailability, relayPost } from "./private-relay.ts";
 import { config, credential } from "../config.ts";
 import { sha256 } from "../lib/ids.ts";
 import {
@@ -217,6 +217,14 @@ async function chatOnce<S extends z.ZodType>(opts: ChatJsonOptions<S>, circuit =
       let res: Response;
       let text: string;
       try {
+        if (local) {
+          const check=await monitorAvailability(spec.model,apiKey,timeoutMs);
+          if(check.state!=="available"){
+            const status=check.state==="http"?check.status:null;
+            throw new ProviderRejectedError("Monitor model preflight: "+check.state,status,
+              check.state==="unreachable"||status===429||(status??0)>=500);
+          }
+        }
         res = local ? await relayPost({service:"model"},apiKey,JSON.stringify(body),Math.min(timeoutMs,30000))
           : await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
           method: "POST",
@@ -251,10 +259,11 @@ async function chatOnce<S extends z.ZodType>(opts: ChatJsonOptions<S>, circuit =
     circuit ? async tx => { permit = await enterModelCircuit(tx, spec.service, timeoutMs); } : undefined,
   );
 
-  const response = receipt.response as { choices?: Array<{ message?: { content?: string }; finish_reason?: string }>; usage?: Record<string, unknown> };
+  const response = receipt.response as { model?: string; choices?: Array<{ message?: { content?: string }; finish_reason?: string }>; usage?: Record<string, unknown> };
   const content = response.choices?.[0]?.message?.content ?? "";
   let parsed: z.infer<S>;
   try {
+    if(local&&response.model!==spec.model)throw new Error("Unexpected monitor model identity");
     parsed = opts.schema.parse(opts.parse ? opts.parse(content) : extractJson(content));
   } catch (error) {
     // Unusable output: record it and let a later attempt pay for a fresh answer. A reasoning model that

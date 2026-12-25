@@ -6,7 +6,7 @@ import { once } from "node:events";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mkdtemp,rm } from "node:fs/promises";
-import { relayPost } from "@aihot/backend/providers/private-relay";
+import { monitorAvailability, relayPost } from "@aihot/backend/providers/private-relay";
 import { connectors } from "@aihot/backend/teams/discovery";
 import { closeDb } from "@aihot/backend/db";
 after(closeDb);
@@ -52,4 +52,33 @@ test("local model and knowledge relay enforce separate paths, credentials and re
   await assert.rejects(call({service:"model"}),/redirect/);
   await assert.rejects(call({service:"model"}),/too large/);
   assert.equal(hits,4);
+});
+
+test("monitor preflight never sends content or accepts a replacement model",async t=>{
+  const dir=await mkdtemp(join(tmpdir(),"th-model-"));
+  t.after(()=>rm(dir,{force:true,recursive:true}));
+  const path=join(dir,"mock.sock");
+  const server=createServer((req,res)=>{
+    assert.equal(req.url,"/v1/models");
+    assert.equal(req.method,"GET");
+    assert.equal(req.headers["content-length"],"0");
+    assert.equal(req.headers["x-api-key"],undefined);
+    switch(req.headers.authorization){
+      case "Bearer ok":res.end(JSON.stringify({data:[{id:"local-v2"},{id:"local"}]}));break;
+      case "Bearer changed":res.end(JSON.stringify({data:[{id:"local-v2"}]}));break;
+      case "Bearer html":res.end("<html>login</html>");break;
+      case "Bearer redirect":res.writeHead(302,{location:"http://example.invalid"});res.end();break;
+      default:res.writeHead(401);res.end("private credentials");
+    }
+  });
+  server.listen(path);
+  await once(server,"listening");
+  t.after(()=>{server.close();});
+  const check=(key:string)=>monitorAvailability("local",key,2000,path);
+  assert.deepEqual(await check("ok"),{state:"available"});
+  assert.deepEqual(await check("changed"),{state:"missing",count:1});
+  assert.deepEqual(await check("html"),{state:"invalid_catalog"});
+  assert.deepEqual(await check("invalid"),{state:"http",status:401});
+  assert.deepEqual(await check("redirect"),{state:"unreachable"});
+  assert.deepEqual(await monitorAvailability("local","test",200,path+".offline"),{state:"unreachable"});
 });
