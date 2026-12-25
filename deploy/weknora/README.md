@@ -59,3 +59,36 @@ WeKnora 0.9.1 database to distinguish active source failures from withdrawn
 documents. Do not retry deleted sources. A passing generation check still
 requires a fresh source-linked page to validate automatic Wiki generation.
 Keep bulk public indexing separate from private Wiki generation.
+
+## Optional Wiki adapter for WeKnora 0.9.1
+
+Use this only for the existing OpenAI-compatible private model with a working
+GET /v1/models and streaming chat API. The stock Wiki requests on our intranet
+sometimes closed before the first HTTP response. The adapter uses smaller
+extraction, citation and summary prompts and collects complete streaming
+answers for these tasks and page edits. WeKnora still owns chunk selection,
+ID resolution, page updates and retraction. Streaming clients, custom
+instructions and ordinary chat retain their original payload. Verify the
+template checks again before upgrading WeKnora.
+
+1. Run `python3 -B deploy/weknora/check.py`. The unit assumes the existing
+   techin-wk.service and techin-wk-link@out.service and a network namespace
+   with the authorized model endpoint on loopback port 11440. Adjust the
+   dependency names for your deployment. Never expose these ports publicly.
+2. Install wiki-chat.py in /opt/techinhot-link and techinhot-wiki.service in
+   /etc/systemd/system. Set ENGINE (absolute Docker executable path),
+   NET_CONTAINER (network namespace owner) and MODEL (exact approved ID)
+   in root-owned /etc/techinhot-wiki.env. No API key goes into this file.
+   The service enters the namespace and drops privileges before listening.
+3. Reload systemd and enable --now techinhot-wiki.service. Verify unauthenticated
+   POST /v1/chat/completions on 127.0.0.1:11448 returns 403. Keep the same model
+   record and credential in WeKnora and change its base URL from
+   http://127.0.0.1:11440/v1 to http://127.0.0.1:11448/v1. A catalog mismatch
+   blocks the chat before source text is sent. There is no provider fallback.
+4. Test generation, ingest a temporary public sample, and verify published
+   source_refs plus entity/concept chunk_refs against live chunks in the same
+   document. Withdraw only the sample through the normal document API.
+   Monitor wiki-health.sql. Earlier failed attempts can remain in dead letters.
+5. To roll back, return the model base URL to the previous loopback port,
+   verify ordinary chat, then disable --now techinhot-wiki.service.
+   This adapter does not provide network connectivity to the inference host.

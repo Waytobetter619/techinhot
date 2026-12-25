@@ -69,5 +69,88 @@ class ConnectorTest(unittest.TestCase):
             self.assertEqual(box.take(0), {})
 
 
+class WikiTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        import runpy
+        cls.wiki = runpy.run_path(str(Path(__file__).with_name("wiki-chat.py")))
+
+    def request(self):
+        text = (
+            "You are a knowledge extraction system. Analyze the following document\n"
+            "<document><content>原文 SQLite</content></document>\n"
+            "<previous_slugs>entity/sqlite</previous_slugs>\n"
+            "Write ALL names, descriptions, and details in 中文**.\n"
+            "If the <content> block is empty\n### Extraction Scope (Granularity: focused)\n"
+            "### Slug Continuity Rules\n### Deduplication Rules\n{}")
+        return dict(messages=[dict(role="user", content=text)], temperature=0.3,
+                    max_completion_tokens=32768)
+
+    def test_catalog_identity(self):
+        from unittest.mock import Mock, patch
+        conn = Mock()
+        reply = conn.getresponse.return_value
+        reply.status = 200
+        reply.read.return_value = b'{"data":[{"id":"local"}]}'
+        fn = self.wiki["available"]
+        with patch.dict(fn.__globals__, connection=lambda: conn):
+            self.assertTrue(fn("local", "test"))
+            self.assertFalse(fn("local-2", "test"))
+            reply.status = 401
+            self.assertFalse(fn("local", "test"))
+        self.assertEqual(conn.close.call_count, 3)
+
+    def test_source_handles(self):
+        body = self.request()
+        body["messages"][0]["content"] = (
+            "You are a precise citation system. Your job is to scan a batch of document chunks\n"
+            "Write in Chinese**.\n<candidate_slugs> <candidate_slugs> <candidate_slugs> <chunks> <chunks>\n"
+            "<candidate_slugs>entity/db</candidate_slugs>\n"
+            '<chunks><c id="c000">资料</c></chunks>\n'
+            "Now apply the instructions above to the chunks and output ONLY the JSON.")
+        self.assertEqual(self.wiki["adapt_wiki"](body), "citations")
+        self.assertEqual(json.loads(body["messages"][1]["content"]),
+                         dict(chunks='<c id="c000">资料</c>', candidates="entity/db"))
+
+    def test_preserve_evidence(self):
+        body = self.request()
+        self.assertEqual(self.wiki["adapt_wiki"](body), "extraction")
+        self.assertEqual(json.loads(body["messages"][1]["content"]),
+                         dict(document="原文 SQLite", previous_slugs="entity/sqlite"))
+        self.assertIn("核心主题", body["messages"][0]["content"])
+
+    def test_skip_unrelated_inputs(self):
+        for patch in ({"stream": True}, {"tools": [{"type":"function"}]},
+                      {"temperature": 0.8}, {"messages": [{"role":"user","content":"hello"}]}):
+            body = {**self.request(), **patch}
+            before = json.dumps(body)
+            self.assertIsNone(self.wiki["adapt_wiki"](body))
+            self.assertEqual(json.dumps(body), before)
+        for addition in ("<wiki_extraction_business_instructions>{}", "<document>{}"):
+            body = self.request()
+            body["messages"][0]["content"] += addition
+            self.assertIsNone(self.wiki["adapt_wiki"](body))
+
+    def test_strict_stream(self):
+        def events(model="local", reason="stop"):
+            item = dict(model=model, choices=[dict(index=0, finish_reason=reason,
+                                                   delta=dict(content="资料"))])
+            return [b"data: " + json.dumps(item).encode(), b"data: [DONE]"]
+        assemble = self.wiki["assemble"]
+        self.assertEqual(assemble(events(), "local")["choices"][0]["message"]["content"], "资料")
+        for batch in (events("other"), events(reason="length"), events()[:-1], [b"data: [DONE]"]):
+            with self.assertRaises(ValueError):
+                assemble(batch, "local")
+
+    def test_structured_text(self):
+        doc = dict(entities=[dict(details=["事实一", "事实二"], aliases="别称")], concepts=[])
+        msg = dict(content=json.dumps(doc))
+        self.wiki["normalize_extract"](dict(choices=[dict(message=msg)]))
+        row = json.loads(msg["content"])["entities"][0]
+        self.assertEqual(row["details"], "事实一 事实二")
+        self.assertEqual(row["aliases"], ["别称"])
+
+
 if __name__ == "__main__":
     unittest.main()
