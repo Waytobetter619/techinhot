@@ -165,3 +165,5 @@ worker 使用现有 `COLLECT_ENABLED=true` 开关。在同一环境提供有「�
 仅这两个已核验的来源可在原 RSS 地址启用 `config.publisherIndexes`。保留原信源 ID 和官方入口。每轮并行读取官方 RSS、Google News 站内检索和 Hacker News（Algolia）。官方 RSS 优先。仅有索引时，要求 Google News 的出版方及标题与唯一的原站直链匹配，按原站路径去重，保留所有匹配的 HN 讨论。在 `articles.raw.publisherEvidence` 查原文和索引证据。未解析的 Google 跳转只保留在本轮 `sources.cursor.publisherIndexes.pending`，不作为独立文章。投稿时间不代替发布时间，未取得正文时不生成正文。可关闭开关恢复普通 RSS。
 
 GitHub Releases 仅针对同仓库标签页提取完整发布说明，允许短正文。纯标签页通过完整 SHA 核对官方提交说明，明确标为提交说明。查 `articles.raw.githubRelease` 的 `kind`、`release` 和 `commit`。无法核验时不使用导航文本填充正文。
+
+已明确选择这两个源的个人全量信源包可查看双索引核验的「标题线索」。只展示原文链接、标题与发现时间，跳过撤回、人工干预和明确不相关的记录。线索不进入正式情报流、统计和日报。原文通过常规发布审核后沿用同一链接，停止展示单独的线索。

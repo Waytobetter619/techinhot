@@ -94,7 +94,30 @@ function watchHits(member:string,watch:string|null){
 }
 
 export async function stream(member:string,watch:string|null,offset:number,days=0) {
-  return sql`SELECT DISTINCT ON (observed,url,watch) * FROM (${watchHits(member,watch)}) h
+  // Index-only leads belong only in an opted-in full feed. Keep them outside watchHits
+  // so they cannot contribute to public listings, reports or the personal pulse.
+  return sql`SELECT DISTINCT ON (observed,url,watch) * FROM (
+    (${watchHits(member,watch)})
+    UNION ALL
+    SELECT b.id,b.name,p.url,'【标题线索】'||p.title,
+      'Google News 与 Hacker News 交叉定位，正文未确认。时间为发现时间，请查看原文。',
+      NULL::timestamptz,a.discovered_at,p.revision,s.name,'标题线索',ARRAY[]::text[]
+    FROM member_source_packs b JOIN sources s ON s.id=ANY(b.sources)
+    JOIN publications p ON p.source_id=s.id JOIN articles a ON a.id=p.article_id AND a.source_id=s.id
+    LEFT JOIN analyses an ON an.id=p.analysis_id
+    WHERE b.member_id=${member} AND (${watch}::uuid IS NULL OR b.id=${watch}) AND b.full_feed
+      AND s.enabled AND s.participation_mode='editorial' AND s.config->>'publisherIndexes'='true'
+      AND ((s.id='rss-the-next-platform' AND p.url LIKE 'https://www.nextplatform.com/%')
+        OR (s.id='rss-mit-news-ai' AND p.url LIKE 'https://news.mit.edu/%'))
+      AND p.visibility='public' AND NOT p.eligible AND NOT p.selected
+      AND a.processing_state='analyzed' AND a.body_status='unconfirmed' AND p.published_at IS NULL
+      AND coalesce(an.relevance,'unknown')='unknown' AND a.url=p.url
+      AND a.raw#>>'{publisherEvidence,original}'=p.url
+      AND a.raw#>>'{publisherEvidence,google,url}' LIKE 'https://news.google.com/rss/articles/%'
+      AND EXISTS (SELECT FROM jsonb_each(a.raw#>'{publisherEvidence,hn}') link
+          WHERE link.value->>'url' LIKE 'https://news.ycombinator.com/item?id=%')
+      AND NOT EXISTS (SELECT FROM editorial_overrides o WHERE o.article_id=a.id)
+    ) h
     WHERE ${days}=0 OR observed >= now()-${days}::int*interval '1 day'
     ORDER BY observed DESC,url,watch LIMIT 51 OFFSET ${offset}`;
 }

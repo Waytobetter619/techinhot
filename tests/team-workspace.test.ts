@@ -1014,3 +1014,25 @@ test("deep research isolates jobs, charges the caller, validates references and 
   assert.ok(!JSON.stringify(after).includes(real));
   assert.equal(remote.hits(),3);
 });
+
+test("verified URL leads are labeled only in the owning full pack and disappear on withdrawal", async()=>{
+  const a=await createTeam("线索甲",0),b=await createTeam("线索乙",0);
+  const source="rss-the-next-platform",id="index-only-next",title="Accelerator memory",url="https://www.nextplatform.com/2026/12/15/memory";
+  await sql`INSERT INTO sources(id,name,kind,config) VALUES (${source},'The Next Platform','rss','{"publisherIndexes":true}')`;
+  const evidence={original:url,google:{url:"https://news.google.com/rss/articles/example"},
+    hn:{"1":{url:"https://news.ycombinator.com/item?id=1"}}};
+  await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,processing_state,body_status,raw)
+    VALUES(${id},${source},${id},${url},${title},now(),now(),'analyzed','unconfirmed',${sql.json({publisherEvidence:evidence})})`;
+  await sql`INSERT INTO publications(article_id,title,source_id,channel,url,discovered_at,timeline_at,sort_at,eligible,selected,visible_after)
+    VALUES(${id},${title},${source},'news',${url},now(),now(),now(),false,false,now())`;
+  const draft={name:"算力观察",industry:null,terms:[],sources:[source],watches:[],articles:[]};
+  const pack=async(full_feed:boolean)=>(await req(a.headers,"/api/team/packs","POST",{...draft,full_feed})).json().id;
+  const full=await pack(true),normal=await pack(false);
+  const read=async(owner:typeof a,watch:string)=>(await req(owner.headers,"/api/team/stream?watch="+watch)).json().items;
+  const hits=await read(a,full);
+  assert.equal(hits.length,1);assert.match(hits[0].title,/标题线索/);
+  assert.equal(hits[0].url,url);assert.equal(hits[0].published,null);
+  assert.deepEqual(await read(a,normal),[]);assert.deepEqual(await read(b,full),[]);
+  await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${id}`;
+  assert.deepEqual(await read(a,full),[]);
+});
