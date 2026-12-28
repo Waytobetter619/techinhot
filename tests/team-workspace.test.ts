@@ -776,6 +776,38 @@ test("industry ledger honors embargo, edits without revision increments, and imm
   assert.equal((await structureIndustry())?.removed,1);
 });
 
+test("project ticker and event evidence respect visibility, actor and claim status",async t=>{
+  const a=await createTeam("项目聚合",0),key=randomUUID(),before=process.env.COLLECT_ENABLED;
+  process.env.COLLECT_ENABLED="true";
+  t.after(()=>{if(before===undefined)delete process.env.COLLECT_ENABLED;else process.env.COLLECT_ENABLED=before;});
+  const [story]=await sql`INSERT INTO stories(public_id,title,first_report_at,latest_at) VALUES(${key},${key},now(),now()) RETURNING id`;
+  const [fact]=await sql`INSERT INTO facts(public_id,story_id,title) VALUES(${key},${story!.id},${key}) RETURNING id`;
+  await sql`INSERT INTO sources(id,name,kind,config) VALUES(${key},'项目源','rss','{}')`;
+  for(let n=0;n<11;n++){
+    const id=key+n,url='https://github.com/example/'+(n===10?'second':'first')+'/releases/tag/'+(n?'trunk%2F'+n:'v1.2.3');
+    const title=(n===10?'宁德时代拟投资20亿元新建产线':'宁德时代投资20亿元新建产线')+' · '+n;
+    await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,published_at)
+      VALUES(${id},${key},${id},${url},${title},now(),now(),now())`;
+    await sql`INSERT INTO publications(article_id,title,source_id,channel,url,discovered_at,timeline_at,published_at,sort_at,eligible,selected,visible_after,fact_id)
+      VALUES(${id},${title},${key},'news',${url},now(),now(),now(),now(),true,true,now()-interval '1 second',${fact!.id})`;
+  }
+  const pulse=async()=> (await req({},"/api/site/pulse")).json().latest;
+  const rows=await pulse(),first=rows.find((r:{repo:string})=>r.repo==="example/first");
+  assert.equal(first.volume,10);assert.equal(first.updates.length,10);
+  assert.equal(first.updates.filter((r:{kind:string})=>r.kind==="数字版本标签").length,1);
+  assert.ok(rows.some((r:{repo:string})=>r.repo==="example/second"));
+  await structureIndustry();
+  const read=async()=> (await req(a.headers,"/api/team/industry?scope=public&q="+encodeURIComponent("宁德时代"))).json();
+  const ledger=await read();
+  assert.equal(ledger.summary.events,2);assert.equal(ledger.summary.mentions,11);
+  assert.deepEqual(ledger.events.map((r:{citations:unknown[]})=>r.citations.length).sort((a:number,b:number)=>a-b),[1,10]);
+  await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${key+'0'}`;
+  assert.equal((await read()).summary.mentions,10);
+  assert.equal((await pulse()).find((r:{repo:string})=>r.repo==="example/first").volume,9);
+  await sql`UPDATE publications SET visibility='withdrawn' WHERE source_id=${key}`;
+  await structureIndustry();
+});
+
 test("personal source packs gate recommendations, isolate members and deliver current evidence",async()=>{
   const a=await createTeam("专题甲",0),b=await createTeam("专题乙",0);
   const reader=await provision(a.id,"只读","reader");

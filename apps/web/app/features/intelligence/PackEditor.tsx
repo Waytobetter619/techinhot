@@ -235,11 +235,14 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
         choose(next);form.current?.scrollIntoView({block:"start"});
       }}/>
       <div className="th-row"><h2 className="th-grow">可选产业与信源</h2><Input aria-label="筛选产业" placeholder="筛选产业，可跳过" value={industry} onChange={e=>find(e.target.value)}/></div>
-      <div className="bp-presets">{matching.map(p=><section key={p.name} className="bp-template">
+      <div className="bp-presets">{matching.map(p=>{
+        const publisherIds=new Set(p.sources),active=sources.filter(s=>publisherIds.has(s.id)&&(s.listed_week??0)>0);
+        return <section key={p.name} className="bp-template">
         <h3>{p.name}</h3><p>{p.sources.length?p.sources.length+" 个信源全量":"无专属源 · 全池按词"} · {p.terms.length} 个主题词</p>
+        {p.sources.length>0&&<small>近 7 天有更新 {active.length} 个源 · 收录 {active.reduce((n,s)=>n+s.listed_week!,0)} 篇次</small>}
         <small>{p.terms.slice(0,3).join(" / ")||"全部动态"}</small>
         <div className="th-row"><Button disabled={busy||p.sources.length>200} variant="primary" onClick={()=>save({...p,full_feed:p.sources.length>0})}>{p.sources.length?"全量监测":"按词监测"}</Button><Button variant="text" onClick={()=>choose({...p,full_feed:p.sources.length>0})}>自定义</Button></div>
-      </section>)}</div>
+      </section>})}</div>
       {!matching.length&&<p>没有匹配的产业，可以输入自己的主题词或网址。</p>}
       <div className="bp-columns" ref={form}>
         <div className="th-stack ti-card ti-card--pad">

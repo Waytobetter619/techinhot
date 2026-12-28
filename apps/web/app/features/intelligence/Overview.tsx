@@ -13,7 +13,7 @@ type MiniEvent={record_key:string;event_key:string;actor:string|null;stage:strin
 type MiniLedger={summary:{entities:number;events:number;documents:number};entities:MiniEntity[];events:MiniEvent[]};
 type Props={hotEntries?:HotStripEntry[]|null;token?:string;watches?:Watch[];packs?:{id:string;name:string}[];onRefreshAll?:()=>void;children?:ReactNode};
 type Pulse={leads?:number;week:number;sources:number;hours:number[];topics:[string,number][];ranking:[string,number][];
-  latest:{title:string;url:string;observed:string;volume?:number;source?:string}[]};
+  latest:{title:string;url:string;observed:string;volume?:number;source?:string;repo?:string;kind?:string;updates?:{title:string;url:string;kind:string;observed:string}[]}[]};
 
 const HOUR=3600000,DAY=24*HOUR;
 const windows=[["all","全部"],["24h","24H"],["7d","7D"]] as const;
@@ -172,7 +172,9 @@ export function Overview({hotEntries,token,watches=[],packs=[],onRefreshAll,chil
   },[showHot,personal,hotEntries]);
   const focused=packs.some(p=>p.id===watch);
   const hot=!focused&&session&&ledger?.entities.length?ledger.entities.slice(0,6).map(e=>[e.name,e.documents] as [string,number]):pulse?.topics??[];
+  const [project,expand]=useState("");
   const tickerItems=pulse?.latest??[];
+  const expanded=project?tickerItems.find(c=>c.repo===project):undefined;
   const pending=items.length&&win==="all"&&tickerItems[0]&&new Date(tickerItems[0].observed).getTime()>when(items[0]);
   const visible=items;
   let lastDay="";
@@ -232,11 +234,17 @@ export function Overview({hotEntries,token,watches=[],packs=[],onRefreshAll,chil
       </div>
     </section>
 
-    {tickerItems.length>0&&<div className="th-ticker" aria-label="按来源汇总快讯">
+    {tickerItems.length>0&&<div className="th-ticker" aria-label="按来源和项目汇总快讯">
       <span className="th-ticker__badge"><Icon name="sparkle"/>快讯</span>
       <div className="th-ticker__viewport">
         <div className="th-ticker__track" style={{animationPlayState:live?undefined:"paused"}}>
-          {[...tickerItems,...tickerItems].map((c,idx)=><a key={c.url+"-"+idx} className="th-ticker__item" href={c.url} target="_blank" rel="noreferrer">
+          {[...tickerItems,...tickerItems].map((c,idx)=>c.repo&&c.updates?.length?
+            <button type="button" key={c.url+"-"+idx} aria-expanded={expanded?.repo===c.repo}
+              tabIndex={idx>=tickerItems.length?-1:0} className="th-ticker__item"
+              onClick={()=>expand(project===c.repo?"":c.repo!)}>
+              <time>{clock(new Date(c.observed).getTime())}</time>
+              <span>{c.repo} · 近七日 {c.volume} 条</span><b>{c.kind} {expanded?.repo===c.repo?"−":"+"}</b>
+            </button>:<a key={c.url+"-"+idx} className="th-ticker__item" href={c.url} target="_blank" rel="noreferrer">
             <time>{clock(new Date(c.observed).getTime())}</time>
             <span>{c.title}{c.volume&&c.volume>1?" · "+c.source+" 近七日 "+c.volume+" 篇":""}</span>
           </a>)}
@@ -244,6 +252,15 @@ export function Overview({hotEntries,token,watches=[],packs=[],onRefreshAll,chil
       </div>
     </div>}
 
+    {expanded?.updates&&<section className="ti-card th-panel">
+      <header className="th-panel__head"><h2>{expanded.repo} · 最近 {expanded.updates.length} 条</h2>
+        <Button variant="text" onClick={()=>expand("")}>收起</Button></header>
+      {expanded.updates.map(u=><div className="th-row" key={u.url}>
+        <time className="ti-muted">{new Date(u.observed).toLocaleString("zh-CN")}</time>
+        <span className="ti-tag">{u.kind}</span>
+        <a className="ti-link" href={u.url} target="_blank" rel="noreferrer">{u.title} ↗</a>
+      </div>)}
+    </section>}
     <div className="th-dash">
       {!personal?<div className="min-w-0">{children}</div>:<section className="ti-card th-panel th-stream-card">
         <header className="th-panel__head">

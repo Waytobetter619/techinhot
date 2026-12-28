@@ -6,6 +6,8 @@ import { listedCondition } from "./scope.ts";
 // Pool membership never discloses adapter configuration, unpublished titles or private URLs.
 export function pool(admin = false) {
   return sql`SELECT s.id,s.name,s.enabled,s.participation_mode,s.kind,s.last_ok_at,s.health,s.interval_minutes,
+      (SELECT count(DISTINCT p.url)::int FROM publications p WHERE p.source_id=s.id
+        AND p.timeline_at>now()-interval '7 days' AND p.timeline_at<=now() AND ${listedCondition(new Date())}) AS listed_week,
       coalesce(l.industries,'{}') AS industries,coalesce(l.topics,s.tags) AS topics
     FROM sources s LEFT JOIN pool_labels l ON l.source_id=s.id
     WHERE ${admin} OR (s.enabled AND s.participation_mode='editorial')
@@ -164,9 +166,17 @@ export async function monitorPulse(personal?:{member:string;watch:string|null}){
     ), hourly AS (
       SELECT 23-floor(extract(epoch FROM now()-observed)/3600)::int AS bucket,count(*)::int AS n
       FROM recent WHERE observed>now()-interval '24 hours' GROUP BY 1
+    ), labeled AS (
+      SELECT *,lower(substring(url FROM '(?i)^https?://github[.]com/([a-z0-9-]+/[a-z0-9_.-]+)/(?:releases|commit|commits)/')) AS repo
+      FROM recent
+    ), classified AS (
+      SELECT *,CASE WHEN repo IS NULL THEN NULL
+        WHEN url ~* '/releases/tag/v?[0-9]+[.][0-9]+([.][0-9]+)?([?#].*)?$' THEN '数字版本标签'
+        WHEN url ~* '/(commits?/|releases/tag/(trunk|nightly|main)(/|%2f|-))' THEN '开发提交'
+        ELSE '其他发布' END AS kind FROM labeled
     ), ranked AS (
-      SELECT *,row_number() OVER(PARTITION BY source ORDER BY observed DESC,url) AS pos,
-        count(*) OVER(PARTITION BY source) AS volume FROM recent
+      SELECT *,row_number() OVER(PARTITION BY repo,CASE WHEN repo IS NULL THEN source END ORDER BY observed DESC,url) AS pos,
+        count(*) OVER(PARTITION BY repo,CASE WHEN repo IS NULL THEN source END) AS volume FROM classified
     ) SELECT ${personal?sql`(SELECT count(distinct url)::int FROM (${leads(personal.member,personal.watch)}) l WHERE observed>now()-interval '7 days')`:sql`0`} AS leads,
       count(*)::int AS week,count(distinct source)::int AS sources,
       (SELECT array_agg(coalesce(n,0) ORDER BY i) FROM generate_series(0,23) i LEFT JOIN hourly ON i=bucket) AS hours,
@@ -176,7 +186,11 @@ export async function monitorPulse(personal?:{member:string;watch:string|null}){
         SELECT tag,count(distinct url)::int n FROM recent CROSS JOIN LATERAL unnest(tags) tag
         WHERE tag<>'' AND tag !~ '^[a-zA-Z_]+:' GROUP BY tag ORDER BY n DESC,tag LIMIT 6) r),'[]') AS topics,
       coalesce((SELECT json_agg(r) FROM (
-        SELECT title,url,observed,source,volume FROM ranked WHERE pos=1 ORDER BY observed DESC,url LIMIT 10) r),'[]') AS latest
+        SELECT title,url,observed,source,volume,repo,kind,
+          CASE WHEN repo IS NOT NULL THEN
+            (SELECT json_agg(json_build_object('title',x.title,'url',x.url,'kind',x.kind,'observed',x.observed)
+              ORDER BY x.pos) FROM ranked x WHERE x.repo=t.repo AND x.pos<=10) END AS updates
+        FROM ranked t WHERE pos=1 ORDER BY observed DESC,url LIMIT 10) r),'[]') AS latest
       FROM recent`;
   return pulse;
 }

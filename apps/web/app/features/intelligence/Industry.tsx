@@ -9,8 +9,9 @@ type Event={record_key:string;event_key:string;actor:string|null;stage:string;ca
   confidence:string;quote:string;evidence_field:string;amount:number|null;currency:string|null;
   capacity:number|null;capacity_unit:string|null;time_expression:string|null;
   details:{trigger:string;place:string|null;metric:string|null;round:string|null;amount_text:string|null;capacity_text:string|null;modifier:string|null;partners:string[]};
+  citations:{title:string;source:string;url:string;published_at:string|null;revision:number;quote:string}[];
   related:{key:string;name:string;kind:string}[]};
-type Ledger={summary:{entities:number;events:number;documents:number};entities:Entity[];events:Event[]};
+type Ledger={summary:{entities:number;events:number;mentions:number;documents:number};entities:Entity[];events:Event[]};
 const empty={q:"",scope:"all",kind:"",category:"",status:""};
 const lists={
   scope:["全部来源","公开资讯","个人监测"],
@@ -54,9 +55,9 @@ export function Industry({token,pack}:{token:string;pack?:string}){
         <Button variant={!entities?"primary":"secondary"} onClick={()=>{page(0);toggle(false);}}>事件线索 {data?.summary.events}</Button>
         <Button variant={entities?"primary":"secondary"} onClick={()=>{page(0);toggle(true);}}>实体名录 {data?.summary.entities}</Button>
         <Button variant="text" onClick={()=>change(empty)}>清空筛选</Button>
-        {data&&<span className="ti-muted">涉及 {data.summary.documents} 篇资料</span>}
+        {data&&<span className="ti-muted">{data.summary.documents} 篇资料 · {data.summary.mentions} 条原文提及</span>}
       </div>
-      <p className="ti-muted">按报道计数，金额不可直接相加。</p>
+      <p className="ti-muted">线索按同一事实、主体和状态归并，金额不可直接相加。</p>
     </section>
     {error?<p role="alert">{error}</p>:!data?<p aria-busy="true">正在查询台账…</p>:!total?
       <p className="th-hint">当前条件下没有匹配项。新资料将在下一轮处理后显示。</p>:entities?
@@ -81,6 +82,14 @@ export function Industry({token,pack}:{token:string;pack?:string}){
         <div className="th-row">{e.related.map(i=><button key={i.key} className="ti-chip" onClick={()=>change({q:i.name,kind:i.kind})}>
           {e.details.partners.includes(i.key)?"合作方线索":i.kind} · {i.name}</button>)}</div>
         <a className="ti-link" href={e.url} target="_blank" rel="noreferrer">{e.title} ↗</a>
+        {e.citations?.length>1&&<details>
+          <summary>同一线索的其他报道（{e.citations.length-1}）</summary>
+          {e.citations.slice(1).map((ref,index)=><div key={index} className="th-hint">
+            <a className="ti-link" target="_blank" rel="noreferrer" href={ref.url}>{ref.title} ↗</a>
+            <p>{ref.source} · {ref.published_at?stamp(ref.published_at):"发布日期未知"} · 版本 {ref.revision}</p>
+            <p>{ref.quote}</p>
+          </div>)}
+        </details>}
       </Card>)}
     {data&&total>25&&<div className="th-row"><Button disabled={!offset} onClick={()=>page(offset-25)}>上一页</Button>
       <span>{offset+1} – {Math.min(total,offset+25)} / {total}</span>

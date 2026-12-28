@@ -74,22 +74,40 @@ export async function industryLedger(member:string,f:z.infer<typeof industryQuer
   return sql.begin(async tx=>{
     await tx`SET LOCAL jit=off`;
     await tx`SET LOCAL enable_nestloop=off`;
-    const [result]=await tx`${visible}, entity_page AS (
+    const [result]=await tx`${visible}, evidence AS (
+    -- Only cluster reports already assigned to one fact. Keep conflicting claims,
+    -- missing actors and private evidence separate, even for the same headline.
+    SELECT e.*,v.observed,
+      CASE WHEN p.fact_id IS NOT NULL AND e.actor_key IS NOT NULL
+        THEN 'fact:'||p.fact_id::text ELSE 'record:'||e.record_key||':'||e.event_key END AS anchor,
+      json_build_object('url',v.url,'title',v.title,'source',v.source,'quote',e.quote,
+        'revision',v.revision,'published_at',v.published_at) AS citation
+    FROM events e JOIN visible v USING(record_key) LEFT JOIN publications p ON p.article_id=v.article_id
+  ), grouped AS (
+    SELECT record_key,event_key,observed,row_number() OVER evidence_group AS pos,
+      json_agg(citation) OVER evidence_group AS citations
+    FROM evidence WINDOW evidence_group AS (
+      PARTITION BY anchor,actor_key,stage,category,status,time_expression,amount,currency,capacity,capacity_unit,
+        details->>'round',details->>'modifier',details->>'place'
+      ORDER BY observed DESC,record_key,event_key ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+  ), page_keys AS (
+    SELECT * FROM grouped WHERE pos=1 ORDER BY observed DESC,record_key,event_key LIMIT 25 OFFSET ${f.offset}
+  ), entity_page AS (
     SELECT c.entity_key,min(c.name) AS name,min(c.kind) AS kind,
       count(DISTINCT c.record_key) AS documents,array_agg(DISTINCT alias ORDER BY alias) AS aliases,
       (array_agg(v.url ORDER BY v.observed DESC,v.record_key))[1] AS url
     FROM catalog c JOIN visible v USING(record_key) CROSS JOIN LATERAL unnest(c.aliases) AS alias
     GROUP BY c.entity_key ORDER BY documents DESC,c.entity_key LIMIT 25 OFFSET ${f.offset}
   ), event_page AS (
-    SELECT e.*,v.title,v.source,v.url,v.published_at,v.processed_at,v.revision,v.watch_id IS NOT NULL AS personal,
+    SELECT e.*,g.citations,v.title,v.source,v.url,v.published_at,v.processed_at,v.revision,v.watch_id IS NOT NULL AS personal,
       actor.name AS actor,(SELECT jsonb_agg(jsonb_build_object('key',i.entity_key,'kind',i.kind,'name',i.name)
         ORDER BY i.kind,i.name) FROM industry_entities i WHERE i.record_key=e.record_key
           AND i.entity_key=ANY(e.entity_keys)) AS related
-    FROM events e JOIN visible v USING(record_key)
+    FROM page_keys g JOIN events e USING(record_key,event_key) JOIN visible v USING(record_key)
     LEFT JOIN industry_entities actor ON actor.record_key=e.record_key AND actor.entity_key=e.actor_key
-    ORDER BY v.observed DESC,e.record_key,e.event_key LIMIT 25 OFFSET ${f.offset}
+    ORDER BY v.observed DESC,e.record_key,e.event_key
   )
-  SELECT json_build_object('entities',count(DISTINCT entity_key),'events',(SELECT count(*) FROM events),
+  SELECT json_build_object('entities',count(DISTINCT entity_key),'events',(SELECT count(*) FROM grouped WHERE pos=1),'mentions',(SELECT count(*) FROM events),
     'documents',count(DISTINCT record_key)) AS summary,
     coalesce((SELECT json_agg(r) FROM entity_page r),'[]') AS entities,
     coalesce((SELECT json_agg(r) FROM event_page r),'[]') AS events FROM catalog`;

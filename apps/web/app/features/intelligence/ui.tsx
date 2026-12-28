@@ -19,7 +19,7 @@ export function Card({title,children}:{title:string;children:ReactNode}) {
 export function stamp(t?:string|null) {
   return t ? new Date(t).toLocaleString("zh-CN",{year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}) : "暂无记录";
 }
-export type Source={id:string;name:string;industries:string[];topics:string[];kind:string;enabled:boolean;health:string;participation_mode:string;interval_minutes:number;last_ok_at:string|null};
+export type Source={listed_week?:number;id:string;name:string;industries:string[];topics:string[];kind:string;enabled:boolean;health:string;participation_mode:string;interval_minutes:number;last_ok_at:string|null};
 export function Tags({values}:{values:string[]}) {
   return <div className="th-row">{[...new Set(values)].map(v=><span className="ti-tag ti-tag--brand" key={v}>{v}</span>)}</div>;
 }
