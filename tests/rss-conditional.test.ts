@@ -84,3 +84,33 @@ test('Last-Modified works without ETag and changing redirect targets cannot acce
   assert.equal(requests.at(-1)!.path, '/new.xml');
   assert.equal(requests.at(-1)!.etag, undefined);
 });
+
+import { publisherIndexes } from "../packages/backend/src/sources/publisher-indexes.ts";
+
+test("publisher URLs deduplicate across indexes and feed without publishing ambiguous redirects", async () => {
+  const source = {id:"rss-mit-news-ai",config:{feedUrl:"https://news.mit.edu/rss/topic/artificial-intelligence2"}};
+  const title = "AI for faster data analysis";
+  const url = "https://news.mit.edu/2026/faster-ai";
+  const item = (name:string) => '<item><source url="https://news.mit.edu">MIT News</source><title>'+name+
+    ' - MIT News</title><pubDate>'+new Date().toUTCString()+'</pubDate><link>https://news.google.com/rss/articles/id</link></item>';
+  const xml = "<rss><channel>"+item(title)+item("Another AI discovery")+"</channel></rss>";
+  const hits = [url+"/?utm_source=hn",url+"#comments",url.replace(".edu/",".edu.invalid/")];
+  const read = async (u:string) => {
+    const text = u.startsWith("https://news.google.com/") ? xml : JSON.stringify({hits:hits.map((url,i) =>
+      ({url,title,objectID:String(i+1),created_at:new Date().toISOString()}))});
+    return {status:200,url:u,headers:new Headers(),truncated:false,body:Buffer.from(text),text:()=>text};
+  };
+  const down = async ():Promise<never> => { throw new Error("unavailable"); };
+  const result = await publisherIndexes(source,down,read);
+  assert.deepEqual(result.candidates.map(c=>c.url),[url]);
+  assert.equal(result.candidates[0]?.bodyStatus,"unconfirmed");
+  assert.equal(result.candidates[0]?.publishedAt,undefined);
+  assert.equal(result.state.pending.length,1);
+  assert.equal(result.state.matched,1);
+  const primary = async () => [{url,title:"Original publisher title"}];
+  assert.equal((await publisherIndexes(source,primary,read)).candidates[0]?.title,"Original publisher title");
+  assert.equal((await publisherIndexes(source,primary,down)).candidates.length,1);
+  hits.push(url+"-different");
+  await assert.rejects(publisherIndexes(source,down,read),/No verified/);
+  await assert.rejects(publisherIndexes({...source,id:"other"},primary,read),/approved feed/);
+});

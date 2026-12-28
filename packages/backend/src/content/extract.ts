@@ -1,5 +1,6 @@
 // Article body extraction: readable text from the article page, or "unconfirmed" — never a wrong body.
 // Jina Reader is the budgeted fallback for pages that only render in a browser.
+import { releaseRepo, releaseBody } from "./github-release.ts";
 import { Readability } from "@mozilla/readability";
 import type { parseHTML } from "linkedom";
 import { sql } from "../db.ts";
@@ -523,7 +524,10 @@ export async function extractArticleBody(articleId: string): Promise<"ok" | "unc
     FROM articles a JOIN sources s ON s.id = a.source_id WHERE a.id = ${articleId}`;
   if (!a || a.body_status === "ok") return "skipped";
   if (a.x_post?.tweetId) return extractXArticle(a.id, a.x_post.tweetId, a.revision);
-  const got = await extractFromUrl(a.url, `article:${a.id}`, pageRules(a.config));
+  const github = releaseRepo(a.url, a.config.feedUrl);
+  const got: (ExtractedBody & { evidence?: object }) | null = github
+    ? await releaseBody(a.url, a.config.feedUrl)
+    : await extractFromUrl(a.url, `article:${a.id}`, pageRules(a.config));
   if (!got) {
     return markUnconfirmed(articleId, a.revision);
   }
@@ -533,6 +537,8 @@ export async function extractArticleBody(articleId: string): Promise<"ok" | "unc
       SELECT title, excerpt, content_hash, media FROM articles
       WHERE id = ${articleId} AND revision = ${a.revision} AND body_status <> 'ok' FOR UPDATE`;
     if (!row) return "skipped";
+    if (got.evidence) await tx`UPDATE articles SET raw=coalesce(raw,'{}'::jsonb) ||
+      jsonb_build_object('githubRelease',${tx.json(got.evidence as never)}::jsonb) WHERE id=${articleId}`;
     const time = a.config.detail?.publishedAtAuthoritative === true ? null : await fillPublicationTime(tx, articleId, got.publishedAt, undefined, got.publicationTime);
     const hash = contentHash({ title: row.title, bodyText: got.text, excerpt: row.excerpt });
     if (!time && hash === row.content_hash) {

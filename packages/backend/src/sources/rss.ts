@@ -1,4 +1,5 @@
 // RSS 2.0 / Atom / RDF feeds.
+import { publisherIndexes, type IndexState } from "./publisher-indexes.ts";
 import { readPublicationDate } from "./dates.ts";
 import { XMLParser } from "fast-xml-parser";
 import { languageHeaders, requireOk } from "../lib/http-fetch.ts";
@@ -143,9 +144,18 @@ export interface RssRead {
   validator: RssValidator;
   notModified: boolean;
   newsUnavailable?: boolean;
+  indexes?: IndexState;
 }
 
 export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}, read = fetchListing): Promise<RssRead> {
+  if (source.config.publisherIndexes === true) {
+    // The publisher may return 304 while an index contains new stories. Re-read the
+    // primary listing too so a title can be resolved even on an otherwise quiet day.
+    const { candidates, state } = await publisherIndexes(source,
+      async () => (await readFeed(source, { force: true }, read)).candidates, read);
+    return { candidates, indexes: state, notModified: false,
+      validator: { configHash: sha256(stableJson(source.config)), responseUrl: source.config.feedUrl, etag: null, lastModified: null } };
+  }
   if (source.id !== "rss-latent-space" || !/^https:\/\/(www\.)?latent\.space\/(feed\/?|feeds\/all\.xml)$/.test(source.config.feedUrl)) {
     return readFeed(source, opts, read);
   }

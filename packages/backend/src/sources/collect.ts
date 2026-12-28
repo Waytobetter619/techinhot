@@ -256,8 +256,12 @@ async function store(sourceId: string, candidates: CollectionCandidate[], backfi
   let created = 0;
   let revised = 0;
   for (const c of candidates) {
+    const evidence = (c.raw as { publisherEvidence?: {feed?:string} } | undefined)?.publisherEvidence;
     const material = { ...c, sourceId, via: "fetch" as const, backfill };
     let res;
+    // Corroborating indexes must never replace an existing publisher's wording.
+    const known = evidence && !evidence.feed ? rss?.get(c.identityKey!) : undefined;
+    if (known) material.title = known.title;
     try { res = await upsertMaterial(material); }
     catch (error) {
       if (!(error instanceof PresentationMismatch)) throw error;
@@ -268,7 +272,15 @@ async function store(sourceId: string, candidates: CollectionCandidate[], backfi
     // A successful page with no matching field is complete too. Otherwise an undated article at
     // the front of a listing would consume the detail budget forever and strand the remaining ones.
     // A feed may correct the links without changing the title or the displayed text.
-    if (rss && !res.created && sourceId !== "rss-latent-space" && c.raw) {
+    if (evidence && !res.created) {
+      const update = sql.json(evidence as never);
+      // Keep past links even when a channel is unavailable or its rolling window expires.
+      await sql`UPDATE articles SET raw=jsonb_set(coalesce(raw,'{}'::jsonb),'{publisherEvidence}',
+        coalesce(raw->'publisherEvidence','{}'::jsonb) || ${update}::jsonb ||
+        jsonb_build_object('hn',coalesce(raw#>'{publisherEvidence,hn}','{}'::jsonb) || coalesce(${update}::jsonb->'hn','{}'::jsonb)))
+        WHERE id=${res.articleId} AND NOT coalesce(raw->'publisherEvidence','{}'::jsonb) @> ${update}::jsonb`;
+    }
+    if (rss && !res.created && (!evidence || evidence.feed) && sourceId !== "rss-latent-space" && c.raw) {
       const refs = (c.raw as {citations?: unknown}).citations;
       if (refs) await sql`UPDATE articles SET raw=jsonb_set(coalesce(raw,'{}'::jsonb),'{citations}',${sql.json(refs as never)})
         WHERE id=${res.articleId} AND source_id=${sourceId} AND raw->'citations' IS DISTINCT FROM ${sql.json(refs as never)}`;
@@ -355,6 +367,11 @@ export async function collectSource(sourceId: string, opts: { force?: boolean; x
       else delete nextCursor.rss;
       if (rss.notModified) detail = { notModified: true, httpStatus: 304 };
       if (rss.newsUnavailable) detail = { ...detail, newsUnavailable: true };
+      if (rss.indexes) {
+        const { pending, ...channels } = rss.indexes;
+        nextCursor.publisherIndexes = rss.indexes;
+        detail = { ...detail, ...channels, unresolved: pending.length };
+      } else delete nextCursor.publisherIndexes;
     }
     else if (source.kind === "web_list") candidates = await fetchWebList(source);
     else if (source.kind === "json_list") candidates = await fetchJsonList(source);

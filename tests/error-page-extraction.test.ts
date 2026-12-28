@@ -134,3 +134,27 @@ test("the sign-in paths common sites use are sign-in paths; pages that only carr
   for (const path of ["/authorized-retailer", "/authors", "/sso-products", "/login.company"]) assert.equal(isSignInUrl(`https://x.com${path}`), false, path);
   assert.equal(isSignInRedirect("https://x.com/users/sign_in", "https://x.com/users/sign_in/"), false);
 });
+
+import { releaseBody } from "../packages/backend/src/content/github-release.ts";
+
+test("same-repository release notes and pinned tag messages are distinct evidence", async () => {
+  const feed = "https://github.com/org/code/releases.atom";
+  const url = "https://github.com/org/code/releases/tag/v1";
+  const sha = "a".repeat(40);
+  const reply = (url: string, text: string) => ({ status: 200, url, truncated: false,
+    headers: new Headers({"content-type":"text/html"}), body: Buffer.from(text), text: () => text });
+  const html = '<div class="Box-body"><div data-test-selector="body-content"><p>Fixed parsing.</p></div></div>';
+  const notes = await releaseBody(url, feed, async u => reply(u,html));
+  assert.equal(notes?.text, "Fixed parsing.");
+  assert.equal(notes?.evidence.kind, "release-notes");
+  assert.equal(await releaseBody(url,feed.replace("org","other"),async () => assert.fail()), null);
+  const tag = '<div class="release-main-section"><div class="release-header">tagged this<a href="/org/code/commit/'+sha+'">ref</a></div></div>';
+  const read = (hash: string) => async (u: string) => reply(u,u===url ? tag :
+    JSON.stringify({sha:hash, commit:{message:"Actual commit details"}}));
+  const result = await releaseBody(url,feed,read(sha));
+  assert.equal(result?.evidence.kind,"tag-commit");
+  assert.equal(result?.evidence.commit,"https://github.com/org/code/commit/"+sha);
+  assert.match(result!.text,/Actual commit details/);
+  assert.equal(await releaseBody(url,feed,read("b".repeat(40))),null);
+  assert.equal(await releaseBody(url,feed,async u => reply(u,tag.replace("/org/","/other/"))),null);
+});
