@@ -24,7 +24,7 @@ import { proactive,recommendPack } from "@aihot/backend/teams/recommendations";
 import { approveSearch,prepareReview,searchQuery } from "@aihot/backend/teams/search-review";
 import { connectors } from "@aihot/backend/teams/discovery";
 import { follow, confirm, watches, saveNote, type Investigation, type Preview } from "@aihot/backend/teams/monitors";
-import { packBrief,trialPack, sourceReport, pool, publicStream, stream, monitorPulse } from "@aihot/backend/publication/monitor";
+import { packBrief,savePackNote,trialPack, sourceReport, pool, publicStream, stream, monitorPulse } from "@aihot/backend/publication/monitor";
 import { sendProblem } from "../http/respond.ts";
 import { adminHandler } from "./admin-auth.ts";
 
@@ -132,6 +132,10 @@ export function registerTeams(app:FastifyInstance) {
     const {pack,day}=z.object({pack:z.uuid(),day:z.iso.date().optional()}).parse(req.query);
     return packBrief(m.id,pack,day);
   }));
+  app.post("/api/team/packs/:id/notes",teamRoute((m,req)=>savePackNote(m.id,uuid(req),z.object({
+    day:z.iso.date(),packVersion:z.number().int().positive(),version:z.number().int().nonnegative(),
+    body:z.string().trim().min(1).max(12000),citations:z.array(z.string().regex(/^[a-f0-9]{32}$/)).max(50)
+  }).strict().parse(req.body))));
   app.post("/api/team/packs/preview",teamRoute((m,req)=>trialPack(m.id,packInput.parse(req.body))));
   app.post("/api/team/packs/recommend",teamRoute((m,req)=>{
     const {terms}=z.object({terms:z.array(searchQuery).min(1).max(30)}).strict().parse(req.body);

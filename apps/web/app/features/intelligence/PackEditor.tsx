@@ -72,7 +72,7 @@ function Recommendations({terms,token,selected,add}:{terms:string[];token:string
       <Button icon="sparkle" variant="primary" disabled={busy||!terms.length||terms.join("、").length>120} onClick={()=>rank(true)}>AI 推荐信源</Button>
       <Button disabled={busy||!terms.length||terms.length>24} onClick={()=>rank(false)}>仅按历史匹配</Button>
     </div>
-    <p className="ti-muted">AI 会将主题词发给团队模型辅助扩词，最多 120 字。推荐不会启动采集。</p>
+    <p className="ti-muted">主题词发给团队模型，仅推荐，不采集。{terms.join("、").length}/120</p>
     <details><summary>分数怎么算？</summary><p className="ti-muted">近 90 天每个来源最多 100 篇公开资讯，按网址去重。匹配度为标题、摘要或标签命中任一词的篇数占比。关联度为含相关实体的篇数占有实体记录的篇数比例。实体名或别名直接匹配，或至少在两篇命中文章中出现且命中率达到一半。综合分按 65% 匹配度和 35% 关联度加权，再乘以篇数 ÷（篇数 + 3）。缺少实体记录时仅用匹配度，只有标签时不打分。扩展词只用于推荐。</p></details>
     {(busy||message)&&<div role="status">{busy?"正在核对发文与实体…":message}</div>}
     {!!extra.length&&<p>扩展词 · {extra.join("、")}</p>}
@@ -124,7 +124,7 @@ function ReviewDialog({batch,token,close,save}:{batch:ReviewBatch;token:string;c
   return <dialog className="bp-review" ref={dialog} onCancel={close} aria-label="保存前核验">
     <div className="th-stack">
       <h2>核验「{batch.draft.name}」里的推荐来源</h2>
-      <p>以下来源曾被推荐。请逐项核对发布方和内容，核验本身不会启用监测。</p>
+      <p>核对发布方和内容后，仍需确认启用。</p>
       {queue.map(c=><section key={c.id} className="bp-result">
         <h3>{c.name} · {c.decision==="rejected"?"曾搁置":"待核验"}</h3>
         <p>{c.topic} · {c.reason}</p>
@@ -147,6 +147,7 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
   type Example={title:string;url:string};
   const [trial,preview]=useState<{key:string;hits:number;total:number;excluded:Example[]|null;examples:Example[]|null}>();
   const [prior,remember]=useState<{draft:Draft;editing?:Pack}>();
+  const [url,enter]=useState("");
   const [target,pick]=useState("");
   const [batch,reviewBatch]=useState<ReviewBatch>();
   const [news,load]=useState<News>(),[industry,find]=useState("");
@@ -195,7 +196,7 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
     finally{lock(false);}
   }
   async function remove(p:Pack){
-    if(!window.confirm("删除「"+p.name+"」？独立关注的信源、采集历史和其他包会保留。"))return;
+    if(!window.confirm("删除「"+p.name+"」？包内研判笔记将一并删除，独立关注和其他包会保留。"))return;
     lock(true);fail("");
     try{await request(token,"/packs/"+p.id,"DELETE",{version:p.version});if(p.id===editing?.id)choose(empty());await refresh();}
     catch(e){fail((e as Error).message);}finally{lock(false);}
@@ -220,7 +221,6 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
           <Button disabled={busy} onClick={()=>insert("sources",news.source_id)}>持续跟踪 · {news.source}</Button></>:
           <Button disabled={busy} variant="primary" onClick={()=>insert("terms",topic)}>加入这个主题</Button>}
       </div>
-      <p className="ti-muted">收录新闻只保留这一篇，跟踪发布方会持续接收新内容。也可在下方自定义配置。</p>
     </section>}
     {error&&<p role="alert">{error}</p>}
     {library.items.length>0&&<div className="bp-library">{library.items.map(p=><div className="th-row" key={p.id}>
@@ -229,7 +229,8 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
       {editor&&<><Button variant="text" onClick={()=>choose(p,p)}>编辑</Button><Button variant="ghost" onClick={()=>remove(p)} disabled={busy}>删除</Button></>}
     </div>)}</div>}
     {!editor?<p>当前为只读账号，可查看监测结果。配置信源包需要编辑权限。</p>:<>
-      <QuestionDiscovery token={token} apply={next=>{
+      <QuestionDiscovery token={token} address={s=>{enter(s);select("url");form.current?.scrollIntoView({block:"start"});}}
+        keyword={s=>{text(unique([...words,s]).join("、"));change({name:draft.name||s,full_feed:false});form.current?.scrollIntoView({block:"start"});}} apply={next=>{
         if((editing||draft.name||terms||count||draft.articles.length)&&!window.confirm("用问题生成的新草稿替换当前编辑内容？已保存的包不会改变。"))return;
         choose(next);form.current?.scrollIntoView({block:"start"});
       }}/>
@@ -257,7 +258,7 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
           {!!count&&!!words.length&&<label className="th-option"><input type="checkbox" checked={draft.full_feed} onChange={e=>change({full_feed:e.target.checked})}/>接收所选来源全部动态，主题词仅用于推荐</label>}
           <Recommendations key={words.join("、")} token={token} terms={words} selected={draft.sources} add={id=>toggle("sources",id)}/>
           <div className="th-row">{(["pool","saved","url"] as const).map((k,i)=><button key={k} type="button" className="ti-chip" aria-pressed={mode===k} onClick={()=>select(k)}>{["公共信源池","已关注信源","添加网址"][i]}</button>)}</div>
-          {mode==="url"?<Discover token={token} onlyAddress catalogue={catalogue} following={new Set()} editor onDone={async id=>{
+          {mode==="url"?<Discover key={url} initialQuery={url} token={token} onlyAddress catalogue={catalogue} following={new Set()} editor onDone={async id=>{
             await refresh();if(id)change({watches:unique([...draft.watches,id])});select("saved");
           }}/>:mode==="saved"?<div className="bp-sources">{personal.length?personal.map(w=><label key={w.id}><input type="checkbox" checked={draft.watches.includes(w.id)} onChange={()=>toggle("watches",w.id)}/>{w.name}</label>):"暂无已关注信源，可先添加网址。"}</div>:<>
             <Input aria-label="筛选公共信源" placeholder="搜索信源、产业或标签" value={filter} onChange={e=>search(e.target.value)}/>
@@ -295,7 +296,7 @@ type Plan={name:string;industry:string|null;entities:string[];keywords:string[];
   leads:{name:string;reason:string;query:string}[]};
 const questions=["英伟达 GPU 出口限制有哪些新变化？","OpenAI 最近发布了哪些模型？","机器人灵巧手有哪些量产进展？"];
 
-function QuestionDiscovery({token,apply}:{token:string;apply:(draft:Draft)=>void}){
+function QuestionDiscovery({token,apply,address,keyword}:{token:string;address:(s:string)=>void;keyword:(s:string)=>void;apply:(draft:Draft)=>void}){
   const [query,ask]=useState(""),[job,queue]=useState(""),[busy,lock]=useState(false),[message,show]=useState("");
   const [plan,parse]=useState<Plan>(),[terms,edit]=useState(""),[picks,set]=useState<Pick[]>([]),[selected,select]=useState<string[]>([]);
   const words=split(terms);
@@ -338,16 +339,18 @@ function QuestionDiscovery({token,apply}:{token:string;apply:(draft:Draft)=>void
     finally{lock(false);}
   }
   function change(value:string){ask(value);parse(undefined);set([]);show("");select([]);}
+  const value=query.trim(),isAddress=/^https?:\/\//i.test(value);
   return <section className="bp-capture th-stack" aria-label="按问题挖掘信源">
     <h2>你想持续了解什么？</h2>
-    <Input aria-label="研究问题" placeholder="用一句话描述你想跟踪的问题，不必先选产业" maxLength={300} disabled={busy}
+    <Input aria-label="研究问题" placeholder="输入问题、主题词或公开信源网址" maxLength={300} disabled={busy}
       value={query} onChange={e=>change(e.target.value)}/>
-    <div className="th-row">{questions.map(q=><button className="ti-chip" key={q} disabled={busy} onClick={()=>change(q)}>{q}</button>)}</div>
-    <div className="th-row">
+    <details><summary>问题示例</summary><div className="th-row">{questions.map(q=><button className="ti-chip" key={q} disabled={busy} onClick={()=>change(q)}>{q}</button>)}</div></details>
+    {isAddress?<Button variant="primary" onClick={()=>address(value)}>核对网址并准备试采</Button>:<div className="th-row">
+      {value.length>0&&value.length<=80&&<Button disabled={busy} onClick={()=>keyword(value)}>用作筛选词</Button>}
       <Button variant="primary" icon="sparkle" disabled={busy||query.trim().length<2} onClick={()=>start(false)}>AI 挖掘信源</Button>
       <Button disabled={busy||query.trim().length<2} onClick={()=>start(true)}>仅用本地数据</Button>
-      <small className="ti-muted">AI 模式会把问题发送给团队模型。只分析已有资料，核验后由你决定是否监测。</small>
-    </div>
+      <small className="ti-muted">将问题发给团队模型，核验前不采集。</small>
+    </div>}
     {(busy||message)&&<p role="status">{busy?"正在解析问题、匹配历史发文和实体…":message}</p>}
     {plan&&!busy&&<>
       <h3>{plan.name||"请补充主题词"} · {plan.assisted?"AI 拆解":"本地拆解"}{plan.industry&&" · "+plan.industry}</h3>

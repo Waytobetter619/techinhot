@@ -9,10 +9,10 @@ import {catalog,methodBoard} from "../research/methods.ts";
 
 type Node={key:string;name:string;kind:string;aliases:string[]};
 type Event={id:string;actor:string|null;keys:string[];partners:string[];stage:string;status:string;quote:string;category:string};
-type RecordRow={record_key:string;digest:string;revision:number;observed:Date;url:string;title:string;source:string;
+type RecordRow={commit?:string;record_key:string;digest:string;revision:number;observed:Date;url:string;title:string;source:string;
   personal:boolean;nodes:Node[];events:Event[]};
 type Edge={key:string;name:string;kind:string;relation:string};
-type Citation={id:string;digest:string;at:string;source:string;url:string;title:string;personal:boolean;
+type Citation={commit?:string;id:string;digest:string;at:string;source:string;url:string;title:string;personal:boolean;
   events:{id:string;stage:string;status:string;quote:string;role:string}[];edges:Edge[];links:{title:string;url:string}[]};
 type Page=Node&{docs:Citation[]};
 
@@ -20,7 +20,7 @@ type Page=Node&{docs:Citation[]};
 // projected on demand using the requesting account's live watch ownership.
 async function graph(member?:string,scope="public",pack?:string){
   const records=await sql<RecordRow[]>`WITH live AS (
-    SELECT s.record_key,s.digest,s.revision,s.observed,s.url,s.title,s.source,s.watch_id IS NOT NULL AS personal
+    SELECT (SELECT raw#>>'{githubRelease,commit}' FROM articles WHERE id=s.article_id) AS commit,s.record_key,s.digest,s.revision,s.observed,s.url,s.title,s.source,s.watch_id IS NOT NULL AS personal
     FROM (${industryInputs(member)}) s JOIN industry_documents d USING(record_key)
     WHERE s.digest=d.digest AND d.revision=s.revision AND d.extractor=${industryVersion}
       AND ${materialScope(member,scope,pack)}
@@ -73,7 +73,7 @@ async function graph(member?:string,scope="public",pack?:string){
         edges.set(other.key,{key:other.key,name:other.name,kind:other.kind,relation:"同文提及"});
       const id=sha256(d.record_key);
       const digest=sha256(JSON.stringify([d.digest,d.revision,events,[...edges],links.get(d.record_key)]));
-      page.docs.push({id,digest,at:d.observed.toISOString(),source:d.source,url:d.url,title:d.title,
+      page.docs.push({id,digest,commit:d.commit,at:d.observed.toISOString(),source:d.source,url:d.url,title:d.title,
         personal:d.personal,events,edges:[...edges.values()],links:links.get(d.record_key)??[]});
       pages.set(n.key,page);
     }
@@ -144,7 +144,7 @@ export async function atlas(member:string,input:z.infer<typeof atlasQuery>){
   const before=new Map<string,string>(prev.map((e:{id:string;digest:string})=>[e.id,e.digest]));
   const seen=new Set<string>(),related=new Map<string,Edge&{count:number}>();
   const docs=p.docs.filter(qualifies).filter(d=>{
-    const key=identityKeyForUrl(d.url)??d.url;
+    const key=d.commit??identityKeyForUrl(d.url)??d.url;
     if(seen.has(key))return false;
     seen.add(key);
     const counted=new Set<string>();

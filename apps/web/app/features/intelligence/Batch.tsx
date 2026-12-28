@@ -78,7 +78,7 @@ export function Batch({token,done}:{token:string;done:()=>void}){
       </div>
       <Input aria-label="统一需求" value={intent} disabled={busy} maxLength={300}
         placeholder="统一需求（选填），如只看量产，排除招聘" onChange={e=>{describe(e.target.value);set([]);}}/>
-      <small>每批最多 20 个地址，重复项合并。请勿提交密钥。逐项试采可能使用团队模型额度，样本 30 分钟内有效。导出仅含个人采集地址，请妥善保管。</small>
+      <small>每批最多 20 个网址，请勿提交密钥。试采可能使用团队模型，样本 30 分钟内有效。请妥善保管导出地址。</small>
       {error&&<p role="alert">{error}</p>}
       <Button variant="primary" icon="sparkle" disabled={busy||!text.trim()} onClick={run}>开始批量试采</Button>
     </Card>

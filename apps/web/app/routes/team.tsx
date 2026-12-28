@@ -63,7 +63,7 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
           <Link to="/team?view=ledger&panel=projects">项目与复现</Link> · <Link to="/team?view=ledger&panel=market">商业证据</Link> · <Link to="/team?view=ledger&panel=forecast">预测决策</Link>
         </details>
       </nav>}
-      {view==="brief"?(ready?<PackBrief key={params.toString()} packs={library.items} token={token}/>:<p>加载中…</p>):asking?<Ask key={params.toString()} packs={library.items} token={token} editor={editor} linked={catalogue.providers?.weknora??false}/> :tab===4 ? <Reports token={token} initial={initial}/> :
+      {view==="brief"?(ready?<PackBrief editor={editor} key={params.toString()} packs={library.items} token={token}/>:<p>加载中…</p>):asking?<Ask key={params.toString()} packs={library.items} token={token} editor={editor} linked={catalogue.providers?.weknora??false}/> :tab===4 ? <Reports token={token} initial={initial}/> :
         tab===2 ? (["projects","market","forecast"].includes(params.get("panel")??"")?<Decisions token={token} editor={editor}/>:<Industry key={params.get("pack")} token={token} pack={params.get("pack")??""}/>) :
         !ready ? <p aria-busy="true">加载中…</p> :
         tab===0 ? <Overview key={params.get("pack")} token={token} packs={library.items} watches={watches} onRefreshAll={refresh}/> :

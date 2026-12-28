@@ -149,14 +149,13 @@ export const ABOUT = {
   /** 大标题：第一行正常颜色，第二行强调色。 */
   headline: ["产业圈每天都有新动静，", "值得看的，只有几条。"] as [string, string],
   /** 标题下面的一段话。{sources} 会换成实时的信源数（两边自动加空格，所以 {sources} 两边不写空格）；统计没取到时换成 sourcesFallback。 */
-  lead: `${SITE.name} 替你盯着{sources}个信源：抓取、归并、打分、精选，${EDITION_WHEN.daily} 出一份日报。免费，不用注册。`,
-  sourcesFallback: "几十",
-  /** 信源河动画下面的四个环节。 */
+  lead: `${SITE.name} 收录来自{sources}个信源的公开资讯，当前以 AI 产业为主。登录后可自选信源或按主题监测。`,
+  sourcesFallback: "多",
   steps: {
-    collect: "海外官方博客和科技媒体都在看；更新越勤的源看得越勤，最快 15 分钟看一次。",
-    store: "抓到的都存下来，同一件事的报道归到一起，热点榜就是从这里算出来的。",
-    select: `模型先看是不是科技产业的事、有没有实际信息，再写中文标题、摘要和${ITEM_COPY.reasonLabel}；营销稿和重复转发进不来。`,
-    publish: `${EDITION_WHEN.daily} 出日报，${EDITION_WHEN.weekly} 出周报，${EDITION_WHEN.monthly} 出月报。`,
+    collect: "订阅池定期检查更新。提交网址后先试采，确认后才持续监测。",
+    store: "原文链接、标题与摘要可回查。仅有标题的线索单独标记。",
+    select: "精选按相关性和信息量筛选，热点榜汇总多篇报道。",
+    publish: "公开刊物按期发布，个人日报按所选信源包和日期查看。外部搜索须单独确认。",
   },
   /**
    * 作者块（选填），null 就不显示。

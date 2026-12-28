@@ -22,7 +22,7 @@ export const researchInputSchema=z.object({kind:z.literal("research"),query:z.st
   .refine(x=>(!x.edition||x.scope==="public")&&(!x.pack||x.scope==="personal")&&(!x.knowledge||x.scope==="all"));
 type Job=Extract<Investigation,{kind:"research"}>;
 type IndexLink={document:string;chunk:string;marker:string};
-type Source={entities?:string[];events?:string[];link?:IndexLink;hint?:string;key:string;url:string;title:string;source:string;at:string;body:string;version:string;channel:string;indexed?:string};
+type Source={commit?:string;entities?:string[];events?:string[];link?:IndexLink;hint?:string;key:string;url:string;title:string;source:string;at:string;body:string;version:string;channel:string;indexed?:string};
 type Ref=Omit<Source,"body">&{quote:string;id:string;offset:number};
 type Remote={recordKey?:string;marker?:string;document?:string;chunk?:string;url:string|null;title:string;excerpt:string;date:string};
 const claim=z.object({kind:z.enum(["事实","对比","推断","分歧"]),text:z.string().trim().min(4).max(350),
@@ -56,7 +56,7 @@ async function materials(job:Job,terms:string[],only?:string[],hits:Remote[]=[])
   }
   const semantic=[...new Set(hits.flatMap(r=>r.recordKey?[r.recordKey]:[]))];
   const rows=await sql<Source[]>`WITH candidates AS (
-    SELECT s.record_key AS key,s.url,s.title,s.source,s.observed AS at,
+    SELECT s.record_key AS key,a.raw#>>'{githubRelease,commit}' AS commit,s.url,s.title,s.source,s.observed AS at,
       s.digest||':'||s.revision::text||':'||coalesce(a.revision::text,'') AS version,
       ARRAY(SELECT DISTINCT e.name FROM industry_entities e WHERE e.record_key=d.record_key
         AND EXISTS(SELECT FROM unnest(${terms}::text[]) t WHERE position(t IN lower(e.name||' '||array_to_string(e.aliases,' ')))>0)
@@ -119,7 +119,7 @@ export function rankEvidence(docs:Source[],terms:string[]){
   const selected:Ref[]=[],seen=new Set<string>(),domains=new Map<string,number>();
   for(const cap of [1,3,6])for(const row of rows){
     const {score,domain,...ref}=row;
-    const url=identityKeyForUrl(row.url)??row.url,quote=normalize(row.quote).toLowerCase().replace(/\W+/gu,"");
+    const url=row.commit??identityKeyForUrl(row.url)??row.url,quote=normalize(row.quote).toLowerCase().replace(/\W+/gu,"");
     const fingerprint=quote.length>36?quote:normalize(row.quote).toLowerCase();
     if(selected.length>=16||seen.has(url)||seen.has(fingerprint)||(domains.get(domain)??0)>=cap)continue;
     domains.set(domain,(domains.get(domain)??0)+1);seen.add(url);seen.add(fingerprint);

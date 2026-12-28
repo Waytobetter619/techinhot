@@ -1,3 +1,4 @@
+import {Conflict} from "../audit.ts";
 import {beijingDate,beijingMidnight,addDays} from "@aihot/contracts/time";
 import { sql } from "../db.ts";
 import { listedCondition } from "./scope.ts";
@@ -209,11 +210,11 @@ export async function sourceReport(member:string){
     FROM watch_runs r JOIN member_watches w ON w.id=r.watch_id
     WHERE w.member_id=${member} AND checked_at>now()-interval '7 days' GROUP BY r.watch_id
   ), shared AS (
-    SELECT source_id,count(*) AS attempts,count(*) FILTER(WHERE status='failed') AS failed
+    SELECT source_id,sum(found_count) AS found,sum(new_count) AS created,count(*) AS attempts,count(*) FILTER(WHERE status='failed') AS failed
     FROM fetch_runs WHERE started_at>now()-interval '7 days' AND status IN ('ok','failed')
       AND source_id IN (SELECT source_id FROM owned) GROUP BY source_id
   )
-  SELECT w.id,w.kind,w.name,w.source_id,h.last_hit,s.cursor#>>'{publisherIndexes,primary}' AS primary_ok,
+  SELECT w.id,w.kind,w.name,w.source_id,f.found,f.created,flow.urls,flow.extracted,flow.visible,flow.latest_url,flow.latest_title,h.last_hit,s.cursor#>>'{publisherIndexes,primary}' AS primary_ok,
     ARRAY(SELECT name FROM member_source_packs WHERE member_id=${member} AND
       (w.source_id=ANY(sources) OR w.id=ANY(watches::text[])) ORDER BY name) packs,coalesce(w.last_ok,s.last_ok_at) AS last_ok,w.next_run,
     coalesce(h.week,0) AS week,coalesce(h.previous,0) AS previous,coalesce(h.described,0) AS described,
@@ -231,7 +232,14 @@ export async function sourceReport(member:string){
       WHEN h.week>=3 AND h.described=0 THEN '缺少正文摘要' END AS alert
     FROM owned w LEFT JOIN hits h ON h.watch=w.id LEFT JOIN runs r ON r.watch_id::text=w.id
     LEFT JOIN sources s ON w.source_id=s.id AND s.enabled AND s.participation_mode='editorial'
-    LEFT JOIN shared f ON f.source_id=s.id ORDER BY alert NULLS LAST,w.created_at DESC`;
+    LEFT JOIN shared f ON f.source_id=s.id
+    LEFT JOIN LATERAL (
+      SELECT count(distinct p.url) AS urls,count(distinct p.url) FILTER(WHERE a.body_status='ok') AS extracted,
+        count(distinct p.url) FILTER(WHERE ${listedCondition(new Date())}) AS visible,
+        (array_agg(p.url ORDER BY p.timeline_at DESC,p.article_id) FILTER(WHERE a.body_status='ok' AND ${listedCondition(new Date())}))[1] AS latest_url,
+        (array_agg(p.title ORDER BY p.timeline_at DESC,p.article_id) FILTER(WHERE a.body_status='ok' AND ${listedCondition(new Date())}))[1] AS latest_title
+      FROM publications p JOIN articles a ON a.id=p.article_id WHERE p.source_id=s.id AND p.timeline_at>now()-interval '7 days'
+    ) flow ON true ORDER BY alert NULLS LAST,w.created_at DESC`;
   const coverage=await sql`WITH visible AS (
     SELECT p.source_id,count(DISTINCT p.url) AS n FROM publications p JOIN sources s ON s.id=p.source_id
     WHERE s.enabled AND s.participation_mode='editorial' AND ${listedCondition(new Date())}
@@ -274,8 +282,28 @@ export async function packBrief(member:string,id:string,day?:string){
     LEFT JOIN articles a ON a.id=p.article_id
     WHERE h.observed>=${beijingMidnight(pack.day)} AND h.observed<${beijingMidnight(addDays(pack.day,1))}
     ORDER BY h.url,h.observed DESC,h.record_key
-  ) SELECT max(observed) AS at,json_agg(json_build_object('source',source,'url',url,'title',title,'excerpt',excerpt,
+  ) SELECT max(observed) AS at,json_agg(json_build_object('key',md5(record_key||':'||revision::text||':'||url),'source',source,'url',url,'title',title,'excerpt',excerpt,
     'level',level,'revision',revision,'published',published) ORDER BY observed DESC,url) AS refs
     FROM selected GROUP BY event ORDER BY max(observed) DESC,event`;
-  return {...pack,items};
+  const notes=await sql`SELECT version,pack_version,body,citations,saved_at FROM pack_notes
+    WHERE member_id=${member} AND pack_id=${id} AND day=${pack.day} ORDER BY version DESC LIMIT 30`;
+  return {...pack,items,notes};
+}
+
+// Store only reference fingerprints. Resolve links against the current edition on every read.
+export async function savePackNote(member:string,id:string,n:{day:string;body:string;version:number;packVersion:number;citations:string[]}){
+  const live=await packBrief(member,id,n.day);
+  if(!live)return null;
+  const available=new Set(live.items.flatMap(g=>g.refs.map((r:{key:string})=>r.key)));
+  if(n.citations.some(k=>!available.has(k)))throw new Conflict("引用已变化，请刷新后重新选择");
+  return sql.begin(async tx=>{
+    const [pack]=await tx`SELECT version FROM member_source_packs WHERE member_id=${member} AND id=${id} FOR UPDATE`;
+    if(!pack||pack.version!==n.packVersion)throw new Conflict("信源包已变更，请先刷新");
+    const [last]=await tx`SELECT version FROM pack_notes WHERE member_id=${member} AND pack_id=${id}
+      AND day=${n.day} ORDER BY version DESC LIMIT 1`;
+    if((last?.version??0)!==n.version)throw new Conflict("笔记已有新版本，请保留草稿并刷新");
+    return (await tx`INSERT INTO pack_notes(member_id,pack_id,day,version,pack_version,body,citations)
+      VALUES(${member},${id},${n.day},${n.version+1},${pack.version},${n.body},${n.citations}::text[])
+      RETURNING version,pack_version,saved_at,body,citations`)[0];
+  });
 }

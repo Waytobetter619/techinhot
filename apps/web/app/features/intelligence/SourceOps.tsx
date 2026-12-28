@@ -76,7 +76,7 @@ export function Reviews({token,editor,search,trial,follow,following}:Props & {
   </>;
 }
 
-type Row={last_hit?:string;packs?:string[];primary_ok?:string;id:string;name:string;kind:string;alert:string|null;last_ok:string|null;week:number;previous:number;described:number;
+type Row={found?:number;created?:number;urls?:number;extracted?:number;visible?:number;latest_url?:string;latest_title?:string;last_hit?:string;packs?:string[];primary_ok?:string;id:string;name:string;kind:string;alert:string|null;last_ok:string|null;week:number;previous:number;described:number;
   publishers:number;failed:number;attempts:number;fetched:number|null;matched:number|null;changed:number|null};
 type Coverage={tag:string;active:number;total:number;articles:number;subscribed:number};
 export function Quality({token,search}:Pick<Props,"token"|"search">){
@@ -105,6 +105,11 @@ export function Quality({token,search}:Pick<Props,"token"|"search">){
           {r.primary_ok==="false"&&<span className="ti-tag">备用索引 · 原站待恢复</span>}{r.alert&&<strong className="th-hint">{r.alert}</strong>}
           {(r.kind==="topic"||r.alert)&&<Button variant="text" onClick={()=>search(r.name)}>查找补充来源</Button>}</div>
         <p>本周 {r.week} 条 · 前周 {r.previous} 条 · 含摘要 {r.described} 条{r.kind==="topic"?" · "+r.publishers+" 个来源":""}</p>
+        {r.kind==="source"&&<details><summary>采集与入库</summary>
+          <p>抓取条次 {r.found??"—"} · 首次入库 {r.created??"—"}</p>
+          <p>近 7 天按收录时间去重 {r.urls} 篇 · 已提取正文 {r.extracted} · 可见 {r.visible} · 命中 {r.week}</p>
+          {r.latest_url&&<a href={r.latest_url} className="ti-link" target="_blank" rel="noreferrer">{r.latest_title} ↗</a>}
+        </details>}
         {!!r.packs?.length&&<small>{r.packs.join(" / ")}</small>}{r.kind!=="topic"&&<small>最近命中 · {r.last_hit?stamp(r.last_hit):"近两周无"}　上次成功 · {stamp(r.last_ok)}　检查 {r.attempts} 次 · 失败 {r.failed} 次
           {r.fetched!=null&&" · 读取 "+r.fetched+" 条次 · 命中 "+r.matched+" 条次 · 新增或修订 "+r.changed+" 条"}</small>}
       </div>)}

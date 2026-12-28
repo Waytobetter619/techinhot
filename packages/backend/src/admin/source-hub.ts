@@ -100,12 +100,19 @@ export async function listSourceHub(list: SourceHubList, query: unknown) {
     return {rows:rows.slice(0,pageSize),page,pageSize,hasMore:rows.length>pageSize,run,checks};
   }
   if(list==="sources"){
-    const pool=await sql`SELECT s.id,s.name,s.health,s.last_ok_at,s.fail_count,s.cursor#>>'{publisherIndexes,primary}' AS primary_ok,
+    const pool=await sql`WITH charges AS (
+      SELECT a.source_id,count(*) AS calls,sum(c.cost) FILTER(WHERE c.cost_basis='actual' AND c.currency='CNY') AS cny,
+        count(*) FILTER(WHERE (c.cost_basis='actual' AND c.currency='CNY' AND c.cost IS NOT NULL) IS NOT TRUE) AS unpriced
+      FROM receipt_attempts c JOIN receipts r ON r.id=c.receipt_id
+      JOIN articles a ON a.id=substring(r.subject FROM '^article:([a-zA-Z0-9_-]+)(?:[@:#]|$)')
+      WHERE c.started_at>=now()-interval '7 days' AND c.origin='live' AND c.status<>'pending' AND c.model IS NOT NULL
+      GROUP BY a.source_id
+    ) SELECT s.id,s.name,s.health,c.calls,c.cny,c.unpriced,s.last_ok_at,s.fail_count,s.cursor#>>'{publisherIndexes,primary}' AS primary_ok,
       coalesce(l.industries,'{}') AS industries,coalesce(l.topics,s.tags) AS topics,
       (SELECT count(*) FROM member_source_packs p WHERE s.id=ANY(p.sources)) AS packs,
       (SELECT max(discovered_at) FROM articles a WHERE a.source_id=s.id AND body_status='ok') AS latest,
       (SELECT min(id) FROM source_registry WHERE external_feed_id=s.id) AS registry
-      FROM sources s LEFT JOIN pool_labels l ON l.source_id=s.id
+      FROM sources s LEFT JOIN charges c ON c.source_id=s.id LEFT JOIN pool_labels l ON l.source_id=s.id
       WHERE s.enabled AND s.participation_mode='editorial' ORDER BY s.fail_count DESC,s.id`;
     return {rows:rows.slice(0,pageSize),page,pageSize,hasMore:rows.length>pageSize,pool};
   }

@@ -813,6 +813,12 @@ test("personal source packs gate recommendations, isolate members and deliver cu
   const daily=await req(a.headers,brief);
   assert.equal(daily.json().items.length,2,daily.body);
   assert.equal((await req(b.headers,brief)).statusCode,404);
+  const notePath=path+"/"+id+"/notes";
+  const note={day:daily.json().day,version:0,packVersion:version,body:"待复核",citations:[daily.json().items[0].refs[0].key]};
+  assert.equal((await req(b.headers,notePath,"POST",note)).statusCode,404);
+  assert.equal((await req(a.headers,notePath,"POST",note)).json().version,1);
+  assert.equal((await req(a.headers,notePath,"POST",note)).statusCode,409);
+  assert.equal((await req(a.headers,notePath,"POST",{...note,version:1,body:"对照"})).json().version,2);
   const quality=await req(a.headers,"/api/team/source-report");
   assert.deepEqual(quality.json().rows[0].packs,[draft.name]);
   assert.equal(Number(quality.json().rows[0].week),2);
@@ -849,7 +855,10 @@ test("personal source packs gate recommendations, isolate members and deliver cu
   assert.equal((await req(a.headers,path)).json().news[0].title,"OpenAI 发布 NovaZ");
   await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${source+"2"}`;
   assert.deepEqual(await hits(a),[]);
-  assert.equal((await req(a.headers,brief)).json().items.length,0);
+  const removed=(await req(a.headers,brief)).json();
+  assert.equal(removed.items.length,0);assert.equal(removed.notes.length,2);
+  assert.ok(!JSON.stringify(removed.notes).includes("example.org"));
+  assert.equal((await req(a.headers,notePath,"POST",{...note,version:2,packVersion:2})).statusCode,409);
   assert.equal((await req(a.headers,query)).json().page,null);
   assert.deepEqual((await req(a.headers,path)).json().news,[]);
   assert.equal((await suggest()).total,2);

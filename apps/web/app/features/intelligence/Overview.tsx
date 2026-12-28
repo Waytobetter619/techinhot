@@ -218,13 +218,13 @@ export function Overview({hotEntries,token,watches=[],packs=[],onRefreshAll,chil
           <div className="th-tele__num ti-num">{pulse?.week??"—"}<small>条</small></div>
           <div className="th-tele__foot">{personal?"当前关注范围":"全站公开动态"} · 按链接去重{pulse?.leads?" · 另有 "+pulse.leads+" 条标题线索":""}</div>
         </div>
-        <Link className="th-tele th-tele--btn" to="/team?view=sources">
-          <div className="th-tele__head">7 日活跃信源</div>
+        <Link className="th-tele th-tele--btn" to="#source-ranking">
+          <div className="th-tele__head">7 日有更新的来源</div>
           <div className="th-tele__num ti-num">{pulse?.sources??"—"}<small>路</small></div>
           <div className="th-tele__foot">管理信源 <Icon name="arrow-right"/></div>
         </Link>
         <Link className="th-tele th-tele--btn" to={focused?"/team?view=sources":session?"/team?view=ledger":showHot?"/hot":"/all"}>
-          <div className="th-tele__head">{focused?"7 日最活跃信源":session?"台账事件线索":"7 日最活跃信源"}</div>
+          <div className="th-tele__head">{focused?"7 日发文最多":session?"台账事件线索":"7 日发文最多"}</div>
           {session&&!focused?<><div className="th-tele__num ti-num">{ledger?.summary.events??"—"}<small>条</small></div>
             <div className="th-tele__foot">{personal?"个人资料":"公开资料"} · {ledger?.summary.entities??"—"} 个实体</div></>:
             <><strong className="truncate text-lg">{sources[0]?.[0]??"—"}</strong><div className="th-tele__foot">{focused?"管理信源包":showHot?"查看热点榜":"浏览全部动态"} <Icon name="arrow-right"/></div></>}
@@ -298,7 +298,7 @@ export function Overview({hotEntries,token,watches=[],packs=[],onRefreshAll,chil
           <div className="th-panel__body">{hot.length?<Rank rows={hot} onPick={n=>personal&&!focused?navigate("/team?view=ledger",{state:{entity:n}}):navigate("/all?q="+encodeURIComponent(n))}/>:<div className="th-void">暂无</div>}</div>
         </section>
         <section className="ti-card th-panel th-radar-card">
-          <header className="th-panel__head"><h2><Icon name="layers"/>7 日信源热度</h2><span className="th-code-tag">TOP {sources.length}</span></header>
+          <header className="th-panel__head"><h2 id="source-ranking"><Icon name="layers"/>7 日信源热度</h2><span className="th-code-tag">TOP {sources.length}</span></header>
           <div className="th-panel__body">{sources.length?<Rank rows={sources}/>:<div className="th-void">暂无</div>}</div>
         </section>
         {!focused&&session&&!!ledger?.events.length&&<section className="ti-card th-panel th-radar-card">

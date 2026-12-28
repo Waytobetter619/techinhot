@@ -9,7 +9,7 @@ import { AdminPage, Badge, Button, ButtonLink, Card, DataTable, Input, Pager, Ti
 import { adminGet } from "../../lib/admin.server";
 
 interface Page<T> {
-  pool?:{id:string;name:string;health:string;last_ok_at:string|null;fail_count:number;primary_ok:string|null;industries:string[];topics:string[];packs:number;latest:string|null;registry:number|null}[];
+  pool?:{calls?:number;cny?:string;unpriced?:number;id:string;name:string;health:string;last_ok_at:string|null;fail_count:number;primary_ok:string|null;industries:string[];topics:string[];packs:number;latest:string|null;registry:number|null}[];
   run?:{finished_at:string;status:string;coverage?:string;checked?:string;unavailable?:string;projects?:string;patents?:string};
   checks?:{repo:string;checked_at:string;status:string}[];
   rows: T[]; page: number; hasMore: boolean }
@@ -215,6 +215,7 @@ export default function SourceHub({ loaderData }: Route.ComponentProps) {
         <summary>{s.name} · {s.fail_count?"连续失败 "+s.fail_count+" 次":s.last_ok_at?"采集成功":"待采集"} · {s.packs} 个包 {s.primary_ok==="false"?" · 原站异常，备用索引运行中":""}</summary>
         <p>{[...s.industries,...s.topics].join(" / ")||"未标注"} · {s.registry?"外部主档 #"+s.registry:"未关联外部主档"}</p>
         <p>最近成功 {s.last_ok_at?new Date(s.last_ok_at).toLocaleString():"暂无"} · 最近获得正文 {s.latest?new Date(s.latest).toLocaleString():"暂无"}</p>
+        <p>{s.calls?"7 天文章模型回执 "+s.calls+" 次 · 已确认人民币费用 "+(s.cny==null?"未知":"¥"+s.cny)+" · 其他或未定价 "+s.unpriced+" 次":"暂无可归属的文章模型回执"}</p>
         <Link to={"/admin/sources/"+encodeURIComponent(s.id)} className="text-accent">采集记录与配置 →</Link>
       </details>)}
       <h3>外部接入主档</h3>

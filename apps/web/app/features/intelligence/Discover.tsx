@@ -17,7 +17,7 @@ type Props={token:string;initialQuery?:string;catalogue:Catalogue;following:Set<
 export function Discover({token,initialQuery="",catalogue,following,editor,onDone,onlyAddress=false}:Props) {
   const [reviewing,reviewMode]=useState(false),[candidateId,bind]=useState<string>(),[batch,batchMode]=useState(false);
   const [query,setQuery]=useState(initialQuery),[limit,setLimit]=useState(18);
-  const [address,setAddress]=useState(""),[intent,setIntent]=useState("");
+  const [address,setAddress]=useState(onlyAddress?initialQuery:""),[intent,setIntent]=useState("");
   const [busy,setBusy]=useState(false),[error,setError]=useState("");
   const [trial,setTrial]=useState<(Trial & {id:string})|null>(null);
   const [results,setResults]=useState<Sample[]|null>(null);
