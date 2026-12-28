@@ -66,6 +66,8 @@ test("guests see public metrics and members without subscriptions start with sou
       await expect(page).toHaveURL(web.origin+"/team?view=sources");
       await expect(page.getByRole("button",{name:"新建空白包"})).toBeVisible();
       await nav.getByRole("link",{name:"情报纵览"}).click();
+      await expect(page).toHaveURL(web.origin+"/");
+      await expect(nav.getByRole("link",{name:"情报纵览"})).toHaveAttribute("aria-current","page");
       await expect(page.getByText("量子团队 · 编辑")).toBeVisible();
       await expect(page.getByText("2条",{exact:true})).toBeVisible();
       await nav.getByRole("link",{name:"知识问答"}).click();
@@ -82,6 +84,8 @@ test("guests see public metrics and members without subscriptions start with sou
       await scope.selectOption("all");await kb.check();await expect(scope).toHaveValue("all");
       await scope.selectOption("personal");await expect(kb).not.toBeChecked();await expect(kb).toBeDisabled();
       await nav.getByRole("link",{name:"情报纵览"}).click();
+      await expect(page).toHaveURL(web.origin+"/");
+      await expect(page.getByText("2条",{exact:true})).toBeVisible();
       await page.getByRole("button",{name:"退出团队"}).click();
       await expect(page.getByText("量子团队 · 编辑")).toHaveCount(0);
       await expect(page.getByText("2条",{exact:true})).toHaveCount(0);
