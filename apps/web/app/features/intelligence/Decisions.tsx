@@ -18,7 +18,7 @@ const percent=(n:number|null)=>n===null?"样本不足":(100*n).toFixed(1)+"%";
 const labels={build:"自研成本",buy:"采购成本",partner:"合作成本",wait:"暂缓成本",benefit:"月收益",months:"月数"};
 type Scenario=Record<keyof typeof labels,number>;
 const options=["自研","采购","合作","暂缓"];
-const defaults:Scenario={build:0,buy:0,partner:0,wait:0,benefit:0,months:12};
+const defaults:Scenario={build:NaN,buy:NaN,partner:NaN,wait:NaN,benefit:NaN,months:12};
 function net(a:Scenario,i:number,factor=1){
   return (i===3?0:a.months*a.benefit*factor)-[a.build,a.buy,a.partner,a.wait][i]!;
 }
@@ -26,6 +26,19 @@ function ProjectBook({projects,lab}:{projects:Project[];lab:Lab|null}){
   const [q,set]=useState("");
   const rows=projects.filter(p=>[p.repo,p.paper,p.title].join(" ").toLowerCase().includes(q.trim().toLowerCase()));
   return <>
+    <Card title={"研究项目目录 · "+projects.length+" 组"}>
+      <Input aria-label="查找研究项目" placeholder="输入论文标题、编号或仓库名" value={q} onChange={e=>set(e.target.value)}/>
+      <small>论文列出代码不代表媒体报道的产品使用了该代码。当前仓库提交也不能证明报道当时的仓库状态。</small>
+      {rows.map(r=><article key={r.repo+r.paper}>
+        <a className="ti-link" href={"https://arxiv.org/abs/"+r.paper} target="_blank" rel="noreferrer">{r.title} ↗</a>
+        <div className="th-row"><span>{r.paper} · {r.proof}</span>
+          <a href={"https://github.com/"+r.repo+(r.sha?"/tree/"+r.sha:"")} target="_blank" rel="noreferrer">{r.repo} {r.sha.slice(0,8)} ↗</a>
+          <Link to={"/team?view=wiki&page=atlas&q="+encodeURIComponent(r.paper)}>查看知识页</Link>
+        </div>
+      </article>)}
+      {!rows.length&&<p>没有匹配的研究项目。</p>}
+    </Card>
+    {lab&&rows.some(p=>p.repo===lab.repo)&&<details><summary>查看相关项目的部件实验</summary>
     <Card title="算法复现实验">
       {lab?<><div className="th-row"><b>{lab.repo} · 预算约束算法</b>
         <span className="ti-tag ti-tag--brand">{lab.passed?"部件验证通过":"未通过"}</span>
@@ -43,18 +56,7 @@ function ProjectBook({projects,lab}:{projects:Project[];lab:Lab|null}){
           {lab.trials.map(t=><p key={t.seed+"-"+t.groups}>种子 {t.seed} · {t.groups} 组 · 预算误差 {t.before.toFixed(2)} → {t.residual.toExponential(2)} · 梯度误差 {t.normal.toExponential(2)}</p>)}
         </details></>:<p>暂无与当前可见项目版本匹配的实验记录。</p>}
     </Card>
-    <Card title={"研究项目目录 · "+projects.length+" 组"}>
-      <Input aria-label="查找研究项目" placeholder="输入论文标题、编号或仓库名" value={q} onChange={e=>set(e.target.value)}/>
-      <small>论文列出代码不代表媒体报道的产品使用了该代码。当前仓库提交也不能证明报道当时的仓库状态。</small>
-      {rows.map(r=><article key={r.repo+r.paper}>
-        <a className="ti-link" href={"https://arxiv.org/abs/"+r.paper} target="_blank" rel="noreferrer">{r.title} ↗</a>
-        <div className="th-row"><span>{r.paper} · {r.proof}</span>
-          <a href={"https://github.com/"+r.repo+(r.sha?"/tree/"+r.sha:"")} target="_blank" rel="noreferrer">{r.repo} {r.sha.slice(0,8)} ↗</a>
-          <Link to={"/team?view=wiki&page=atlas&q="+encodeURIComponent(r.paper)}>查看知识页</Link>
-        </div>
-      </article>)}
-      {!rows.length&&<p>没有匹配的研究项目。</p>}
-    </Card>
+    </details>}
   </>;
 }
 
@@ -141,13 +143,13 @@ export function Decisions({token,editor}:{token:string;editor:boolean}){
         }}>
           <div className="decision-kpis">{(Object.keys(labels) as (keyof Scenario)[]).map(k=>
             <label key={k}>{labels[k]}<Input type="number" min={k==="months"?1:0} max={k==="months"?120:1e10} required step={k==="months"?1:"any"}
-              defaultValue={a[k]} onChange={e=>edit({...a,[k]:+e.target.value})}/></label>)}</div>
-          {options.map((name,i)=><p key={name}>{name}　{[.7,1,1.3].map(v=>net(a,i,v).toLocaleString("zh-CN",{maximumFractionDigits:2})).join("　/　")}</p>)}
+              value={Number.isFinite(a[k])?a[k]:""} onChange={e=>edit({...a,[k]:e.target.valueAsNumber})}/></label>)}</div>
+          {Object.values(a).every(Number.isFinite)&&options.map((name,i)=><p key={name}>{name}　{[.7,1,1.3].map(v=>net(a,i,v).toLocaleString("zh-CN",{maximumFractionDigits:2})).join("　/　")}</p>)}
           {editor&&<><select className="ti-input" name="choice" aria-label="拟选方案">{options.map(o=><option key={o}>{o}</option>)}</select>
             <Input name="note" minLength={2} maxLength={500} required placeholder="记录判断与复核条件"/>
             <Input name="rival" minLength={2} maxLength={500} placeholder="竞争假设（可选），例如近期报道集中于单次发布，热度将回落"/>
             <Input name="rate" type="number" min={0} max={100} step="any" placeholder="按竞争假设，同期出现报道的概率（0–100%）"/>
-            <button disabled={busy||f.probability===null} className="ti-btn ti-btn--primary">锁定预测与方案</button></>}
+            <button disabled={busy||f.probability===null||!Object.values(a).every(Number.isFinite)} className="ti-btn ti-btn--primary">锁定预测与方案</button></>}
         </form>
       </Card>
       <Card title="团队决策记录">

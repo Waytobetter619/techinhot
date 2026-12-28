@@ -1,3 +1,4 @@
+import {PackBrief} from "../features/intelligence/PackBrief";
 import {Ask} from "../features/intelligence/Ask";
 import {Decisions} from "../features/intelligence/Decisions";
 import {Atlas} from "../features/intelligence/Atlas";
@@ -36,11 +37,12 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
   const [status,setStatus]=useState(""),[ready,setReady]=useState(false);
   const editor=initial.role==="editor";
   const refresh=useCallback(async()=>{
-    try {
-      const [c,w,p]=await Promise.all([request<Catalogue>(token,"/pool"),request<Watch[]>(token,"/watches"),request<Library>(token,"/packs")]);
-      setLibrary(p);
-      setCatalogue(c);setWatches(w);setReady(true);setStatus("");
-    } catch {setStatus("工作台读取失败，请检查成员权限并重试。");}
+    const [c,w,p]=await Promise.allSettled([request<Catalogue>(token,"/pool"),request<Watch[]>(token,"/watches"),request<Library>(token,"/packs")]);
+    const failed=[];
+    if(c.status==="fulfilled")setCatalogue(c.value);else failed.push("信源池");
+    if(w.status==="fulfilled")setWatches(w.value);else failed.push("关注列表");
+    if(p.status==="fulfilled")setLibrary(p.value);else failed.push("信源包");
+    setReady(true);setStatus(failed.length?failed.join("、")+"读取失败，请刷新重试。":"");
   },[token]);
   useEffect(()=>{if(view==="wiki")setWikiSub(params.get("page")==="graph"?"graph":params.get("page")==="atlas"?"atlas":"wiki");},[params]);
   useEffect(()=>{void refresh();},[refresh]);
@@ -49,17 +51,20 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
     try {await request(token,"/watches/"+w.id+(share?"/share":""),share?"POST":"DELETE");await refresh();if(share)setStatus("已加入团队共享信源");}
     catch(e){setStatus((e as Error).message);}
   }
-  if(ready&&!params.has("view")&&!watches.length&&!library.items.length)return <Navigate to="/" replace/>;
+  if(ready&&!status&&!params.has("view")&&!watches.length&&!library.items.length)return <Navigate to="/team?view=sources" replace/>;
   function openSources(sub:"discover"|"watches"="discover"){setSourceSub(sub);setStatus("");}
   return <div className="th-work th-stack">
     <div className="o-mobile wide:hidden"><Link to="/more">更多与设置</Link><AccountPanel/></div>
       {status && <div className="th-hint" role="status">{status} <Button variant="text" onClick={refresh}>刷新</Button></div>}
       {(asking||tab>=2)&&<nav className="journey-nav" aria-label="研判工具">
-        {[["ask","知识问答"],["wiki","情报 Wiki"],["ledger","产业台账"],["ledger&panel=projects","项目与复现"],["ledger&panel=market","商业证据"],["ledger&panel=forecast","预测决策"],["reports","研究报告"]].map(([id,name])=>
+        {[["ask","知识问答"],["wiki","情报 Wiki"],["ledger","产业台账"],["reports","研究报告"]].map(([id,name])=>
           <Link key={id} to={"/team?view="+id} aria-current={id===view+(params.has("panel")?"&panel="+params.get("panel"):"")?"page":undefined}>{name}</Link>)}
+        <details open={params.has("panel")}><summary>更多研判</summary>
+          <Link to="/team?view=ledger&panel=projects">项目与复现</Link> · <Link to="/team?view=ledger&panel=market">商业证据</Link> · <Link to="/team?view=ledger&panel=forecast">预测决策</Link>
+        </details>
       </nav>}
-      {asking?<Ask token={token} editor={editor} linked={catalogue.providers?.weknora??false}/> :tab===4 ? <Reports token={token} initial={initial}/> :
-        tab===2 ? (["projects","market","forecast"].includes(params.get("panel")??"")?<Decisions token={token} editor={editor}/>:<Industry token={token}/>) :
+      {view==="brief"?(ready?<PackBrief key={params.toString()} packs={library.items} token={token}/>:<p>加载中…</p>):asking?<Ask key={params.toString()} packs={library.items} token={token} editor={editor} linked={catalogue.providers?.weknora??false}/> :tab===4 ? <Reports token={token} initial={initial}/> :
+        tab===2 ? (["projects","market","forecast"].includes(params.get("panel")??"")?<Decisions token={token} editor={editor}/>:<Industry key={params.get("pack")} token={token} pack={params.get("pack")??""}/>) :
         !ready ? <p aria-busy="true">加载中…</p> :
         tab===0 ? <Overview key={params.get("pack")} token={token} packs={library.items} watches={watches} onRefreshAll={refresh}/> :
         tab===1 ? <>
@@ -80,7 +85,8 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
             ? <Discover initialQuery={search} token={token} catalogue={catalogue} following={new Set(watches.flatMap(w=>w.source_id&&!w.terms?.length&&!w.exclusions?.length?[w.source_id]:[]))} editor={editor} onDone={()=>{void refresh();setSourceSub("watches");}}/>
             : <><div className="th-row"><Link to="/team?view=mine" className="ti-link">查看监测结果 →</Link><Link to="/team?view=ledger" className="ti-link">产业台账</Link></div>{library.items.length>0&&<Card title="我的信源包">{library.items.map(p=><div className="th-row" key={p.id}>
               <Link className="th-grow ti-link" to={"/team?view=mine&pack="+p.id}>{p.name} ↗</Link>
-              <span>{p.sources.length+p.watches.length} 个信源 · {p.terms.length} 个词</span>
+              <span>{p.sources.length+p.watches.length} 个信源 · {p.full_feed?"全部动态":p.terms.length?p.terms.length+" 个筛选词":"全部动态"}</span>
+              <Link className="ti-link" to={"/team?view=brief&pack="+p.id}>日报</Link><Link className="ti-link" to={"/team?view=ask&pack="+p.id}>问答</Link>
               {editor&&<Link className="ti-link" to={"/team?view=sources&edit="+p.id}>编辑</Link>}
             </div>)}</Card>}<div className="th-row"><h1 className="th-grow">我的监测</h1>{editor&&<Button variant="primary" icon="plus" onClick={()=>setSourceSub("discover")}>发现信源</Button>}</div>
               {!watches.length&&!library.items.length && <p className="th-hint">还没有关注内容。</p>}
@@ -98,15 +104,22 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
             <button type="button" aria-pressed={wikiSub==="wiki"} onClick={()=>setParams({view:"wiki"})}>专题档案</button>
             <button type="button" aria-pressed={wikiSub==="graph"} onClick={()=>setParams({view:"wiki",page:"graph"})}>产业图谱</button>
           </div>
-          {wikiSub==="atlas"?<Atlas key={params.toString()} token={token} range={params.get("scope")??"public"} initial={params.get("q")?.slice(0,120)}/> :wikiSub==="graph"
+          {wikiSub==="atlas"?<Atlas pack={params.get("pack")??""} key={params.toString()} token={token} range={params.get("scope")??"public"} initial={params.get("q")?.slice(0,120)}/> :wikiSub==="graph"
             ? <Knowledge token={token} editor={editor}/>
-            : <Journal key="wiki" token={token} watches={watches} wiki={true} editor={editor} discover={()=>openSources("discover")} refresh={refresh}/>}
+            : <>{!!library.items.length&&<Card title="信源包档案">{library.items.map(p=><div className="th-row" key={p.id}>
+              <Link className="th-grow ti-link" to={"/team?view=mine&pack="+p.id}>{p.name} · v{p.version}</Link>
+              <Link className="ti-link" to={"/team?view=brief&pack="+p.id}>按日回看</Link>
+              <Link className="ti-link" to={"/team?view=wiki&page=atlas&scope=personal&pack="+p.id}>知识页</Link>
+            </div>)}</Card>}{(!!watches.length||!library.items.length)&&<Journal key="wiki" token={token} watches={watches} wiki={true} editor={editor} discover={()=>openSources("discover")} refresh={refresh}/>}</>}
         </>}
   </div>;
 }
 
 export default function TeamPage() {
   const {session,checking,login}=useTeam();
+  const [params]=useSearchParams();
+  const destination=params.has("article")?"将这条资讯加入信源包":params.has("edition")?"核对本期证据":
+    ({ask:"知识问答",monitor:"管理监测",brief:"查看包内日报",sources:"配置信源包",mine:"查看个人监测",reports:"团队报告"} as Record<string,string>)[params.get("view")??""]??"情报工作台";
   const [error,setError]=useState(""),[busy,setBusy]=useState(false);
   if(checking)return <p aria-busy="true">正在恢复登录状态…</p>;
   if(session)return <Workspace key={session.token} token={session.token} initial={session.account}/>;
@@ -114,8 +127,8 @@ export default function TeamPage() {
     <Link to="/" className="ti-link">← 浏览公开动态</Link>
     <div className="th-wrap th-welcome"><div className="th-intro">
       <span className="th-kicker"><Icon name="network"/>情报工作台</span>
-      <h1>跟踪关注的变化<br/><span>让判断有据可查</span></h1>
-      <p>关注一个方向，或贴上一个网址。持续收集动态，把每次变化整理成有出处的专题档案。</p>
+      <h1>{destination}</h1>
+
       <div className="th-row">{[["layers","多源订阅"],["history","变化追踪"],["file-text","团队研报"]].map(([icon,title])=><span key={title}><Icon name={icon}/>{title}</span>)}</div></div>
       <section className="ti-card ti-card--raised th-sign th-stack">
         <span className="th-emblem"><Icon name="lock"/></span><h2>登录团队空间</h2>

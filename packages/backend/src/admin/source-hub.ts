@@ -92,5 +92,22 @@ export async function listSourceHub(list: SourceHubList, query: unknown) {
       FROM v_source_7d_metrics ${filter("id")} ORDER BY id ${window}`,
   };
   const rows = await queries[list]();
+  if(list==="cross-channel"){
+    const [run]=await sql`SELECT finished_at,status,detail->>'coverage' coverage,detail->>'checked' checked,
+      detail->>'unavailable' unavailable,detail->>'recentProjects' projects,detail->>'patentProjects' patents
+      FROM job_runs WHERE job='signals.paper-github' AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1`;
+    const checks=await sql`SELECT repo,checked_at,status FROM paper_github_checks ORDER BY checked_at DESC LIMIT 30`;
+    return {rows:rows.slice(0,pageSize),page,pageSize,hasMore:rows.length>pageSize,run,checks};
+  }
+  if(list==="sources"){
+    const pool=await sql`SELECT s.id,s.name,s.health,s.last_ok_at,s.fail_count,s.cursor#>>'{publisherIndexes,primary}' AS primary_ok,
+      coalesce(l.industries,'{}') AS industries,coalesce(l.topics,s.tags) AS topics,
+      (SELECT count(*) FROM member_source_packs p WHERE s.id=ANY(p.sources)) AS packs,
+      (SELECT max(discovered_at) FROM articles a WHERE a.source_id=s.id AND body_status='ok') AS latest,
+      (SELECT min(id) FROM source_registry WHERE external_feed_id=s.id) AS registry
+      FROM sources s LEFT JOIN pool_labels l ON l.source_id=s.id
+      WHERE s.enabled AND s.participation_mode='editorial' ORDER BY s.fail_count DESC,s.id`;
+    return {rows:rows.slice(0,pageSize),page,pageSize,hasMore:rows.length>pageSize,pool};
+  }
   return { rows: rows.slice(0, pageSize), page, pageSize, hasMore: rows.length > pageSize };
 }

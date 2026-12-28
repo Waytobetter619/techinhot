@@ -81,7 +81,7 @@ export function Journal({token,wiki,watches,editor,discover,refresh}:Props) {
           </details>)}
         </Card>}
         <Card title={"我的研判 · v"+current.version}>
-          <textarea className="ti-textarea" aria-label="研判笔记" value={draft} maxLength={8000} rows={5} readOnly={!editor} onChange={e=>setDraft(e.target.value)} placeholder="记录判断、反证和下一步要验证的问题。在下方选择引用，保留证据链接。"/>
+          <textarea className="ti-textarea" aria-label="研判笔记" value={draft} maxLength={8000} rows={5} readOnly={!editor} onChange={e=>setDraft(e.target.value)} placeholder="写下判断或待验证的问题。"/>
           {editor && <Button variant="primary" disabled={busy||!draft.trim()||draft===current.body} onClick={save}>保存新版本</Button>}
           {history?.notes.map(n=><details key={n.version}><summary>v{n.version} · {stamp(n.saved_at)}</summary><p className="whitespace-pre-wrap">{n.body}</p></details>)}
         </Card></>}

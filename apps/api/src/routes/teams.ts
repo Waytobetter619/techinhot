@@ -24,7 +24,7 @@ import { proactive,recommendPack } from "@aihot/backend/teams/recommendations";
 import { approveSearch,prepareReview,searchQuery } from "@aihot/backend/teams/search-review";
 import { connectors } from "@aihot/backend/teams/discovery";
 import { follow, confirm, watches, saveNote, type Investigation, type Preview } from "@aihot/backend/teams/monitors";
-import { sourceReport, pool, publicStream, stream, monitorPulse } from "@aihot/backend/publication/monitor";
+import { packBrief,trialPack, sourceReport, pool, publicStream, stream, monitorPulse } from "@aihot/backend/publication/monitor";
 import { sendProblem } from "../http/respond.ts";
 import { adminHandler } from "./admin-auth.ts";
 
@@ -116,11 +116,23 @@ export function registerTeams(app:FastifyInstance) {
     const sources=await pool();
     return {sources,providers:connectors(m.team_id),suggested:await proactive(m.id,sources)};
   }));
+  app.post("/api/team/discovery/from-pack",teamRoute(async(m,req)=>{
+    const {term}=z.object({term:z.string().trim().min(2).max(80)}).parse(req.body);
+    if(!(await sql`SELECT FROM member_source_packs WHERE member_id=${m.id} AND ${term}=ANY(terms)`).length)return null;
+    const watch=await follow(m.id,"topic",term);
+    await sql`INSERT INTO discovery_topics(watch_id) VALUES(${watch!.id}) ON CONFLICT DO NOTHING`;
+    return watch;
+  }));
   app.get("/api/team/packs",teamRoute(m=>packs(m.id)));
   app.get("/api/team/pack-news",teamRoute(async(_m,req)=>{
     const {id}=z.object({id:z.string().min(1).max(200)}).parse(req.query);
     return (await packNews([id]))[0];
   }));
+  app.get("/api/team/brief",teamRoute((m,req)=>{
+    const {pack,day}=z.object({pack:z.uuid(),day:z.iso.date().optional()}).parse(req.query);
+    return packBrief(m.id,pack,day);
+  }));
+  app.post("/api/team/packs/preview",teamRoute((m,req)=>trialPack(m.id,packInput.parse(req.body))));
   app.post("/api/team/packs/recommend",teamRoute((m,req)=>{
     const {terms}=z.object({terms:z.array(searchQuery).min(1).max(30)}).strict().parse(req.body);
     return recommendPack(m.id,terms);
@@ -209,6 +221,25 @@ export function registerTeams(app:FastifyInstance) {
     if(job?.data.kind==="research"&&job.state==="completed")
       return {state:job.state,result:await readResearch(job.data,job.output)};
     return job && {state:job.state,result:job.state==="completed"?job.output:null};
+  }));
+  app.post("/api/team/investigations/:id/report",teamRoute(async(m,req)=>{
+    const job=await investigation(m,req);
+    if(job?.data.kind!=="research"||job.state!=="completed"||job.data.scope!=="public"||job.data.knowledge||job.data.pack)return null;
+    const data=await readResearch(job.data,job.output);
+    if(!data?.refs.length)throw new Conflict("引用已失效，请重新研究");
+    const id=uuid(req),topic=job.data.query.slice(0,120);
+    const evidence=data.refs.map(r=>({channel:r.channel,title:r.title,url:r.url,at:r.at||data.at,
+      reference:r.id+" · "+r.version+" · "+r.offset,excerpt:r.quote}));
+    const coverage=[...new Set(evidence.map(e=>e.channel))].map(channel=>({channel,status:"ok",count:evidence.filter(e=>e.channel===channel).length}));
+    const body=["# "+topic,data.claims.length?"## 引文研判":"资料汇编 · 无可引用的生成研判",
+      ...data.claims.map(c=>c.kind+" · "+c.text+" "+c.refs.map(k=>"["+(1+data.refs.findIndex(r=>r.id===k))+"]").join("")),
+      "## 保存时的公开证据",...evidence.map((e,n)=>"["+(n+1)+"] "+e.title+" · "+e.channel+" · "+e.reference+"\n"+e.excerpt+"\n"+e.url)].join("\n\n");
+    return sql.begin(async tx=>{
+      const [added]=await tx`INSERT INTO research_reports(id,team_id,topic,created_by,created_at,coverage,evidence)
+        VALUES(${id},${m.team_id},${topic},${m.name},now(),${tx.json(coverage)},${tx.json(evidence)}) ON CONFLICT(id) DO NOTHING RETURNING id`;
+      if(added)await tx`INSERT INTO research_revisions(report_id,version,body,author) VALUES(${id},1,${body},${m.name})`;
+      return (await tx`SELECT id FROM research_reports WHERE id=${id} AND team_id=${m.team_id}`)[0];
+    });
   }));
   app.post("/api/team/investigations/:id/confirm",teamRoute(async(m,req)=>{
     const job=await investigation(m,req);

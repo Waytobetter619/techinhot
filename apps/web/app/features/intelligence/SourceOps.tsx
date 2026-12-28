@@ -8,13 +8,13 @@ type Props={token:string;editor:boolean;search:(q:string)=>void};
 
 export function Reviews({token,editor,search,trial,follow,following}:Props & {
   trial:(url:string,id:string)=>void;follow:(id:string)=>void;following:Set<string>}) {
-  const [data,set]=useState<{candidates:Idea[];topics:Topic[]}>();
+  const [data,set]=useState<{candidates:Idea[];topics:Topic[];packTerms?:string[]}>();
   const [filter,select]=useState<Idea["decision"]>("pending");
   const [busy,lock]=useState(false),[error,fail]=useState("");
   const [version,refresh]=useState(0);
   useEffect(()=>{
     let live=true;
-    request<{candidates:Idea[];topics:Topic[]}>(token,"/discovery").then(r=>{if(live)set(r);})
+    request<{candidates:Idea[];topics:Topic[];packTerms?:string[]}>(token,"/discovery").then(r=>{if(live)set(r);})
       .catch(e=>{if(live)fail(e.message);});
     return ()=>{live=false;};
   },[version,token]);
@@ -31,7 +31,7 @@ export function Reviews({token,editor,search,trial,follow,following}:Props & {
   return <>
     {error&&<p role="alert">{error}</p>}
     <Card title="候选信源">
-      <p className="ti-muted">核验只记录你的判断。通过后，公共信源需手动关注，外部网址需试采并确认样本。</p>
+      <p className="ti-muted">核验后，选择关注或试采。</p>
       <div className="th-row">{(["pending","approved","rejected"] as const).map(k=>
         <button key={k} className="ti-chip" aria-pressed={filter===k} onClick={()=>select(k)}>
           {({pending:"待核验",approved:"已核验",rejected:"已搁置"})[k]} · {data?.candidates.filter(c=>c.decision===k).length??0}
@@ -64,7 +64,10 @@ export function Reviews({token,editor,search,trial,follow,following}:Props & {
     </Card>
     {editor&&<Card title="每日主动发现">
       <p className="ti-muted">选择已关注主题，每天推荐一次。会向已配置的模型提交主题，可能消耗团队额度。不会访问候选网站或启用元宝搜索。</p>
-      {data&&!data.topics.length&&<p>请先在信源池关注一个主题。</p>}
+      {data&&!data.packTerms?.length&&!data.topics.length&&<p>请先在信源池关注一个主题。</p>}
+      {!!data?.packTerms?.length&&<details><summary>从信源包选词并独立关注</summary><div className="th-row">
+        {data.packTerms.map(term=><Button disabled={busy} key={term} onClick={()=>void submit("/discovery/from-pack",{term})}>关注并每日发现 · {term}</Button>)}
+      </div></details>}
       {data?.topics.map(t=><div key={t.id} className="th-row">
         <strong className="th-grow">{t.name}</strong>{t.next_run&&<small>下次排队 · {stamp(t.next_run)}</small>}
         <Button disabled={busy} onClick={()=>void submit("/watches/"+t.id+"/discovery",{enabled:!t.next_run})}>{t.next_run?"停止发现":"开启每日发现"}</Button>
@@ -73,7 +76,7 @@ export function Reviews({token,editor,search,trial,follow,following}:Props & {
   </>;
 }
 
-type Row={id:string;name:string;kind:string;alert:string|null;last_ok:string|null;week:number;previous:number;described:number;
+type Row={last_hit?:string;packs?:string[];primary_ok?:string;id:string;name:string;kind:string;alert:string|null;last_ok:string|null;week:number;previous:number;described:number;
   publishers:number;failed:number;attempts:number;fetched:number|null;matched:number|null;changed:number|null};
 type Coverage={tag:string;active:number;total:number;articles:number;subscribed:number};
 export function Quality({token,search}:Pick<Props,"token"|"search">){
@@ -95,20 +98,20 @@ export function Quality({token,search}:Pick<Props,"token"|"search">){
       <section key={label} className="ti-card ti-card--pad th-stack"><span className="ti-muted">{label}</span><h1 className="ti-num">{n}</h1></section>)}</div>
     <Card title="异常与主题缺口">
       <div className="th-row"><button className="ti-chip" aria-pressed={only} onClick={()=>toggle(!only)}>只看异常 · {alerts.length}</button>
-        <small>成功率按各监测项的采集记录计算。无新增可能是发布方停更，需比对原站。</small></div>
-      {!(only?alerts:rows).length&&<p>{only?"暂无异常":"添加信源或关注主题后，这里会显示监测情况。"}</p>}
+        <small>按来源统计检查次数，包内命中另计。</small></div>
+      {!(only?alerts:rows).length&&<p>{only?"暂无异常":"暂无来源。可先配置信源包。"}</p>}
       {(only?alerts:rows).map(r=><div className="th-entry th-stack" key={r.id}>
         <div className="th-row"><h3 className="th-grow">{r.name}</h3>
-          {r.alert&&<strong className="th-hint">{r.alert}</strong>}
-          {r.kind==="topic"&&<Button variant="text" onClick={()=>search(r.name)}>查找补充来源</Button>}</div>
+          {r.primary_ok==="false"&&<span className="ti-tag">备用索引 · 原站待恢复</span>}{r.alert&&<strong className="th-hint">{r.alert}</strong>}
+          {(r.kind==="topic"||r.alert)&&<Button variant="text" onClick={()=>search(r.name)}>查找补充来源</Button>}</div>
         <p>本周 {r.week} 条 · 前周 {r.previous} 条 · 含摘要 {r.described} 条{r.kind==="topic"?" · "+r.publishers+" 个来源":""}</p>
-        {r.kind!=="topic"&&<small>上次成功 · {stamp(r.last_ok)}　检查 {r.attempts} 次 · 失败 {r.failed} 次
+        {!!r.packs?.length&&<small>{r.packs.join(" / ")}</small>}{r.kind!=="topic"&&<small>最近命中 · {r.last_hit?stamp(r.last_hit):"近两周无"}　上次成功 · {stamp(r.last_ok)}　检查 {r.attempts} 次 · 失败 {r.failed} 次
           {r.fetched!=null&&" · 读取 "+r.fetched+" 条次 · 命中 "+r.matched+" 条次 · 新增或修订 "+r.changed+" 条"}</small>}
       </div>)}
     </Card>
     <Card title="公共池覆盖 · 产业与主题">
       <Input aria-label="筛选覆盖标签" placeholder="输入产业或主题" value={query} onChange={e=>find(e.target.value)}/>
-      <small>按信源标签统计，近 7 天有公开内容视为活跃。关注数仅统计直接订阅。</small>
+      <small>按信源标签统计，近 7 天有公开内容视为活跃。含包内来源与直接订阅。</small>
       {!coverage.length&&<p>暂无已标注的公共信源。</p>}
       {coverage.filter(c=>c.tag.toLowerCase().includes(query.toLowerCase())).map(c=>
         <div className="th-row" key={c.tag}><Button variant="text" onClick={()=>search(c.tag)}>{c.tag}</Button>

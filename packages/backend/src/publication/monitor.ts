@@ -1,3 +1,4 @@
+import {beijingDate,beijingMidnight,addDays} from "@aihot/contracts/time";
 import { sql } from "../db.ts";
 import { listedCondition } from "./scope.ts";
 
@@ -53,7 +54,7 @@ function individualHits(member:string,watch:string|null) {
       WHERE member_id=${member} AND (${watch}::uuid IS NULL OR id=${watch})
     ), hits AS (
       SELECT w.id AS watch,w.name,p.url,p.title,p.summary AS excerpt,p.published_at AS published,
-        p.timeline_at AS observed,p.revision,s.name AS source,p.channel AS channel,p.tags AS tags
+        p.timeline_at AS observed,p.revision,s.name AS source,p.channel AS channel,p.tags AS tags,'p:'||p.article_id AS record_key
       FROM mine w JOIN publications p ON (w.source_id=p.source_id OR w.kind='topic')
       JOIN sources s ON s.id=p.source_id LEFT JOIN pool_labels l ON l.source_id=s.id
       WHERE s.enabled AND s.participation_mode='editorial' AND ${listedCondition(new Date())}
@@ -62,7 +63,7 @@ function individualHits(member:string,watch:string|null) {
           array_to_string(p.tags,' '),array_to_string(l.industries,' '),array_to_string(coalesce(l.topics,s.tags),' '))))>0)
       UNION ALL
       SELECT w.id,w.name,e.url,e.title,e.excerpt,e.published_at,e.observed_at,e.revision,
-        w.name,'个人信源',ARRAY[]::text[] FROM mine w JOIN watch_evidence e ON e.watch_id=w.id
+        w.name,'个人信源',ARRAY[]::text[],'w:'||w.id::text||':'||e.url_key FROM mine w JOIN watch_evidence e ON e.watch_id=w.id
       WHERE NOT EXISTS (SELECT 1 FROM watch_evidence newer WHERE newer.watch_id=e.watch_id
         AND newer.url_key=e.url_key AND newer.revision>e.revision)
     )
@@ -71,37 +72,45 @@ function individualHits(member:string,watch:string|null) {
 
 // Recheck ownership and visibility on every read. A pack never copies the contents of a watch.
 // Explicit articles are always pinned. With no chosen sources, terms search the whole public pool.
-function watchHits(member:string,watch:string|null){
-  return sql`WITH packs AS (
-    SELECT * FROM member_source_packs WHERE member_id=${member} AND (${watch}::uuid IS NULL OR id=${watch})
+type Trial={sources:string[];watches:string[];articles:string[];terms:string[];full_feed:boolean};
+function watchHits(member:string,watch:string|null,trial?:Trial){
+  const selected=trial?sql`SELECT NULL::uuid AS id,''::text AS name,${trial.sources}::text[] sources,
+    ${trial.watches}::uuid[] watches,${trial.articles}::text[] articles,${trial.terms}::text[] terms,${trial.full_feed}::boolean full_feed`:
+    sql`SELECT * FROM member_source_packs WHERE member_id=${member} AND (${watch}::uuid IS NULL OR id=${watch})`;
+  return sql`WITH packs AS (${selected}
   ), single AS (${individualHits(member,null)}), bundled AS (
     SELECT b.id AS watch,b.name,p.url,p.title,p.summary AS excerpt,p.published_at AS published,
-      p.timeline_at AS observed,p.revision,s.name AS source,p.channel,p.tags,b.terms,
+      p.timeline_at AS observed,p.revision,s.name AS source,p.channel,p.tags,'p:'||p.article_id AS record_key,b.terms,
       (p.article_id=ANY(b.articles) OR (b.full_feed AND p.source_id=ANY(b.sources))) AS bypass
     FROM packs b JOIN publications p ON (p.article_id=ANY(b.articles) OR p.source_id=ANY(b.sources)
       OR (cardinality(b.sources)+cardinality(b.watches)=0 AND cardinality(b.terms)>0))
     JOIN sources s ON p.source_id=s.id
     WHERE s.enabled AND s.participation_mode='editorial' AND ${listedCondition(new Date())}
     UNION ALL
-    SELECT b.id,b.name,h.url,h.title,h.excerpt,h.published,h.observed,h.revision,h.source,h.channel,h.tags,b.terms,b.full_feed
+    SELECT b.id,b.name,h.url,h.title,h.excerpt,h.published,h.observed,h.revision,h.source,h.channel,h.tags,h.record_key,b.terms,b.full_feed
     FROM packs b JOIN single h ON h.watch=ANY(b.watches)
   )
-  SELECT * FROM single WHERE ${watch}::uuid IS NULL OR watch=${watch}
+  SELECT * FROM single WHERE ${!trial} AND (${watch}::uuid IS NULL OR watch=${watch})
   UNION ALL
-  SELECT watch,name,url,title,excerpt,published,observed,revision,source,channel,tags FROM bundled h
+  SELECT watch,name,url,title,excerpt,published,observed,revision,source,channel,tags,record_key FROM bundled h
     WHERE bypass OR cardinality(terms)=0 OR EXISTS (SELECT FROM unnest(terms) t
       WHERE position(lower(t) in lower(concat_ws(' ',h.title,h.excerpt,array_to_string(h.tags,' '))))>0)`;
 }
 
-export async function stream(member:string,watch:string|null,offset:number,days=0) {
-  // Index-only leads belong only in an opted-in full feed. Keep them outside watchHits
-  // so they cannot contribute to public listings, reports or the personal pulse.
-  return sql`SELECT DISTINCT ON (observed,url,watch) * FROM (
-    (${watchHits(member,watch)})
-    UNION ALL
+// Exact record keys keep private captures separate even when their URLs coincide with public items.
+export function materialScope(member:string|undefined,scope:string,pack?:string) {
+  if(!member||scope==="public")return sql`s.watch_id IS NULL`;
+  if(scope==="all")return sql`true`;
+  if(scope==="address")return sql`s.watch_id IS NOT NULL`;
+  return sql`s.record_key=ANY(ARRAY(SELECT DISTINCT record_key FROM (${watchHits(member,pack??null)}) owned))`;
+}
+
+// Title-only leads are never evidence in reports, structured queries or counters.
+function leads(member:string,watch:string|null){
+  return sql`
     SELECT b.id,b.name,p.url,'【标题线索】'||p.title,
       'Google News 与 Hacker News 交叉定位，正文未确认。时间为发现时间，请查看原文。',
-      NULL::timestamptz,a.discovered_at,p.revision,s.name,'标题线索',ARRAY[]::text[]
+      NULL::timestamptz,a.discovered_at AS observed,p.revision,s.name,'标题线索',ARRAY[]::text[],'lead'::text
     FROM member_source_packs b JOIN sources s ON s.id=ANY(b.sources)
     JOIN publications p ON p.source_id=s.id JOIN articles a ON a.id=p.article_id AND a.source_id=s.id
     LEFT JOIN analyses an ON an.id=p.analysis_id
@@ -117,13 +126,21 @@ export async function stream(member:string,watch:string|null,offset:number,days=
       AND EXISTS (SELECT FROM jsonb_each(a.raw#>'{publisherEvidence,hn}') link
           WHERE link.value->>'url' LIKE 'https://news.ycombinator.com/item?id=%')
       AND NOT EXISTS (SELECT FROM editorial_overrides o WHERE o.article_id=a.id)
+  `;
+}
+export async function stream(member:string,watch:string|null,offset:number,days=0) {
+  return sql`SELECT DISTINCT ON (observed,url) * FROM (
+    SELECT h.watch,h.name,h.url,h.title,h.excerpt,h.published,h.observed,h.revision,h.source,h.channel,h.tags,
+      CASE WHEN h.record_key LIKE 'w:%' THEN 'capture' WHEN a.body_status='ok' THEN 'body' ELSE 'summary' END AS level
+      FROM (${watchHits(member,watch)}) h LEFT JOIN articles a ON a.id=substr(h.record_key,3) AND h.record_key LIKE 'p:%'
+    UNION ALL SELECT * FROM (${leads(member,watch)}) l
     ) h
     WHERE ${days}=0 OR observed >= now()-${days}::int*interval '1 day'
     ORDER BY observed DESC,url,watch LIMIT 51 OFFSET ${offset}`;
 }
 
 function publicHits() {
-  return sql`SELECT p.article_id, ''::text AS watch,coalesce(l.industries[1],s.tags[1],'全站动态') AS name,
+  return sql`SELECT p.article_id,CASE WHEN (SELECT body_status FROM articles WHERE id=p.article_id)='ok' THEN 'body' ELSE 'summary' END AS level, ''::text AS watch,coalesce(l.industries[1],s.tags[1],'全站动态') AS name,
       p.url,p.title,p.summary AS excerpt,p.published_at AS published,
       p.timeline_at AS observed,p.revision,s.name AS source,p.channel AS channel,p.tags AS tags
     FROM publications p JOIN sources s ON s.id=p.source_id LEFT JOIN pool_labels l ON l.source_id=s.id
@@ -146,7 +163,11 @@ export async function monitorPulse(personal?:{member:string;watch:string|null}){
     ), hourly AS (
       SELECT 23-floor(extract(epoch FROM now()-observed)/3600)::int AS bucket,count(*)::int AS n
       FROM recent WHERE observed>now()-interval '24 hours' GROUP BY 1
-    ) SELECT count(*)::int AS week,count(distinct source)::int AS sources,
+    ), ranked AS (
+      SELECT *,row_number() OVER(PARTITION BY source ORDER BY observed DESC,url) AS pos,
+        count(*) OVER(PARTITION BY source) AS volume FROM recent
+    ) SELECT ${personal?sql`(SELECT count(distinct url)::int FROM (${leads(personal.member,personal.watch)}) l WHERE observed>now()-interval '7 days')`:sql`0`} AS leads,
+      count(*)::int AS week,count(distinct source)::int AS sources,
       (SELECT array_agg(coalesce(n,0) ORDER BY i) FROM generate_series(0,23) i LEFT JOIN hourly ON i=bucket) AS hours,
       coalesce((SELECT json_agg(json_build_array(source,n)) FROM (
         SELECT source,count(*)::int n FROM recent GROUP BY source ORDER BY n DESC,source LIMIT 6) r),'[]') AS ranking,
@@ -154,7 +175,7 @@ export async function monitorPulse(personal?:{member:string;watch:string|null}){
         SELECT tag,count(distinct url)::int n FROM recent CROSS JOIN LATERAL unnest(tags) tag
         WHERE tag<>'' AND tag !~ '^[a-zA-Z_]+:' GROUP BY tag ORDER BY n DESC,tag LIMIT 6) r),'[]') AS topics,
       coalesce((SELECT json_agg(r) FROM (
-        SELECT title,url,observed FROM recent ORDER BY observed DESC,url LIMIT 10) r),'[]') AS latest
+        SELECT title,url,observed,source,volume FROM ranked WHERE pos=1 ORDER BY observed DESC,url LIMIT 10) r),'[]') AS latest
       FROM recent`;
   return pulse;
 }
@@ -162,12 +183,25 @@ export async function monitorPulse(personal?:{member:string;watch:string|null}){
 // The member sees only their own delivery history and currently listed publications.
 // A quiet week is a clue to investigate, not proof that any particular article was lost.
 export async function sourceReport(member:string){
-  const rows=await sql`WITH hits AS (
-    SELECT watch,count(DISTINCT url) FILTER(WHERE observed>now()-interval '7 days') AS week,
+  const rows=await sql`WITH membership AS (
+    SELECT unnest(sources) AS source_id,name,id FROM member_source_packs WHERE member_id=${member}
+  ), owned AS (
+    SELECT id::text,kind,name,source_id,last_ok,next_run,failures,created_at FROM member_watches WHERE member_id=${member}
+    UNION ALL
+    SELECT DISTINCT 'pool:'||s.id,'source',s.name,s.id,NULL::timestamptz,NULL::timestamptz,0,NULL::timestamptz FROM membership m JOIN sources s ON s.id=m.source_id
+    WHERE NOT EXISTS (SELECT FROM member_watches w WHERE w.member_id=${member} AND w.source_id=s.id)
+  ), delivery AS (
+    SELECT watch::text AS watch,url,observed,source,excerpt FROM (${individualHits(member,null)}) i
+    UNION ALL
+    SELECT o.id,h.url,h.observed,h.source,h.excerpt FROM (${watchHits(member,null)}) h
+      JOIN membership m ON h.watch=m.id JOIN publications p ON h.record_key='p:'||p.article_id AND p.source_id=m.source_id
+      JOIN owned o ON o.id='pool:'||p.source_id
+  ), hits AS (
+    SELECT watch,max(observed) AS last_hit,count(DISTINCT url) FILTER(WHERE observed>now()-interval '7 days') AS week,
       count(DISTINCT url) FILTER(WHERE observed<=now()-interval '7 days') AS previous,
       count(DISTINCT source) FILTER(WHERE observed>now()-interval '7 days') AS publishers,
       count(DISTINCT url) FILTER(WHERE observed>now()-interval '7 days' AND length(trim(excerpt))>0) AS described
-    FROM (${individualHits(member,null)}) h WHERE observed>now()-interval '14 days' AND observed<=now() GROUP BY watch
+    FROM delivery h WHERE observed>now()-interval '14 days' AND observed<=now() GROUP BY watch
   ), runs AS (
     SELECT r.watch_id,count(*) AS attempts,count(*) FILTER(WHERE outcome!='ok') AS failed,
       sum(fetched) AS fetched,sum(matched) AS matched,sum(changed) AS changed,
@@ -177,9 +211,11 @@ export async function sourceReport(member:string){
   ), shared AS (
     SELECT source_id,count(*) AS attempts,count(*) FILTER(WHERE status='failed') AS failed
     FROM fetch_runs WHERE started_at>now()-interval '7 days' AND status IN ('ok','failed')
-      AND source_id IN (SELECT source_id FROM member_watches WHERE member_id=${member}) GROUP BY source_id
+      AND source_id IN (SELECT source_id FROM owned) GROUP BY source_id
   )
-  SELECT w.id,w.kind,w.name,w.source_id,coalesce(w.last_ok,s.last_ok_at) AS last_ok,w.next_run,
+  SELECT w.id,w.kind,w.name,w.source_id,h.last_hit,s.cursor#>>'{publisherIndexes,primary}' AS primary_ok,
+    ARRAY(SELECT name FROM member_source_packs WHERE member_id=${member} AND
+      (w.source_id=ANY(sources) OR w.id=ANY(watches::text[])) ORDER BY name) packs,coalesce(w.last_ok,s.last_ok_at) AS last_ok,w.next_run,
     coalesce(h.week,0) AS week,coalesce(h.previous,0) AS previous,coalesce(h.described,0) AS described,
     coalesce(h.publishers,0) AS publishers,coalesce(r.attempts,f.attempts,0) AS attempts,
     coalesce(r.failed,f.failed,0) AS failed,r.fetched,r.matched,r.changed,
@@ -193,16 +229,16 @@ export async function sourceReport(member:string){
       WHEN w.kind='topic' AND h.publishers=1 THEN '仅一个来源'
       WHEN r.fetched>0 AND r.matched=0 THEN '筛选条件未命中'
       WHEN h.week>=3 AND h.described=0 THEN '缺少正文摘要' END AS alert
-    FROM member_watches w LEFT JOIN hits h ON h.watch=w.id LEFT JOIN runs r ON r.watch_id=w.id
+    FROM owned w LEFT JOIN hits h ON h.watch=w.id LEFT JOIN runs r ON r.watch_id::text=w.id
     LEFT JOIN sources s ON w.source_id=s.id AND s.enabled AND s.participation_mode='editorial'
-    LEFT JOIN shared f ON f.source_id=s.id WHERE w.member_id=${member} ORDER BY alert NULLS LAST,w.created_at DESC`;
+    LEFT JOIN shared f ON f.source_id=s.id ORDER BY alert NULLS LAST,w.created_at DESC`;
   const coverage=await sql`WITH visible AS (
     SELECT p.source_id,count(DISTINCT p.url) AS n FROM publications p JOIN sources s ON s.id=p.source_id
     WHERE s.enabled AND s.participation_mode='editorial' AND ${listedCondition(new Date())}
       AND p.timeline_at>now()-interval '7 days' GROUP BY p.source_id
   ), catalog AS (
     SELECT DISTINCT s.id,tag,coalesce(v.n,0) AS n,EXISTS(SELECT 1 FROM member_watches w
-      WHERE w.source_id=s.id AND w.member_id=${member}) AS following
+      WHERE w.source_id=s.id AND w.member_id=${member} UNION ALL SELECT 1 FROM member_source_packs WHERE member_id=${member} AND s.id=ANY(sources)) AS following
     FROM sources s LEFT JOIN pool_labels l ON l.source_id=s.id LEFT JOIN visible v ON v.source_id=s.id
     CROSS JOIN LATERAL unnest(coalesce(l.industries,'{}')||coalesce(l.topics,s.tags)) tag
     WHERE s.enabled AND s.participation_mode='editorial' AND tag<>''
@@ -210,4 +246,36 @@ export async function sourceReport(member:string){
     count(*) FILTER(WHERE following) AS subscribed,sum(n)::int AS articles
     FROM catalog GROUP BY tag ORDER BY total DESC,tag`;
   return {rows,coverage};
+}
+
+// Same predicate as delivery, with a transient pack. No subscriptions, fetches or model calls.
+export async function trialPack(member:string,p:Trial){
+  const [result]=await sql`WITH possible AS (
+    SELECT DISTINCT ON(url) url,title,observed FROM (${watchHits(member,null,{...p,full_feed:true})}) h
+    WHERE observed>now()-interval '7 days' ORDER BY url,observed DESC
+  ), accepted AS (
+    SELECT DISTINCT url FROM (${watchHits(member,null,p)}) h WHERE observed>now()-interval '7 days'
+  ), scored AS (SELECT p.*,a.url IS NOT NULL ok FROM possible p LEFT JOIN accepted a USING(url))
+  SELECT count(*)::int total,count(*) FILTER(WHERE ok)::int hits,
+    (SELECT json_agg(r) FROM (SELECT * FROM scored WHERE NOT ok ORDER BY observed DESC LIMIT 4) r) excluded,
+    (SELECT json_agg(r) FROM (SELECT * FROM scored WHERE ok ORDER BY observed DESC LIMIT 4) r) examples FROM scored`;
+  return result;
+}
+
+export async function packBrief(member:string,id:string,day?:string){
+  const [pack]=await sql`SELECT name,version,${day??beijingDate(new Date())}::text AS day
+    FROM member_source_packs WHERE id=${id} AND member_id=${member}`;
+  if(!pack)return null;
+  const items=await sql`WITH selected AS (
+    SELECT DISTINCT ON(h.url) h.*,coalesce('commit:'||nullif(a.raw#>>'{githubRelease,commit}',''),
+      'fact:'||p.fact_id::text,h.url) AS event,
+      CASE WHEN h.record_key LIKE 'w:%' THEN '个人采集' WHEN a.body_status='ok' THEN '已提取正文' ELSE '仅摘要' END AS level
+    FROM (${watchHits(member,id)}) h LEFT JOIN publications p ON p.article_id=substr(h.record_key,3) AND h.record_key LIKE 'p:%'
+    LEFT JOIN articles a ON a.id=p.article_id
+    WHERE h.observed>=${beijingMidnight(pack.day)} AND h.observed<${beijingMidnight(addDays(pack.day,1))}
+    ORDER BY h.url,h.observed DESC,h.record_key
+  ) SELECT max(observed) AS at,json_agg(json_build_object('source',source,'url',url,'title',title,'excerpt',excerpt,
+    'level',level,'revision',revision,'published',published) ORDER BY observed DESC,url) AS refs
+    FROM selected GROUP BY event ORDER BY max(observed) DESC,event`;
+  return {...pack,items};
 }

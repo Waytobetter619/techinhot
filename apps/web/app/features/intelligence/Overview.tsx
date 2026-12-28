@@ -7,13 +7,13 @@ import {useTeam} from "./session";
 import type {Watch} from "./Journal";
 import {Button,Icon,request} from "./ui";
 
-type Hit={watch:string;url:string;title:string;published:string|null;observed:string;source:string;channel:string;name:string;revision:number;excerpt:string;tags:string[]};
+type Hit={level?:string;watch:string;url:string;title:string;published:string|null;observed:string;source:string;channel:string;name:string;revision:number;excerpt:string;tags:string[]};
 type MiniEntity={name:string;entity_key:string;kind:string;documents:number};
 type MiniEvent={record_key:string;event_key:string;actor:string|null;stage:string;category:string;status:string;url:string;published_at:string|null};
 type MiniLedger={summary:{entities:number;events:number;documents:number};entities:MiniEntity[];events:MiniEvent[]};
 type Props={hotEntries?:HotStripEntry[]|null;token?:string;watches?:Watch[];packs?:{id:string;name:string}[];onRefreshAll?:()=>void;children?:ReactNode};
-type Pulse={week:number;sources:number;hours:number[];topics:[string,number][];ranking:[string,number][];
-  latest:{title:string;url:string;observed:string}[]};
+type Pulse={leads?:number;week:number;sources:number;hours:number[];topics:[string,number][];ranking:[string,number][];
+  latest:{title:string;url:string;observed:string;volume?:number;source?:string}[]};
 
 const HOUR=3600000,DAY=24*HOUR;
 const windows=[["all","全部"],["24h","24H"],["7d","7D"]] as const;
@@ -105,7 +105,7 @@ export function Overview({hotEntries,token,watches=[],packs=[],onRefreshAll,chil
   for(const k of [...filters.keys()])if(!["category","channel","tag"].includes(k))filters.delete(k);
   const suffix=filters.size?"?"+filters.toString():"";
   const navigate=useNavigate(),revalidator=useRevalidator();
-  const [watch,setWatch]=useState(()=>packs.find(p=>p.id===new URLSearchParams(search).get("pack"))?.id??"");
+  const [watch,setWatch]=useState(()=>new URLSearchParams(search).get("pack")??"");
   const [win,setWin]=useState<"all"|"24h"|"7d">("all");
   const [items,setItems]=useState<Hit[]>([]);
   const [more,setMore]=useState(false),[offset,setOffset]=useState(0);
@@ -117,11 +117,6 @@ export function Overview({hotEntries,token,watches=[],packs=[],onRefreshAll,chil
   const [now,setNow]=useState(0);
   const personal=!!token;
   const params=watch?"?watch="+encodeURIComponent(watch):"";
-  useEffect(()=>{
-    setNow(Date.now());
-    const timer=setInterval(()=>setNow(Date.now()),1000);
-    return ()=>clearInterval(timer);
-  },[]);
   useEffect(()=>{
     if(!live)return;
     const timer=setInterval(()=>{if(!document.hidden)setTick(t=>t+1);},60000);
@@ -137,9 +132,9 @@ export function Overview({hotEntries,token,watches=[],packs=[],onRefreshAll,chil
     read.then(p=>{
       if(!active)return;
       if(!p?.hours)throw new Error("missing metrics");
-      setPulse(p);setStale(false);
+      setNow(Date.now());setPulse(p);setStale(false);
     }).catch(()=>{if(active)setStale(true);});
-    if(session)request<MiniLedger>(session.token,"/industry?scope="+(personal?"personal":"public")+"&offset=0")
+    if(session)request<MiniLedger>(session.token,"/industry?scope="+(personal?"personal":"public")+(packs.some(p=>p.id===watch)?"&pack="+watch:"")+"&offset=0")
       .then(r=>{if(active)setLedger({...r,owner:session.token});}).catch(()=>{if(active)setLedger(null);});
     else setLedger(null);
     return ()=>{active=false;};
@@ -189,7 +184,7 @@ export function Overview({hotEntries,token,watches=[],packs=[],onRefreshAll,chil
           <RadarGlyph active={live}/>
           <div>
             <div className="th-cmd__eyebrow">
-              <span>{stale?"更新异常":live?"INTEL  /  LIVE":"已暂停"}</span>
+              <span>{stale?"更新异常":live?"上次更新":"已暂停"}</span>
               <span className="th-cmd__clock">{now?liveClock(new Date(now)):"--:--:--"}</span>
             </div>
             <h1>{personal?"个人监测":"情报"}态势</h1>
@@ -204,7 +199,7 @@ export function Overview({hotEntries,token,watches=[],packs=[],onRefreshAll,chil
             <Link to="/team?view=mine" aria-current={personal?"page":undefined}>我的关注</Link>
           </div>
           <button type="button" className="th-cmd-live" aria-label="自动更新" aria-pressed={live} onClick={()=>setLive(v=>!v)}>
-            <span className={"th-dot "+(live?"th-dot--ok":"th-dot--idle")}/>{live?"自动更新":"已暂停"}
+            <span className={"th-dot "+(live?"th-dot--ok":"th-dot--idle")}/>{live?"指标自动更新":"已暂停"}
           </button>
           <button type="button" className="th-cmd-btn" aria-label="更新监测数据" disabled={busy} onClick={reset}>
             <Icon name="refresh"/>
@@ -214,14 +209,14 @@ export function Overview({hotEntries,token,watches=[],packs=[],onRefreshAll,chil
 
       <div className="th-tele-grid" aria-label="态势指标">
         <div className="th-tele th-tele--hero">
-          <div className="th-tele__head"><span>24 小时新增</span></div>
+          <div className="th-tele__head"><span>{personal?"所选范围":"全站"} · 24 小时收录</span></div>
           <div className="th-tele__num ti-num">{count24}<small>条</small></div>
           <Spectrum values={hours}/>
         </div>
         <div className="th-tele">
           <div className="th-tele__head"><span>7 日累计情报</span></div>
           <div className="th-tele__num ti-num">{pulse?.week??"—"}<small>条</small></div>
-          <div className="th-tele__foot">{personal?"当前关注范围":"全站公开动态"} · 按链接去重</div>
+          <div className="th-tele__foot">{personal?"当前关注范围":"全站公开动态"} · 按链接去重{pulse?.leads?" · 另有 "+pulse.leads+" 条标题线索":""}</div>
         </div>
         <Link className="th-tele th-tele--btn" to="/team?view=sources">
           <div className="th-tele__head">7 日活跃信源</div>
@@ -237,13 +232,13 @@ export function Overview({hotEntries,token,watches=[],packs=[],onRefreshAll,chil
       </div>
     </section>
 
-    {tickerItems.length>0&&<div className="th-ticker" aria-label="实时情报快讯">
+    {tickerItems.length>0&&<div className="th-ticker" aria-label="按来源汇总快讯">
       <span className="th-ticker__badge"><Icon name="sparkle"/>快讯</span>
       <div className="th-ticker__viewport">
         <div className="th-ticker__track" style={{animationPlayState:live?undefined:"paused"}}>
           {[...tickerItems,...tickerItems].map((c,idx)=><a key={c.url+"-"+idx} className="th-ticker__item" href={c.url} target="_blank" rel="noreferrer">
             <time>{clock(new Date(c.observed).getTime())}</time>
-            <span>{c.title}</span>
+            <span>{c.title}{c.volume&&c.volume>1?" · "+c.source+" 近七日 "+c.volume+" 篇":""}</span>
           </a>)}
         </div>
       </div>
@@ -252,14 +247,21 @@ export function Overview({hotEntries,token,watches=[],packs=[],onRefreshAll,chil
     <div className="th-dash">
       {!personal?<div className="min-w-0">{children}</div>:<section className="ti-card th-panel th-stream-card">
         <header className="th-panel__head">
-          <h2><span className="th-pulse-tag"/>实时监测流</h2>
+          <h2><span className="th-pulse-tag"/>监测明细</h2>
           <div className="ti-segmented" role="group" aria-label="时间范围">
             {windows.map(([k,label])=><button type="button" key={k} aria-pressed={win===k} onClick={()=>{setWin(k);reset();}}>{label}</button>)}
           </div>
         </header>
         {(watches.length>1||packs.length>0)&&<div className="th-chips">
           {[{id:"",name:"全部"},...packs.map(p=>({id:p.id,name:"包 · "+p.name})),...watches].map(w=><button type="button" key={w.id} className="ti-chip" aria-pressed={watch===w.id}
-            onClick={()=>{setWatch(w.id);setPulse(null);reset();}}>{w.name}</button>)}
+            onClick={()=>{setWatch(w.id);navigate(w.id?"/team?view=mine&pack="+w.id:"/team?view=mine");setNow(0);setPulse(null);reset();}}>{w.name}</button>)}
+        </div>}
+        {focused&&<div className="th-row">
+          <Link className="ti-link" to={"/team?view=ledger&pack="+watch}>包内台账</Link>
+          <Link className="ti-link" to={"/team?view=brief&pack="+watch}>包内日报</Link>
+          <Link className="ti-link" to={"/team?view=ask&pack="+watch}>包内问答</Link>
+          <Link className="ti-link" to={"/team?view=wiki&page=atlas&scope=personal&pack="+watch}>知识页</Link>
+          <Link className="ti-link" to="/team?view=monitor&page=quality">信源质量</Link>
         </div>}
         {!watches.length&&!packs.length&&<Link className="th-banner" to="/team?view=sources">配置第一个信源包 →</Link>}
         {!!pending&&<button type="button" className="th-banner" onClick={reset}>有新动态 · 点击更新</button>}
@@ -277,7 +279,7 @@ export function Overview({hotEntries,token,watches=[],packs=[],onRefreshAll,chil
               <a className="th-tl__title" href={c.url} target="_blank" rel="noreferrer">{c.title}</a>
               {c.excerpt&&<p className="th-tl__excerpt">{c.excerpt}</p>}
               <div className="th-tl__meta">
-                <b className="th-src-pill">{c.source}</b>
+                <b className="th-src-pill">{c.source}</b>{c.level==="summary"&&<span>仅摘要</span>}
                 {c.revision>1&&<span className="ti-tag ti-tag--brand">v{c.revision}</span>}
                 {c.tags.slice(0,3).map(t=><span key={t} className="ti-tag">{t}</span>)}
               </div>
@@ -300,7 +302,7 @@ export function Overview({hotEntries,token,watches=[],packs=[],onRefreshAll,chil
           <div className="th-panel__body">{sources.length?<Rank rows={sources}/>:<div className="th-void">暂无</div>}</div>
         </section>
         {!focused&&session&&!!ledger?.events.length&&<section className="ti-card th-panel th-radar-card">
-          <header className="th-panel__head"><h2><Icon name="clock"/>最新产业事件</h2><Button variant="text" onClick={()=>navigate("/team?view=ledger")}>台账 →</Button></header>
+          <header className="th-panel__head"><h2><Icon name="clock"/>最近事件线索</h2><Button variant="text" onClick={()=>navigate("/team?view=ledger")}>台账 →</Button></header>
           <ul className="th-events">{ledger.events.slice(0,5).map(e=><li key={e.record_key+e.event_key}>
             <div className="th-events__head"><span className="ti-tag ti-tag--brand">{e.category}</span><span>{e.status}</span></div>
             <a href={e.url} target="_blank" rel="noreferrer">{(e.actor??"主体待核实")+" · "+e.stage}</a>

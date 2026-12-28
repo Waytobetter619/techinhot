@@ -1,3 +1,5 @@
+import {loadReport,type ReportKind} from "../publication/reports.ts";
+import {materialScope} from "../publication/monitor.ts";
 import {z} from "zod";
 import {sql} from "../db.ts";
 import {sha256} from "../lib/ids.ts";
@@ -15,8 +17,9 @@ import type {Investigation} from "./monitors.ts";
 import projects from "../../../../industry/evidence/research-projects.json" with {type:"json"};
 
 export const researchInputSchema=z.object({kind:z.literal("research"),query:z.string().trim().min(2).max(300),
-  scope:z.enum(["public","personal","all"]),knowledge:z.boolean()}).strict()
-  .refine(x=>!x.knowledge||x.scope==="all");
+  edition:z.string().regex(/^(daily|weekly|monthly)\/[0-9W-]{6,10}$/).optional(),
+  pack:z.uuid().optional(),scope:z.enum(["public","personal","all","address"]),knowledge:z.boolean()}).strict()
+  .refine(x=>(!x.edition||x.scope==="public")&&(!x.pack||x.scope==="personal")&&(!x.knowledge||x.scope==="all"));
 type Job=Extract<Investigation,{kind:"research"}>;
 type IndexLink={document:string;chunk:string;marker:string};
 type Source={entities?:string[];events?:string[];link?:IndexLink;hint?:string;key:string;url:string;title:string;source:string;at:string;body:string;version:string;channel:string;indexed?:string};
@@ -41,7 +44,16 @@ function words(input:string){
 }
 
 async function materials(job:Job,terms:string[],only?:string[],hits:Remote[]=[]){
-  const publicScope=job.scope!=="personal";
+  const publicScope=!job.edition&&(job.scope==="public"||job.scope==="all");
+  let allowed:string[]|undefined;
+  if(job.edition){
+    const [kind,key]=job.edition.split("/");
+    const issue=await loadReport(kind as ReportKind,key!);
+    if(!issue)return [];
+    allowed=[...issue.highlights,...issue.flashes,...issue.sections.flatMap(s=>s.items)]
+      .flatMap(r=>r.itemId&&r.available?[r.itemId]:[]);
+    if(issue.leadItemId)allowed.push(issue.leadItemId);
+  }
   const semantic=[...new Set(hits.flatMap(r=>r.recordKey?[r.recordKey]:[]))];
   const rows=await sql<Source[]>`WITH candidates AS (
     SELECT s.record_key AS key,s.url,s.title,s.source,s.observed AS at,
@@ -52,12 +64,13 @@ async function materials(job:Job,terms:string[],only?:string[],hits:Remote[]=[])
       ARRAY(SELECT DISTINCT concat_ws(' · ',e.category,e.stage,e.status) FROM industry_events e WHERE e.record_key=d.record_key
         AND EXISTS(SELECT FROM unnest(${terms}::text[]) t WHERE position(t IN lower(concat_ws(' ',e.category,e.stage,e.status,e.quote)))>0)
         ORDER BY 1 LIMIT 4) AS events,
-      CASE WHEN s.watch_id IS NULL THEN '资讯原文' ELSE '个人监测' END AS channel,
-      CASE WHEN s.watch_id IS NULL THEN left(coalesce(nullif(a.body_text,''),a.excerpt,''),100000)
+      CASE WHEN s.watch_id IS NOT NULL THEN '个人监测摘录' WHEN a.body_status='ok' AND nullif(a.body_text,'') IS NOT NULL THEN '资讯原文' ELSE '来源摘要' END AS channel,
+      CASE WHEN s.watch_id IS NULL THEN left(coalesce(CASE WHEN a.body_status='ok' THEN nullif(a.body_text,'') END,a.excerpt,''),100000)
         ELSE left(s.summary,5000) END AS body
     FROM (${industryInputs(job.member)}) s LEFT JOIN articles a ON a.id=s.article_id
     LEFT JOIN industry_documents d ON d.record_key=s.record_key AND d.digest=s.digest AND d.revision=s.revision AND d.extractor=${industryVersion}
-    WHERE s.observed<=now() AND (${job.scope==="all"} OR (s.watch_id IS NULL)=${publicScope})
+    WHERE s.observed<=now() AND ${materialScope(job.member,job.scope,job.pack)}
+      AND (${!allowed} OR s.article_id=ANY(${allowed??[]}::text[]))
       AND (${!only} OR s.record_key=ANY(${only??[]}::text[]))
   ) SELECT * FROM candidates c WHERE length(c.body)>8 AND (${!!only} OR c.key=ANY(${semantic}::text[])
       OR cardinality(entities)+cardinality(events)>0 OR EXISTS(
@@ -116,7 +129,7 @@ export function rankEvidence(docs:Source[],terms:string[]){
 }
 export function supported(c:Claim,refs:Ref[]){
   const used=refs.filter(r=>c.refs.includes(r.id));
-  if(!used.length||used.length!==c.refs.length||/https?:\/\/|www\.|\bE\d+\b/i.test(c.text))return false;
+  if(used.some(r=>r.channel==="来源摘要")||!used.length||used.length!==c.refs.length||/https?:\/\/|www\.|\bE\d+\b/i.test(c.text))return false;
   if(["对比","分歧"].includes(c.kind)&&new Set(used.map(r=>new URL(r.url).hostname)).size<2)return false;
   const source=used.map(r=>r.quote).join(" ");
   const numbers=(s:string):string[]=>s.replaceAll(",","").match(/\d+(?:\.\d+)?%?/g)??[];
@@ -148,7 +161,7 @@ export async function deepResearch(job:Job):Promise<Result>{
     result.terms=[...new Set([...result.terms,...expansion.terms.map(t=>t.toLowerCase())])].slice(0,12);
   }catch{result.status="扩词不可用";}
   let hits:Remote[]=[];
-  if(job.scope!=="personal"&&binding(job.team,true)){
+  if(!job.edition&&(job.scope==="all"||job.scope==="public")&&binding(job.team,true)){
     try{
       const found=await lookupIndex(job.team,job.member,job.query);
       if(!found||!("results" in found))throw Error("No index");

@@ -6,25 +6,25 @@ type Edge=Item&{relation:string};
 type News={at:string;url:string;source:string;title:string};
 type Citation=News&{personal:boolean;id:string;change:string;events:{id:string;stage:string;status:string;quote:string;role:string}[];
   edges:Edge[];links:{url:string;title:string}[]};
-export type Book={kinds:string[];list:Item[];total:number;page:null|Item&{summary:string;synced:boolean;removed:number;
+export type Book={comparison?:{name:string;docs:News[]}[];kinds:string[];list:Item[];total:number;page:null|Item&{summary:string;synced:boolean;removed:number;
   sections:{stage:string;status:string;role:string;count:number;evidence:{url:string;at:string;title:string;quote:string}[]}[];
   highlights:(News&{qualifier:string})[];related:Edge[];docs:Citation[];history:{id:number;at:string;count:number}[]}};
 const empty={q:"",key:"",kind:"",via:"",offset:0};
 
-export function Atlas({token,initial="",range="public"}:{token:string;initial?:string;range?:string}){
-  const [scope,change]=useState(["all","personal"].includes(range)?range:"public"),[f,update]=useState({...empty,q:initial});
+export function Atlas({token,initial="",range="public",pack=""}:{token:string;pack?:string;initial?:string;range?:string}){
+  const [scope,change]=useState(["all","personal","address"].includes(range)?range:"public"),[f,update]=useState({...empty,q:initial});
   const [data,set]=useState<Book>(),[busy,wait]=useState(false),[err,warn]=useState(false);
   const [trail,remember]=useState<typeof f[]>([]);
   useEffect(()=>{
     let active=true;
     wait(true);warn(false);
     const timer=setTimeout(()=>{
-      const params=new URLSearchParams({...f,scope,offset:String(f.offset)});
+      const params=new URLSearchParams({...f,scope,...(pack&&scope==="personal"?{pack}:{}),offset:String(f.offset)});
       request<Book>(token,"/industry/atlas?"+params).then(b=>{if(active)set(b);})
         .catch(()=>{if(active){set(undefined);warn(true);}}).finally(()=>{if(active)wait(false);});
     },180);
     return ()=>{active=false;clearTimeout(timer);};
-  },[token,f,scope]);
+  },[token,f,scope,pack]);
   function reset(patch:Partial<typeof empty>){
     set(undefined);remember([]);update({...empty,...patch});
   }
@@ -43,7 +43,7 @@ export function Atlas({token,initial="",range="public"}:{token:string;initial?:s
       <select className="ti-input" aria-label="知识类型" value={f.kind} onChange={e=>reset({kind:e.target.value})}>
         <option value="">全部类型</option>{(data?.kinds??(f.kind?[f.kind]:[])).map(k=><option key={k}>{k}</option>)}</select>
       <select className="ti-input" aria-label="知识范围" value={scope} onChange={e=>{change(e.target.value);reset({});}}>
-        <option value="public">公开知识</option><option value="personal">仅我的监测</option><option value="all">合并查看</option></select>
+        <option value="public">公开知识</option><option value="personal">{pack?"当前信源包":"仅我的监测"}</option><option value="address">个人网址</option><option value="all">合并查看</option></select>
     </div>
     {err?<p role="alert">知识页暂时无法读取，请刷新重试。</p>:!data?<p>整理证据中…</p>:<div className="th-graph">
       <aside className="ti-card">
@@ -78,7 +78,7 @@ export function Atlas({token,initial="",range="public"}:{token:string;initial?:s
         </section>}
         {!!neighbors.length&&<section className="ti-card ti-card--pad th-stack">
           <h3>关系图谱 · {neighbors.length} 个对象</h3>
-          <small className="ti-muted">点击对象跳转知识页，点击篇数查看共同出处。同文提及不能证明合作。</small>
+          <small className="ti-muted">同文提及不代表合作。</small>
           <div className="atlas-links">{neighbors.map(n=><div key={n.key}>
             <button type="button" onClick={()=>follow(n.key)}>{n.name} ↗</button>
             <small>{n.kind} · {n.relation}</small>

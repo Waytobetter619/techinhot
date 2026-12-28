@@ -178,7 +178,7 @@ export async function decisions(m:TeamMember,f:Filter){
   const [docs,reviews,cases,profiles]=await Promise.all([corpus(),
     sql`SELECT * FROM deal_reviews WHERE team_id=${m.team_id}`,
     sql`SELECT id,subject,kind,note,estimate,assumptions,created_at,due_at,closed_at,outcome
-      FROM decision_cases WHERE team_id=${m.team_id} ORDER BY created_at DESC LIMIT 60`,catalog()]);
+      FROM decision_cases WHERE team_id=${m.team_id} ORDER BY created_at DESC LIMIT 60`,catalog(true)]);
   const lookup=new Map(reviews.map(r=>[r.fingerprint,r]));
   const distinct=new Set<string>(),titles=new Set<string>();
   const allItems=docs.flatMap(d=>{

@@ -1,3 +1,4 @@
+import {materialScope} from "../publication/monitor.ts";
 import {z} from "zod";
 import {sql} from "../db.ts";
 import {industryInputs} from "../publication/industry.ts";
@@ -17,12 +18,12 @@ type Page=Node&{docs:Citation[]};
 
 // Only published evidence is compiled in the background. Private overlays are
 // projected on demand using the requesting account's live watch ownership.
-async function graph(member?:string,scope="public"){
+async function graph(member?:string,scope="public",pack?:string){
   const records=await sql<RecordRow[]>`WITH live AS (
     SELECT s.record_key,s.digest,s.revision,s.observed,s.url,s.title,s.source,s.watch_id IS NOT NULL AS personal
     FROM (${industryInputs(member)}) s JOIN industry_documents d USING(record_key)
     WHERE s.digest=d.digest AND d.revision=s.revision AND d.extractor=${industryVersion}
-      AND (${scope==="all"&&!!member} OR (s.watch_id IS NULL)=${scope!=="personal"})
+      AND ${materialScope(member,scope,pack)}
   ) SELECT l.*,
     coalesce((SELECT jsonb_agg(jsonb_build_object('name',i.name,'key',i.entity_key,'kind',i.kind,'aliases',i.aliases)
       ORDER BY i.entity_key) FROM industry_entities i WHERE i.record_key=l.record_key),'[]') AS nodes,
@@ -103,10 +104,10 @@ export async function compileAtlas(){
 }
 
 export const atlasQuery=z.object({question:z.string().trim().max(300).optional(),q:z.string().trim().max(120).default(""),key:z.string().max(400).default(""),
-  scope:z.enum(["public","personal","all"]).default("public"),via:z.string().max(400).default(""),
+  pack:z.uuid().optional(),scope:z.enum(["public","personal","address","all"]).default("public"),via:z.string().max(400).default(""),
   kind:z.string().max(24).default(""),offset:z.coerce.number().int().min(0).max(100000).default(0)});
 export async function atlas(member:string,input:z.infer<typeof atlasQuery>){
-  const pages=await graph(member,input.scope);
+  const pages=await graph(member,input.scope,input.pack);
   const question=input.question?.toLowerCase();
   const terms=question?[...new Set([...pages.values()].flatMap(p=>[p.name,...p.aliases]))]
     .map(t=>t.trim().toLowerCase()).filter(t=>{
@@ -121,14 +122,28 @@ export async function atlas(member:string,input:z.infer<typeof atlasQuery>){
   const list=matches.slice(0,60).map(n=>({key:n.key,name:n.name,kind:n.kind,count:n.docs.length}));
   const p=input.key?pages.get(input.key):matches[0];
   const kinds=[...new Set([...pages.values()].map(n=>n.kind))].sort();
-  if(!p)return {list,kinds,total:matches.length,page:null};
+  const gap={list,kinds,total:matches.length,page:null};
+  const actions=[/出口|export/i,/交付|deliver/i,/量产|mass production/i,/收购|acqui[rs]/i,/裁员|layoff/i,/禁令|禁运|禁止|\bban\b/i,/许可|licen[sc]/i,/融资|funding/i]
+    .filter(re=>re.test(question??""));
+  const qualifies=(d:Citation)=>!actions.length||[d.title,...d.events.map(e=>e.quote)].some(text=>actions.every(re=>re.test(text)));
+  if(question&&/对比|区别|比较|差异|相比|versus|\bvs\b/i.test(question)){
+    const subjects=new Map<string,Page>();
+    for(const name of terms.filter(x=>!terms.some(t=>t!==x&&t.includes(x)))){
+      const side=[...pages.values()].filter(n=>[n.name,...n.aliases].some(v=>v.toLowerCase()===name))
+        .sort((a,b)=>b.docs.length-a.docs.length)[0];
+      if(side&&side.docs.some(qualifies))subjects.set(side.key,side);
+    }
+    return {...gap,comparison:[...subjects.values()].slice(0,4).map(n=>({name:n.name,docs:n.docs.filter(qualifies).slice(0,4)
+      .map(({title,url,at,source})=>({title,url,at,source}))}))};
+  }
+  if(!p)return gap;
   const history=input.scope==="public"?await sql`SELECT id,version,evidence,created_at FROM atlas_editions
     WHERE subject=${p.key} ORDER BY id DESC LIMIT 6`:[];
   const current=edition(p),synced=current.version===history[0]?.version;
   const prev=history[synced?1:0]?.evidence??[];
   const before=new Map<string,string>(prev.map((e:{id:string;digest:string})=>[e.id,e.digest]));
   const seen=new Set<string>(),related=new Map<string,Edge&{count:number}>();
-  const docs=p.docs.filter(d=>{
+  const docs=p.docs.filter(qualifies).filter(d=>{
     const key=identityKeyForUrl(d.url)??d.url;
     if(seen.has(key))return false;
     seen.add(key);
@@ -142,6 +157,7 @@ export async function atlas(member:string,input:z.infer<typeof atlasQuery>){
     }
     return !input.via||d.edges.some(e=>e.key===input.via);
   });
+  if(question&&!docs.length)return gap;
   const citations=docs.slice(input.offset,input.offset+20).map(d=>({...d,change:!history.length?"":!before.has(d.id)?"新增":
     before.get(d.id)!==d.digest?"修订":""}));
   const issues=docs.filter(d=>d.events.some(e=>["否认或未实现","中止或延期","待核实"].includes(e.status)));

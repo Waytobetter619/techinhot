@@ -41,16 +41,23 @@ export const recordPaperMention: EngineHooks["feederItem"] = async item => {
     WHERE (paper_github_mentions.paper_title,paper_github_mentions.repos) IS DISTINCT FROM (excluded.paper_title,excluded.repos)`;
 };
 
-async function linkedPapers(now: Date) {
+export async function linkedPapers(now: Date) {
   const start = new Date(+now - 35 * DAY);
   const rows = await sql<{ url: string; title: string; published_at: Date; backfill: boolean; body_text: string | null; links: unknown; repos: string[] | null }[]>`
     SELECT paper_url AS url,paper_title AS title,m.published_at,m.backfill,NULL AS body_text,NULL::jsonb AS links,m.repos
     FROM paper_github_mentions m JOIN sources s ON s.id='arxiv-sanity' AND s.enabled
     WHERE m.published_at > ${start} AND m.published_at <= ${now}
     UNION ALL
-    SELECT url, title, published_at, backfill, body_text, raw->'arxiv'->'code' AS links, NULL::text[] AS repos
+    SELECT url, title, published_at, backfill, concat_ws(' ',body_text,excerpt) AS body_text,
+      CASE WHEN source_id='arxiv-sanity' THEN raw->'arxiv'->'code'
+        ELSE to_jsonb(ARRAY(SELECT m[1] FROM regexp_matches(body_html,
+          'href=["''](https://github[.]com/[a-z0-9-]+/[a-z0-9._-]+/?)["'']','gi') m)) END AS links, NULL::text[] AS repos
     FROM articles JOIN sources ON sources.id=articles.source_id
-    WHERE source_id='arxiv-sanity' AND sources.enabled AND published_at > ${start}
+    WHERE (source_id='arxiv-sanity' OR (source_id LIKE 'rss-arxiv-%' AND sources.kind='rss'
+        AND sources.participation_mode='editorial' AND EXISTS (
+          SELECT FROM publications p WHERE p.article_id=articles.id AND p.visibility='public'
+            AND p.eligible AND (NOT p.selected OR p.visible_after<=${now}))))
+      AND sources.enabled AND published_at > ${start}
       AND published_at <= ${now} AND NOT EXISTS (SELECT 1 FROM paper_github_mentions m WHERE m.article_id=articles.id)`;
   const byRepo = new Map<string, Map<string, Paper>>();
   for (const row of rows) {
@@ -183,5 +190,6 @@ export async function scanPaperGithub(now = new Date(), readActivity = githubAct
     created += count;
     if (stop) break;
   }
-  return { created, checked, unavailable, ...(patentConfigError ? { patentConfigError } : {}) };
+  return { created, checked, unavailable, linkedRepos:byRepo.size, recentProjects:candidates.length,
+    patentProjects:projects.size, coverage:!candidates.length&&!projects.size?"no-input":!checked?"waiting":unavailable?"partial":"checked", ...(patentConfigError ? { patentConfigError } : {}) };
 }

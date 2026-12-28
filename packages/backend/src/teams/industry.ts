@@ -1,3 +1,4 @@
+import {materialScope} from "../publication/monitor.ts";
 import { z } from "zod";
 import { sql } from "../db.ts";
 import { industryInputs } from "../publication/industry.ts";
@@ -45,16 +46,16 @@ export async function structureIndustry() {
 export const industryQuery=z.object({
   q:z.string().trim().max(120).default(""),kind:z.string().max(32).default(""),
   category:z.string().max(32).default(""),status:z.string().max(32).default(""),
-  scope:z.enum(["all","public","personal"]).default("all"),
+  pack:z.uuid().optional(),scope:z.enum(["all","public","personal","address"]).default("all"),
   offset:z.coerce.number().int().min(0).max(1000000).default(0)
 });
 
 export async function industryLedger(member:string,f:z.infer<typeof industryQuery>) {
   const inputs=industryInputs(member);
-  const visible=sql`WITH visible AS (
-    SELECT s.*,d.processed_at FROM (${inputs}) s JOIN industry_documents d USING(record_key)
+  const visible=sql`WITH inputs AS MATERIALIZED (${inputs}), visible AS MATERIALIZED (
+    SELECT s.*,d.processed_at FROM inputs s JOIN industry_documents d USING(record_key)
     WHERE d.digest=s.digest AND d.revision=s.revision AND d.extractor=${industryVersion}
-      AND (${f.scope==="all"} OR (s.watch_id IS NULL)=${f.scope==="public"})
+      AND ${materialScope(member,f.scope,f.pack)}
   ), matched AS (
     SELECT i.* FROM visible v JOIN industry_entities i USING(record_key)
     WHERE (${!f.kind} OR i.kind=${f.kind}) AND (${!f.q} OR
@@ -67,21 +68,31 @@ export async function industryLedger(member:string,f:z.infer<typeof industryQuer
     SELECT m.* FROM matched m WHERE ${!f.category&&!f.status} OR EXISTS(
       SELECT FROM events e WHERE e.record_key=m.record_key AND m.entity_key=ANY(e.entity_keys))
   )`;
-  const [summary,entities,events]=await Promise.all([
-    sql`${visible} SELECT (SELECT count(DISTINCT entity_key) FROM catalog) AS entities,
-      (SELECT count(*) FROM events) AS events,(SELECT count(DISTINCT record_key) FROM catalog) AS documents`,
-    sql`${visible} SELECT c.entity_key,min(c.name) AS name,min(c.kind) AS kind,
+  // Share the visibility and evidence snapshot across counts and both paginated lists.
+  // Sparse pack membership badly underestimates join cardinality. Limit the plan
+  // choice to this one read, never change settings on the shared connection.
+  return sql.begin(async tx=>{
+    await tx`SET LOCAL jit=off`;
+    await tx`SET LOCAL enable_nestloop=off`;
+    const [result]=await tx`${visible}, entity_page AS (
+    SELECT c.entity_key,min(c.name) AS name,min(c.kind) AS kind,
       count(DISTINCT c.record_key) AS documents,array_agg(DISTINCT alias ORDER BY alias) AS aliases,
       (array_agg(v.url ORDER BY v.observed DESC,v.record_key))[1] AS url
-      FROM catalog c JOIN visible v USING(record_key) CROSS JOIN LATERAL unnest(c.aliases) AS alias
-      GROUP BY c.entity_key ORDER BY documents DESC,c.entity_key LIMIT 25 OFFSET ${f.offset}`,
-    sql`${visible} SELECT e.*,v.title,v.source,v.url,v.published_at,v.processed_at,v.revision,v.watch_id IS NOT NULL AS personal,
+    FROM catalog c JOIN visible v USING(record_key) CROSS JOIN LATERAL unnest(c.aliases) AS alias
+    GROUP BY c.entity_key ORDER BY documents DESC,c.entity_key LIMIT 25 OFFSET ${f.offset}
+  ), event_page AS (
+    SELECT e.*,v.title,v.source,v.url,v.published_at,v.processed_at,v.revision,v.watch_id IS NOT NULL AS personal,
       actor.name AS actor,(SELECT jsonb_agg(jsonb_build_object('key',i.entity_key,'kind',i.kind,'name',i.name)
         ORDER BY i.kind,i.name) FROM industry_entities i WHERE i.record_key=e.record_key
           AND i.entity_key=ANY(e.entity_keys)) AS related
-      FROM events e JOIN visible v USING(record_key)
-      LEFT JOIN industry_entities actor ON actor.record_key=e.record_key AND actor.entity_key=e.actor_key
-      ORDER BY v.observed DESC,e.record_key,e.event_key LIMIT 25 OFFSET ${f.offset}`
-  ]);
-  return {summary:summary[0],entities,events};
+    FROM events e JOIN visible v USING(record_key)
+    LEFT JOIN industry_entities actor ON actor.record_key=e.record_key AND actor.entity_key=e.actor_key
+    ORDER BY v.observed DESC,e.record_key,e.event_key LIMIT 25 OFFSET ${f.offset}
+  )
+  SELECT json_build_object('entities',count(DISTINCT entity_key),'events',(SELECT count(*) FROM events),
+    'documents',count(DISTINCT record_key)) AS summary,
+    coalesce((SELECT json_agg(r) FROM entity_page r),'[]') AS entities,
+    coalesce((SELECT json_agg(r) FROM event_page r),'[]') AS events FROM catalog`;
+    return {summary:result!.summary,entities:result!.entities,events:result!.events};
+  });
 }

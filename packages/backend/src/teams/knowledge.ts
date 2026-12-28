@@ -46,7 +46,12 @@ export async function dashboard(team:string) {
         row_number() OVER (PARTITION BY subject ORDER BY id DESC) AS rank
       FROM knowledge_assessments WHERE team_id=${team}
     ) h WHERE rank<=4 ORDER BY id DESC`,
-    sql`SELECT state,count(*) AS n,max(updated_at) AS updated FROM knowledge_exports WHERE team_id=${team} GROUP BY state`]);
+    sql`SELECT e.state,count(*) AS n,max(e.updated_at) AS updated,min(e.due_at) AS due,
+      count(*) FILTER(WHERE e.article_id LIKE 'arxiv:%') AS papers,
+      count(*) FILTER(WHERE e.article_id LIKE 'github:%') AS repos,
+      count(*) FILTER(WHERE s.site_fulltext AND s.syndicate_fulltext AND a.body_status='ok' AND nullif(a.body_text,'') IS NOT NULL) AS full
+      FROM knowledge_exports e LEFT JOIN articles a ON a.id=e.article_id LEFT JOIN sources s ON s.id=a.source_id
+      WHERE e.team_id=${team} GROUP BY e.state`]);
   const nodes=buildGraph(rows).map(node=>{
     const revisions=history.filter(h=>h.subject===node.name);
     const active=revisions[0]?.version===node.version?revisions.shift():null;

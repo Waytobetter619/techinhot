@@ -90,3 +90,21 @@ test("live intake, exact repository matching, baseline suppression, partial GitH
   const retried = await scanPaperGithub(later, async repo => ({complete:true,commits:repo==="c/partial" ? [{sha:"a".repeat(40),at:ago(1)}]:[]}));
   assert.equal(retried.created,1);
 });
+
+test("public RSS arXiv links survive flattened placeholders, names and withdrawn items are excluded",async()=>{
+  const {linkedPapers}=await import("../signals.ts");
+  const id="rss-arxiv-rect",url="https://arxiv.org/abs/2612.40326",now=new Date();
+  await sql`INSERT INTO sources(id,name,kind,config) VALUES(${id},'arXiv','rss','{}')`;
+  await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at,published_at,body_html,body_text)
+    VALUES(${id},${id},${id},${url},'AnomalyPruning',${now},${now},${now},
+    '<a href="https://github.com/HUST-SLOW/AnomalyPruning">this https URL</a>','this https URL')`;
+  await sql`INSERT INTO publications(article_id,title,source_id,channel,url,discovered_at,timeline_at,published_at,sort_at,eligible,selected,visible_after)
+    VALUES(${id},'AnomalyPruning',${id},'news',${url},${now},${now},${now},${now},true,false,${now})`;
+  const key="hust-slow/anomalypruning";
+  assert.ok((await linkedPapers(now)).get(key)?.has("2612.40326"));
+  await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${id}`;
+  assert.ok(!(await linkedPapers(now)).has(key));
+  await sql`UPDATE publications SET visibility='public' WHERE article_id=${id}`;
+  await sql`UPDATE articles SET body_html=NULL,body_text='AnomalyPruning' WHERE id=${id}`;
+  assert.ok(!(await linkedPapers(now)).has(key));
+});

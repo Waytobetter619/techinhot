@@ -37,7 +37,7 @@ export const SITE = {
   /** 反馈表单邮箱框里的提示。 */
   feedbackEmailHint: "留下邮箱，我们可以回信联系你",
   /** 一句话介绍：搜索引擎、分享卡片、RSS、llms.txt 会用。 */
-  description: `从海外官方信源和 Techin 产业舆情库里挑出值得看的科技产业动态，把同一件事的多篇报道归到一起，${EDITION_WHEN.daily} 出一份日报。`,
+  description: `追踪公开资讯、研究论文和开源项目，${EDITION_WHEN.daily} 出一份日报。`,
   /** llms.txt 里一句话介绍下面的一段详细介绍（选填）。 */
   llmsIntro: null as string | null,
   /** 一行小字：分享图、海报下方。 */
@@ -153,7 +153,7 @@ export const ABOUT = {
   sourcesFallback: "几十",
   /** 信源河动画下面的四个环节。 */
   steps: {
-    collect: "海外官方博客、科技媒体和 Techin 产业舆情库都在看；更新越勤的源看得越勤，最快 15 分钟看一次。",
+    collect: "海外官方博客和科技媒体都在看；更新越勤的源看得越勤，最快 15 分钟看一次。",
     store: "抓到的都存下来，同一件事的报道归到一起，热点榜就是从这里算出来的。",
     select: `模型先看是不是科技产业的事、有没有实际信息，再写中文标题、摘要和${ITEM_COPY.reasonLabel}；营销稿和重复转发进不来。`,
     publish: `${EDITION_WHEN.daily} 出日报，${EDITION_WHEN.weekly} 出周报，${EDITION_WHEN.monthly} 出月报。`,

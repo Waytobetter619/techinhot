@@ -8,7 +8,11 @@ import { num } from "../../features/admin/format";
 import { AdminPage, Badge, Button, ButtonLink, Card, DataTable, Input, Pager, Time } from "../../features/admin/ui";
 import { adminGet } from "../../lib/admin.server";
 
-interface Page<T> { rows: T[]; page: number; hasMore: boolean }
+interface Page<T> {
+  pool?:{id:string;name:string;health:string;last_ok_at:string|null;fail_count:number;primary_ok:string|null;industries:string[];topics:string[];packs:number;latest:string|null;registry:number|null}[];
+  run?:{finished_at:string;status:string;coverage?:string;checked?:string;unavailable?:string;projects?:string;patents?:string};
+  checks?:{repo:string;checked_at:string;status:string}[];
+  rows: T[]; page: number; hasMore: boolean }
 interface Source {
   id: number; name: string; channel_type: string; industry_tag: string; tier: string; status: string;
   last_checked_at: string | null; last_article_at: string | null; error_msg: string | null;
@@ -39,7 +43,7 @@ interface Reference {
 }
 const sections:Record<string,string>={news:"Latent Space · AI News",podcast:"Latent Space · 播客",article:"Latent Space · 文章",alphaxiv:"alphaXiv · 热门论文"};
 type Trace={id:string;title:string;source:string;url:string;at:string;digest:string;papers:string[];repositories:string[];chains:Chain[]};
-const views = { traces:"跨渠道研判", references:"采集证据", sessions:"渠道授权", economy:"信源贡献", outcomes:"预警回测", canaries: "字段巡检", "paper-github": "跨渠道弱信号预警", metrics: "七日指标", sources: "信源主档", "sync-logs": "同步记录", costs: "成本明细" } as const;
+const views = { traces:"跨渠道研判", references:"采集证据", sessions:"渠道授权", economy:"信源贡献", outcomes:"预警回测", canaries: "字段巡检", "paper-github": "跨渠道弱信号预警", metrics: "外部接入指标", sources: "在采信源", "sync-logs": "同步记录", costs: "成本明细" } as const;
 type View = keyof typeof views;
 const statusLabels: Record<string, string> = {
   active: "启用", paused: "暂停", error: "异常", success: "成功", partial: "部分成功", failed: "失败",
@@ -206,6 +210,20 @@ export default function SourceHub({ loaderData }: Route.ComponentProps) {
       </Form>}
     </div>
     {loaderData.view === "references" && <p className="mb-4 text-sm text-ink-2">同一篇文章中的论文和仓库分别列出，未确认对应关系。推荐仓库不自动启用，转载与热榜不重复计入跨渠道预警。</p>}
+    {loaderData.view==="sources"&&<Card title={"在采信源 · "+(loaderData.pool?.length??0)}>
+      {loaderData.pool?.map(s=><details key={s.id} className="py-2">
+        <summary>{s.name} · {s.fail_count?"连续失败 "+s.fail_count+" 次":s.last_ok_at?"采集成功":"待采集"} · {s.packs} 个包 {s.primary_ok==="false"?" · 原站异常，备用索引运行中":""}</summary>
+        <p>{[...s.industries,...s.topics].join(" / ")||"未标注"} · {s.registry?"外部主档 #"+s.registry:"未关联外部主档"}</p>
+        <p>最近成功 {s.last_ok_at?new Date(s.last_ok_at).toLocaleString():"暂无"} · 最近获得正文 {s.latest?new Date(s.latest).toLocaleString():"暂无"}</p>
+        <Link to={"/admin/sources/"+encodeURIComponent(s.id)} className="text-accent">采集记录与配置 →</Link>
+      </details>)}
+      <h3>外部接入主档</h3>
+    </Card>}
+    {(loaderData.view==="costs"||loaderData.view==="metrics")&&!loaderData.rows.length&&<p>当前范围未关联计量记录，无法推算实际用量。</p>}
+    {loaderData.view==="paper-github"&&<Card title="最近一次扫描">
+      {loaderData.run?<p>{new Date(loaderData.run.finished_at).toLocaleString()} · {loaderData.run.status!=="ok"?"执行失败":loaderData.run.coverage==="no-input"?"没有可查项目":loaderData.run.coverage==="waiting"?"等待下一轮":"近期项目 "+(loaderData.run.projects??"未知")} · 本轮检查 {loaderData.run.checked??"—"} · 不可用 {loaderData.run.unavailable??"—"} · {Number(loaderData.run.patents)?"专利项目 "+loaderData.run.patents:"专利映射未启用"}</p>:<p>尚无扫描记录</p>}
+      <details><summary>最新项目检查记录</summary>{loaderData.checks?.map(c=><p key={c.repo}><a target="_blank" rel="noreferrer" href={"https://github.com/"+c.repo}>{c.repo} ↗</a> · {new Date(c.checked_at).toLocaleString()} · {c.status}</p>)}</details>
+    </Card>}
     {loaderData.view === "paper-github" && <p className="mb-4 text-sm text-ink-2">同一项目至少两个渠道的近七日数量高于各自前四周周均值时触发。专利按标题中的监测词与申请号计数，论文按本站收录的仓库引用计数，GitHub 按默认分支提交计数。</p>}
     {loaderData.view==="traces"&&<p className="mb-4 text-sm text-ink-2">只展示引用了论文的资讯。同篇提及的仓库须核验后才会建立关联。已存在的论文与 GitHub 预警会自动与报道中的确切标识匹配。</p>}
     <Card pad={false}><Results {...loaderData} /></Card>

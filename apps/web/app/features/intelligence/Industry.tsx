@@ -19,27 +19,28 @@ const lists={
   status:["全部状态","来源陈述","计划或预期","中止或延期","否认或未实现","待核实"]
 };
 
-export function Industry({token}:{token:string}){
+export function Industry({token,pack}:{token:string;pack?:string}){
   const {state}=useLocation();
-  const [filters,setFilters]=useState({...empty,q:typeof state?.entity==="string"?state.entity:""}),[offset,page]=useState(0),[data,setData]=useState<Ledger>();
+  const [filters,setFilters]=useState({...empty,scope:pack?"personal":"all",q:typeof state?.entity==="string"?state.entity:""}),[offset,page]=useState(0),[data,setData]=useState<Ledger>();
   const [entities,toggle]=useState(false),[error,warn]=useState(""),[tick,reload]=useState(0);
   useEffect(()=>{
     let active=true;
     warn("");setData(undefined);
     const timer=setTimeout(()=>{
-      const query=new URLSearchParams({...filters,offset:String(offset)});
+      const query=new URLSearchParams({...filters,...(pack&&filters.scope==="personal"?{pack}:{}),offset:String(offset)});
       request<Ledger>(token,"/industry?"+query).then(r=>{if(active)setData(r);})
         .catch(()=>{if(active)warn("台账读取失败，请重试。");});
     },200);
     return ()=>{active=false;clearTimeout(timer);};
-  },[token,filters,offset,tick]);
+  },[token,filters,offset,tick,pack]);
   function change(patch:Partial<typeof empty>){
     setFilters(f=>({...f,...patch}));page(0);
   }
   const total=data?(entities?data.summary.entities:data.summary.events):0;
   return <>
     <div className="th-row"><h1 className="th-grow">产业台账</h1>
-      <Link className="ti-link" to={"/team?view=wiki&page=atlas&q="+encodeURIComponent(filters.q)}>打开知识页 ↗</Link>
+      {pack&&<Link className="ti-link" to={"/team?view=mine&pack="+pack}>返回信源包</Link>}
+      <Link className="ti-link" to={"/team?view=wiki&page=atlas&q="+encodeURIComponent(filters.q)+"&scope="+filters.scope+(pack&&filters.scope==="personal"?"&pack="+pack:"")}>打开知识页 ↗</Link>
       <Button onClick={()=>reload(n=>n+1)}>刷新台账</Button></div>
     <PublicTraces token={token}/>
     <section className="ti-card ti-card--pad th-stack">
@@ -47,7 +48,7 @@ export function Industry({token}:{token:string}){
         maxLength={120} onChange={e=>change({q:e.target.value})}/>
       <div className="th-grid">{(Object.keys(lists) as (keyof typeof lists)[]).map(key=>
         <select className="ti-input" key={key} aria-label={lists[key][0]} value={filters[key]} onChange={e=>change({[key]:e.target.value})}>
-          {lists[key].map((v,i)=><option key={v} value={key==="scope"?["all","public","personal"][i]:i?v:""}>{v}</option>)}
+          {lists[key].map((v,i)=><option key={v} value={key==="scope"?["all","public","personal"][i]:i?v:""}>{key==="scope"&&i===2&&pack?"当前信源包":v}</option>)}
         </select>)}</div>
       <div className="th-row">
         <Button variant={!entities?"primary":"secondary"} onClick={()=>{page(0);toggle(false);}}>事件线索 {data?.summary.events}</Button>
@@ -55,7 +56,7 @@ export function Industry({token}:{token:string}){
         <Button variant="text" onClick={()=>change(empty)}>清空筛选</Button>
         {data&&<span className="ti-muted">涉及 {data.summary.documents} 篇资料</span>}
       </div>
-      <p className="ti-muted">按标题和摘要提取。每条线索对应一篇资料，多篇报道可能涉及同一事件。原文提到的实体不一定是参与方，金额不可直接累加。</p>
+      <p className="ti-muted">按报道计数，金额不可直接相加。</p>
     </section>
     {error?<p role="alert">{error}</p>:!data?<p aria-busy="true">正在查询台账…</p>:!total?
       <p className="th-hint">当前条件下没有匹配项。新资料将在下一轮处理后显示。</p>:entities?

@@ -13,12 +13,24 @@ export function Reports({token,initial}:{token:string;initial:Account}) {
   const [job,setJob]=useState(""),[status,setStatus]=useState(""),[busy,setBusy]=useState(false);
   const [params]=useSearchParams();
   const edition=params.get("edition");
+  const id=params.get("id");
+  useEffect(()=>{
+    if(!id||!/^[a-f0-9-]{36}$/i.test(id))return;
+    let live=true;
+    request<Report>(token,"/reports/"+id).then(r=>{if(live)setReport(r);}).catch(()=>{if(live)setStatus("报告不可用");});
+    return ()=>{live=false;};
+  },[token,id]);
   const selected=editions.findIndex(v=>v.kind+"/"+v.key===edition);
   const editor=account.role==="editor";
   const refresh=useCallback(async()=>{
-    const [a,s,r,e]=await Promise.all([request<Account>(token,""),request<Feed[]>(token,"/sources"),
+    const [a,s,r,e]=await Promise.allSettled([request<Account>(token,""),request<Feed[]>(token,"/sources"),
       request<Listing[]>(token,"/reports"),request<Edition[]>(token,"/editions")]);
-    setAccount(a);setSources(s);setReports(r);setEditions(e);
+    if(a.status==="fulfilled")setAccount(a.value);
+    if(s.status==="fulfilled")setSources(s.value);
+    if(r.status==="fulfilled")setReports(r.value);
+    if(e.status==="fulfilled")setEditions(e.value);
+    const missing=["账号","共享信源","报告","刊物"].filter((_,i)=>[a,s,r,e][i]?.status==="rejected");
+    if(missing.length)setStatus(missing.join("、")+"读取失败，请刷新。");
   },[token]);
   useEffect(()=>{void refresh().catch(e=>setStatus(e.message));},[refresh]);
   useEffect(()=>{

@@ -12,11 +12,11 @@ import { AdminPage, Button, Card, Empty, Field, Input, Select, Textarea } from "
 export const meta: Route.MetaFunction = () => [{ title: `新建信源 · ${SITE.name} 后台` }];
 
 const TEMPLATES: Record<string, Record<string, unknown>> = {
-  rss: { feedUrl: "https://example.com/feed.xml" },
-  web_list: { url: "https://example.com/blog", baseUrl: "https://example.com", itemSelector: "article", linkSelector: "a", titleSelector: "h2", allowUrlPrefixes: ["https://example.com/blog/"] },
-  json_list: { url: "https://example.com/api/posts", mode: "json_api", method: "GET", itemsPath: "data.items", titlePaths: ["title"], urlTemplate: "{raw:url}", summaryPaths: ["summary"] },
-  x_search: { query: "from:handle -filter:replies", searchType: "Latest" },
-  mp_account: { ghid: "gh_", nickname: "" },
+  rss: { feedUrl: "" },
+  web_list: { url: "", baseUrl: "", itemSelector: "article", linkSelector: "a", titleSelector: "h2", allowUrlPrefixes: [""] },
+  json_list: { url: "", mode: "json_api", method: "GET", itemsPath: "data.items", titlePaths: ["title"], urlTemplate: "{raw:url}", summaryPaths: ["summary"] },
+  x_search: { query: "", searchType: "Latest" },
+  mp_account: { ghid: "", nickname: "" },
   external: {},
 };
 
@@ -27,6 +27,8 @@ export default function NewSource() {
   const [form, setForm] = useState({ id: "", name: "", kind: "rss", tier: "T2", selection_class: "", participation_mode: "editorial", interval_minutes: 30, first_party: false, site_fulltext: SOURCE_DEFAULTS.siteFulltext, syndicate_fulltext: false, tags: "" });
   const [config, setConfig] = useState(JSON.stringify(TEMPLATES.rss, null, 2));
   const [error, setError] = useState<string | null>(null);
+  const [verified,mark]=useState("");
+  const signature=JSON.stringify([form.id,form.kind,config]);
   const [preview, setPreview] = useState<AdminSourcePreview | null>(null);
   const [duplicate, setDuplicate] = useState<{ id: string; name: string } | null>(null);
 
@@ -41,7 +43,7 @@ export default function NewSource() {
   };
 
   return (
-    <AdminPage title="新建信源" subtitle="先判重、先预览：优先 RSS/JSON 等稳定协议；首抓成功且有真实条目才算接入完成。一手身份要有运营主体或官方交叉链接证据。">
+    <AdminPage title="新建信源" subtitle="填写真实地址，预览有内容后可创建。">
       <SourceInspection useDraft={(kind, config, name) => {
         setForm(f => ({ ...f, kind, name: f.name || name || "" }));
         setConfig(JSON.stringify(config, null, 2));
@@ -110,7 +112,7 @@ export default function NewSource() {
           </div>
           {duplicate && (
             <div className="mt-4 rounded-card bg-amber/10 px-4 py-3 text-[13px] text-ink-2 ring-1 ring-amber/25">
-              这个地址已经在监控：<Link className="font-medium text-accent" to={`/admin/sources/${encodeURIComponent(duplicate.id)}`}>{duplicate.name}</Link>（{duplicate.id}）。没有新建。
+              此地址已监测 · <Link className="font-medium text-accent" to={`/admin/sources/${encodeURIComponent(duplicate.id)}`}>{duplicate.name}</Link>（{duplicate.id}）。没有新建。
             </div>
           )}
           <div className="mt-5 flex justify-end gap-2">
@@ -120,7 +122,7 @@ export default function NewSource() {
                 const c = parsed();
                 if (!c) return;
                 const r = await run<AdminSourcePreview>("POST", "/api/admin/sources/preview", { id: form.id || "draft", kind: form.kind, config: c }, { label: "preview", revalidate: false });
-                if (r) setPreview(r);
+                setPreview(r??null);mark(r?.items.length?signature:"");
               }}
             >
               预览抓取
@@ -128,7 +130,7 @@ export default function NewSource() {
             <Button
               tone="primary"
               busy={pending === "create"}
-              disabled={!form.id || !form.name}
+              disabled={!form.id || !form.name || (form.kind!=="external"&&verified!==signature)}
               onClick={async () => {
                 const c = parsed();
                 if (!c) return;

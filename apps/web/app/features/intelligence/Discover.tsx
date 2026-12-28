@@ -72,7 +72,7 @@ export function Discover({token,initialQuery="",catalogue,following,editor,onDon
     {reviewing?<Reviews token={token} editor={editor} search={search} trial={open} following={following}
       follow={id=>void send("/watches",{kind:"source",value:id})}/>:batch?<Batch token={token} done={onDone}/>:adding ? <>
       <Card title="你想关注哪个网站？">
-        <p className="ti-muted">只需提供公开网址。系统会先查找已有信源，再根据样本选择读取方式。确认后才开始监测。</p>
+        <p className="ti-muted">输入网址，预览后再启用。</p>
         <form onSubmit={e=>{e.preventDefault();void send("/investigations",{kind:"preview",url:address.trim(),intent,candidateId});}}>
           <label>信源地址<Input required type="url" pattern="https://.+" placeholder="https://…" value={address} readOnly={!!candidateId} disabled={busy} onChange={e=>{setAddress(e.target.value);setTrial(null);}}/></label>
           <label>你想收到什么？（选填）<Input maxLength={300} placeholder="例如，只看固态电池、量产，排除招聘" value={intent} disabled={busy} onChange={e=>{setIntent(e.target.value);setTrial(null);}}/></label>
@@ -103,7 +103,7 @@ export function Discover({token,initialQuery="",catalogue,following,editor,onDon
           {editor && <Button variant="primary" icon="bell" disabled={!query.trim()||busy} onClick={()=>void send("/watches",{kind:"topic",value:query.trim()})}>关注此主题</Button>}</div>
         <div className="th-row">{[...tags].sort((a,b)=>b[1]-a[1]).slice(0,12).map(([tag,n])=>
           <button className="ti-chip" aria-pressed={query===tag} key={tag} disabled={busy} onClick={()=>search(query===tag?"":tag)}>{tag} <span className="ti-count">{n}</span></button>)}</div>
-        <p className="ti-muted">关注主题后，将自动匹配公共池中的标题、摘要和标签，包括以后加入的来源。</p>
+        <p className="ti-muted">匹配现有及新增信源。</p>
         {editor&&<>
           <div className="th-row">
             <Button icon="sparkle" disabled={busy||!query.trim()} onClick={()=>void send("/investigations",{kind:"suggest",query:query.trim()})}>AI 发现信源</Button>

@@ -14,7 +14,7 @@ export const scanInput=z.object({confirmed:z.literal(true),query:z.string().trim
 export const decisionInput=z.object({confirmed:z.literal(true),id:z.string().regex(/^[a-f0-9]{64}$/),
   version:z.string().max(50),decision:z.enum(["accepted","rejected"])}).strict();
 
-export async function catalog(){
+export async function catalog(includeRss=false){
   const result=new Map<string,Profile>();
   const add=(p:Omit<Profile,"key">)=>{
     if(!/^[\w.-]+\/[\w.-]+$/.test(p.repo)||!/^\d{4}\.\d{4,5}$/.test(p.paper))return;
@@ -27,6 +27,20 @@ export async function catalog(){
   for(const m of mentions){
     const id=m.paper_url.match(/^https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\/(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?$/i)?.[1];
     if(id)for(const repo of m.repos)add({repo,paper:id,title:m.paper_title,overview:m.summary,date:m.published_at.toISOString().slice(0,10),sha:"",source:m.article_id});
+  }
+  // Surface live paper links for review without automatically scheduling model verification.
+  if(includeRss){
+    const refs=await sql`SELECT p.article_id,p.url,p.title,p.summary,p.published,link[1] AS repo
+      FROM (${publicKnowledge()}) p JOIN articles a ON a.id=p.article_id
+      CROSS JOIN LATERAL regexp_matches(concat_ws(' ',a.body_html,a.excerpt,a.body_text),
+        'https://github[.]com/([a-z0-9-]{1,39}/[a-z0-9._-]{1,100})','gi') link
+      WHERE p.source_id LIKE 'rss-arxiv-%' AND p.published BETWEEN now()-interval '35 days' AND now()
+      ORDER BY p.published DESC,p.article_id LIMIT 2000`;
+    for(const r of refs){
+      const paper=r.url.match(/^https?:\/\/arxiv\.org\/abs\/(\d{4}\.\d{4,5})(?:v\d+)?\/?$/i)?.[1];
+      const repo=r.repo.toLowerCase().replace(/\.+$/,"").replace(/\.git$/,"");
+      if(paper&&!repo.endsWith("/"))add({repo,paper,title:r.title,overview:r.summary,date:r.published.toISOString().slice(0,10),sha:"",source:r.article_id});
+    }
   }
   // The author links the repository. The news item need only cite the paper.
   // This is not evidence of usage, or of a commit existing on the news date.

@@ -15,7 +15,7 @@ test("a shipment plan and its correction retain different evidence and the origi
 import {chromium,expect} from "@playwright/test";
 import {fakeApi,startWebServer,visit} from "./web-server.ts";
 
-test("guests see public metrics and members without watches land on the shared home", {timeout:45000},async()=>{
+test("guests see public metrics and members without subscriptions start with source packs, then visit the shared home", {timeout:45000},async()=>{
   const requests:string[]=[];
   const api=fakeApi((url,res,req)=>{
     if(url.pathname==="/api/site/timeline")return {filters:{channel:"all",category:null,tag:null},cards:[],dayCounts:{},nextCursor:null,hot:[{rank:1,title:"芯片产业热点",heat:18,trend:"up",storyPublicId:"event",itemId:null,participants:[],participantCount:0}]};
@@ -63,7 +63,9 @@ test("guests see public metrics and members without watches land on the shared h
       await page.getByLabel("账号").fill("fixture");
       await page.getByLabel("密码").fill("fixture-pass");
       await page.getByRole("button",{name:"进入工作区"}).click();
-      await expect(page).toHaveURL(web.origin+"/");
+      await expect(page).toHaveURL(web.origin+"/team?view=sources");
+      await expect(page.getByRole("button",{name:"新建空白包"})).toBeVisible();
+      await nav.getByRole("link",{name:"情报纵览"}).click();
       await expect(page.getByText("量子团队 · 编辑")).toBeVisible();
       await expect(page.getByText("2条",{exact:true})).toBeVisible();
       await nav.getByRole("link",{name:"知识问答"}).click();
@@ -74,7 +76,11 @@ test("guests see public metrics and members without watches land on the shared h
       await expect(page.getByText(/WeKnora 文档 doc-73.*chunk-24/)).toBeVisible();
       await expect(page.getByText(/相关实体.*测试芯片企业/)).toBeVisible();
       await expect(page.getByText("已联合检索")).toBeVisible();
-      await expect(page.getByText("同时检索 WeKnora")).toBeVisible();
+      const kb=page.getByRole("checkbox",{name:/深度研究时检索团队知识库/});
+      await expect(kb).toBeDisabled();
+      const scope=page.getByLabel("问答范围");
+      await scope.selectOption("all");await kb.check();await expect(scope).toHaveValue("all");
+      await scope.selectOption("personal");await expect(kb).not.toBeChecked();await expect(kb).toBeDisabled();
       await nav.getByRole("link",{name:"情报纵览"}).click();
       await page.getByRole("button",{name:"退出团队"}).click();
       await expect(page.getByText("量子团队 · 编辑")).toHaveCount(0);

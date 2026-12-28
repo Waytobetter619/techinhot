@@ -67,7 +67,7 @@ async function buildResearch(job:ResearchJob,now:Date,providers:{techinTimeline:
     .sort((a,b)=>b.item.engagement!-a.item.engagement! || a.i-b.i).slice(0,12)
     .map(({item,i})=>item.title+" · "+item.engagement+"/100 · "+item.reference+" ["+(i+1)+"]");
   const analysis = await assess(job.topic,evidence,job.id);
-  const body = ["# " + job.topic, ...(analysis.length ? section("## 多视角研判",analysis) : []), ...(ranked.length ? section("## 近 30 天互动线索",ranked) : []), ...section("## 近 30 天观测", lines(true)), ...section("## 过去三年历史脉络", lines(false))].join("\n");
+  const body = ["# " + job.topic, ...(analysis.length ? section("## 多视角研判",analysis) : ["资料汇编 · 本次无可引用的生成研判。",""]), ...(ranked.length ? section("## 近 30 天互动线索",ranked) : []), ...section("## 近 30 天观测", lines(true)), ...section("## 过去三年历史脉络", lines(false))].join("\n");
   await sql.begin(async tx => {
     const inserted = await tx`INSERT INTO research_reports (id,team_id,topic,repo,created_by,created_at,coverage,evidence)
       VALUES (${job.id},${team},${job.topic},${job.repo ?? null},${job.actor},${now},${JSON.stringify(coverage)}::text::jsonb,${JSON.stringify(evidence)}::text::jsonb)

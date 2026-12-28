@@ -6,7 +6,8 @@ type Evidence={entities?:string[];events?:string[];link?:{document:string;chunk:
 type Research={indexStatus?:string;claims:{kind:string;text:string;refs:string[]}[];refs:Evidence[];terms:string[];
   remote:{title:string;excerpt:string;document?:string;chunk?:string;url:string|null}[];at:string;status:string;kbStatus:string};
 
-export function DeepResearch({token,query,task,knowledge}:{token:string;query:string;task:string;knowledge:boolean}){
+export function DeepResearch({token,query,task,knowledge,publishable}:{publishable:boolean;token:string;query:string;task:string;knowledge:boolean}){
+  const [saved,show]=useState(""),[message,notify]=useState("");
   const [result,set]=useState<Research>(),[error,fail]=useState("");
   useEffect(()=>{
     if(!task)return;
@@ -29,9 +30,19 @@ export function DeepResearch({token,query,task,knowledge}:{token:string;query:st
   return <Card title={query}>
     <div className="th-row"><span className="ti-tag ti-tag--brand">{r.status}</span>
       <small>{stamp(r.at)} · {r.refs.length} 份材料 · {domains.size} 个域名 · {r.claims.length} 条研判</small></div>
+    {!!r.refs.length&&<div className="th-row">
+      <Button onClick={()=>window.print()}>打印或保存个人 PDF</Button>
+      {publishable&&(saved?<Link className="ti-link" to={"/team?view=reports&id="+saved}>编辑团队报告 →</Link>:
+        <Button onClick={async()=>{
+          if(!window.confirm("把问题、研判及当前公开证据保存给团队？保存的快照会保留原文引文。"))return;
+          try{show((await request<{id:string}>(token,"/investigations/"+task+"/report","POST")).id);notify("");}
+          catch{notify("未保存，请检查引用是否仍然有效。");}
+        }}>保存为团队报告</Button>)}
+      {message&&<span role="alert">{message}</span>}
+    </div>}
     {r.indexStatus&&<div className="th-row">
       <span className="ti-tag ti-tag--brand">{r.indexStatus}</span>
-      <small>WeKnora 原文索引命中 {r.refs.filter(e=>e.link).length} 份 · 关联实体或事件 {r.refs.filter(e=>e.entities?.length||e.events?.length).length} 份</small>
+      <small>知识索引命中 {r.refs.filter(e=>e.link).length} 份 · 关联实体或事件 {r.refs.filter(e=>e.entities?.length||e.events?.length).length} 份</small>
     </div>}
     <small>检索词　{r.terms.join(" · ")}</small>
     {domains.size<2&&<p className="th-hint">当前原文不足两个域名，缺少跨来源印证。</p>}
@@ -41,8 +52,8 @@ export function DeepResearch({token,query,task,knowledge}:{token:string;query:st
         const el=document.getElementById("evidence-"+id);if(el instanceof HTMLDetailsElement){el.open=true;el.focus();el.scrollIntoView({block:"center"});}
       }}>[{id}] {r.refs.find(x=>x.id===id)?.source} ↘</Button>)}</div>
     </article>)}
-    <small>点击编号核对原文。多域名可能转载同一消息，AI 复核仍需要人工判断。</small>
-    <h3>原文依据</h3>
+    <small>不同网站可能转载同一消息。</small>
+    <h3>引用依据</h3>
     {r.refs.map(e=><details id={"evidence-"+e.id} key={e.id} tabIndex={-1}>
       <summary>[{e.id}] {e.channel}{e.link?" · WeKnora":""} · {e.title}</summary>
       {!!e.entities?.length&&<p>相关实体　{e.entities.join("、")}</p>}

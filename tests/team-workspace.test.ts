@@ -806,6 +806,19 @@ test("personal source packs gate recommendations, isolate members and deliver cu
   const create=await req(a.headers,path,"POST",draft);
   assert.equal(create.statusCode,200,create.body);
   const {id,version}=create.json();
+  const preview=await req(a.headers,path+"/preview","POST",draft);
+  assert.equal(preview.json().hits,2,preview.body);assert.equal(preview.json().total,3);
+  assert.equal(preview.json().excluded[0].title,"OpenAI 发布 NovaZ");
+  const brief="/api/team/brief?pack="+id;
+  const daily=await req(a.headers,brief);
+  assert.equal(daily.json().items.length,2,daily.body);
+  assert.equal((await req(b.headers,brief)).statusCode,404);
+  const quality=await req(a.headers,"/api/team/source-report");
+  assert.deepEqual(quality.json().rows[0].packs,[draft.name]);
+  assert.equal(Number(quality.json().rows[0].week),2);
+  const query="/api/team/industry/atlas?scope=personal&q=OpenAI&pack="+id;
+  assert.equal((await req(a.headers,query)).json().page.count,2);
+  assert.equal((await req(b.headers,query)).json().page,null);
   const hits=async(t:typeof a)=>(await req(t.headers,"/api/team/stream?watch="+id)).json().items;
   assert.equal((await hits(a)).length,2);
   assert.equal((await req(a.headers,"/api/team/pulse?watch="+id)).json().week,2);
@@ -814,6 +827,13 @@ test("personal source packs gate recommendations, isolate members and deliver cu
   assert.deepEqual((await req(b.headers,path)).json().items,[]);
   const broad=await req(a.headers,path,"POST",{...draft,industry:"测试领域",full_feed:true});
   assert.equal(broad.statusCode,200,broad.body);
+  const both=(await req(a.headers,"/api/team/source-report")).json().rows;
+  assert.equal(both.length,1);assert.equal(both[0].packs.length,2);
+  assert.ok((await req(a.headers,"/api/team/discovery")).json().packTerms.includes(draft.terms[0]));
+  assert.equal((await req(b.headers,"/api/team/discovery/from-pack","POST",{term:draft.terms[0]})).statusCode,404);
+  const compare="/api/team/industry/atlas?scope=personal&pack="+id+"&question=";
+  assert.equal((await req(a.headers,compare+encodeURIComponent("OpenAI 与 MissingFirm 比较"))).json().page,null);
+  assert.equal((await req(a.headers,compare+encodeURIComponent("OpenAI 出口许可"))).json().page,null);
   assert.equal((await req(a.headers,"/api/team/stream?watch="+broad.json().id)).json().items.length,3);
   const keyword=await req(a.headers,path,"POST",{...draft,sources:[]});
   assert.equal((await req(a.headers,"/api/team/stream?watch="+keyword.json().id)).json().items.length,2);
@@ -829,6 +849,8 @@ test("personal source packs gate recommendations, isolate members and deliver cu
   assert.equal((await req(a.headers,path)).json().news[0].title,"OpenAI 发布 NovaZ");
   await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${source+"2"}`;
   assert.deepEqual(await hits(a),[]);
+  assert.equal((await req(a.headers,brief)).json().items.length,0);
+  assert.equal((await req(a.headers,query)).json().page,null);
   assert.deepEqual((await req(a.headers,path)).json().news,[]);
   assert.equal((await suggest()).total,2);
   assert.equal((await req(a.headers,path+"/"+id,"DELETE",{version:2})).statusCode,200);
@@ -986,8 +1008,8 @@ test("deep research isolates jobs, charges the caller, validates references and 
     t.after(()=>{if(old===undefined)delete process.env[k];else process.env[k]=old;});
   }
   await sql`INSERT INTO sources(id,name,kind,config) VALUES(${id},'公开测试','rss','{}')`;
-  await sql`INSERT INTO articles(id,source_id,identity_key,url,title,body_text,discovered_at,timeline_at)
-    VALUES(${id},${id},${id},${url},${name},${real},now(),now())`;
+  await sql`INSERT INTO articles(id,source_id,identity_key,url,title,body_text,body_status,discovered_at,timeline_at)
+    VALUES(${id},${id},${id},${url},${name},${real},'ok',now(),now())`;
   await sql`INSERT INTO publications(article_id,title,summary,source_id,channel,url,discovered_at,timeline_at,published_at,sort_at,eligible,selected,visible_after)
     VALUES(${id},${name},'绝不能当原文的摘要',${id},'news',${url},now(),now(),now(),now(),true,false,now())`;
   const base="/api/team/investigations",task={kind:"research",query:name,scope:"public",knowledge:false};
@@ -1006,10 +1028,16 @@ test("deep research isolates jobs, charges the caller, validates references and 
   assert.equal(out.claims.length,1,JSON.stringify(out));
   assert.equal(out.refs[0].quote,real);
   assert.equal(out.refs[0].url,url);
+  assert.equal((await req(b.headers,path+"/report","POST")).statusCode,404);
+  for(let i=0;i<2;i++)assert.equal((await req(a.headers,path+"/report","POST")).json().id,job.id);
+  const saved=(await req(a.headers,"/api/team/reports/"+job.id)).json();
+  assert.equal(saved.revisions.length,1);assert.ok(saved.revisions[0].body.includes(real));
+  assert.equal((await req(b.headers,"/api/team/reports/"+job.id)).statusCode,404);
   assert.equal((await teamBalance(a.id)).spent,54);
   assert.equal(remote.hits(),3);
   await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${id}`;
   const after=await read();
+  assert.equal((await req(a.headers,path+"/report","POST")).statusCode,409);
   assert.equal(after.claims.length,0);assert.equal(after.refs.length,0);
   assert.ok(!JSON.stringify(after).includes(real));
   assert.equal(remote.hits(),3);

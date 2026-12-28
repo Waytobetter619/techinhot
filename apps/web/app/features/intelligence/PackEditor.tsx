@@ -21,7 +21,7 @@ function fields(p:Draft):Draft{
 }
 
 function templates(pool:Catalogue["sources"]){
-  const industries=unique([...pool.flatMap(s=>s.industries),...sourcePacks.map(p=>p.industry)]);
+  const industries=unique([...pool.flatMap(s=>s.industries),...sourcePacks.filter(p=>pool.some(s=>p.sources.includes(s.id))).map(p=>p.industry)]);
   return industries.map(industry=>{
     const sample=sourcePacks.find(p=>p.industry===industry);
     const labelled=pool.filter(s=>s.industries.includes(industry));
@@ -95,7 +95,7 @@ function Results({token,picks,selected,add,update,remove}:{token:string;picks:Pi
   return <>
     {message&&<p role="alert">{message}</p>}
     <div hidden={!picks.length} className="bp-recommendations">{picks.map(c=><section key={c.id} className="bp-result">
-      <div className="th-row"><h3 className="th-grow">{c.name}</h3><strong>{c.score===null?"仅标签":c.score+" 分"}</strong></div>
+      <div className="th-row"><h3 className="th-grow">{c.name}</h3><strong>{c.score===null?"仅标签":"历史匹配 "+c.score+" 分"}</strong></div>
       <p>{c.reason}</p>
       {!!c.entities.length&&<p>相关实体 · {c.entities.join("、")}</p>}
       {c.examples.map(n=><Link key={n.id} className="ti-link" target="_blank" rel="noreferrer" to={"/items/"+encodeURIComponent(n.id)}>{n.title} ↗</Link>)}
@@ -144,6 +144,9 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
   const [draft,put]=useState<Draft>(()=>current?fields(current):({...empty(),name:topic,terms:topic?[topic]:[]}));
   const [editing,edit]=useState<Pack|undefined>(current),[terms,text]=useState(current?.terms.join("、")??topic),[filter,search]=useState("");
   const [mode,select]=useState<"pool"|"url"|"saved">("pool"),[busy,lock]=useState(false),[error,fail]=useState("");
+  type Example={title:string;url:string};
+  const [trial,preview]=useState<{key:string;hits:number;total:number;excluded:Example[]|null;examples:Example[]|null}>();
+  const [prior,remember]=useState<{draft:Draft;editing?:Pack}>();
   const [target,pick]=useState("");
   const [batch,reviewBatch]=useState<ReviewBatch>();
   const [news,load]=useState<News>(),[industry,find]=useState("");
@@ -156,12 +159,18 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
   const words=useMemo(()=>split(terms),[terms]);
   const count=draft.sources.length+draft.watches.length;
   const canSave=!!draft.name.trim()&&!!(count+words.length+draft.articles.length)&&words.length<=24&&words.every(t=>t.length<=80);
+  const payload={...draft,terms:words},key=JSON.stringify(payload);
+  async function estimate(){
+    lock(true);fail("");
+    try{preview({...await request<NonNullable<typeof trial>>(token,"/packs/preview","POST",payload),key});}
+    catch{fail("预览失败，请检查信源与主题词。");}finally{lock(false);}
+  }
   const change=(v:Partial<Draft>)=>put(p=>({...p,...v}));
   function toggle(k:"sources"|"watches"|"articles",id:string){
     const ids=draft[k];change({[k]:ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]});
   }
   function choose(d:Draft,p?:Pack){
-    edit(p);put(fields(d));text(d.terms.join("、"));search("");select("pool");fail("");
+    remember({draft:{...draft,terms:words},editing});edit(p);put(fields(d));text(d.terms.join("、"));search("");select("pool");fail("");
   }
   useEffect(()=>{
     if(!article)return;
@@ -216,7 +225,7 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
     {error&&<p role="alert">{error}</p>}
     {library.items.length>0&&<div className="bp-library">{library.items.map(p=><div className="th-row" key={p.id}>
       <button className="th-grow" onClick={()=>monitor(p.id)}>{p.name} ↗</button>
-      <span className="ti-muted">{p.sources.length+p.watches.length} 个信源 · {p.terms.length} 个词 · {p.articles.length} 篇</span>
+      <span className="ti-muted">{p.sources.length+p.watches.length} 个信源 · {p.full_feed&&p.sources.length+p.watches.length?"全量监测":p.terms.length+" 个筛选词"} · {p.articles.length} 篇</span>
       {editor&&<><Button variant="text" onClick={()=>choose(p,p)}>编辑</Button><Button variant="ghost" onClick={()=>remove(p)} disabled={busy}>删除</Button></>}
     </div>)}</div>}
     {!editor?<p>当前为只读账号，可查看监测结果。配置信源包需要编辑权限。</p>:<>
@@ -224,11 +233,11 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
         if((editing||draft.name||terms||count||draft.articles.length)&&!window.confirm("用问题生成的新草稿替换当前编辑内容？已保存的包不会改变。"))return;
         choose(next);form.current?.scrollIntoView({block:"start"});
       }}/>
-      <div className="th-row"><h2 className="th-grow">从产业样例开始</h2><Input aria-label="筛选产业" placeholder="筛选产业，可跳过" value={industry} onChange={e=>find(e.target.value)}/></div>
+      <div className="th-row"><h2 className="th-grow">可选产业与信源</h2><Input aria-label="筛选产业" placeholder="筛选产业，可跳过" value={industry} onChange={e=>find(e.target.value)}/></div>
       <div className="bp-presets">{matching.map(p=><section key={p.name} className="bp-template">
-        <h3>{p.name}</h3><p>{p.sources.length?p.sources.length+" 个信源全量":"全池按词匹配"} · {p.terms.length} 个主题词</p>
+        <h3>{p.name}</h3><p>{p.sources.length?p.sources.length+" 个信源全量":"无专属源 · 全池按词"} · {p.terms.length} 个主题词</p>
         <small>{p.terms.slice(0,3).join(" / ")||"全部动态"}</small>
-        <div className="th-row"><Button disabled={busy||p.sources.length>200} variant="primary" onClick={()=>save({...p,full_feed:p.sources.length>0})}>直接监测</Button><Button variant="text" onClick={()=>choose(p)}>自定义</Button></div>
+        <div className="th-row"><Button disabled={busy||p.sources.length>200} variant="primary" onClick={()=>save({...p,full_feed:p.sources.length>0})}>{p.sources.length?"全量监测":"按词监测"}</Button><Button variant="text" onClick={()=>choose({...p,full_feed:p.sources.length>0})}>自定义</Button></div>
       </section>)}</div>
       {!matching.length&&<p>没有匹配的产业，可以输入自己的主题词或网址。</p>}
       <div className="bp-columns" ref={form}>
@@ -258,11 +267,20 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
         <aside className="ti-card ti-card--pad th-stack">
           <div className="th-row"><Icon name="layers"/><h2>{draft.name||"待保存的信源包"}</h2></div>
           <p>{draft.industry||"不限产业"} · {count} 个信源 · {words.length} 个词 · {draft.articles.length} 篇</p>
-          <p className="ti-muted">{count?(words.length&&!draft.full_feed?"只推送所选信源中命中任一主题词的动态。":"推送所选信源的全部动态。"):words.length?"在整个公共池持续匹配主题词。":"仅保存选中的新闻。"}加入的新闻可单独保留至撤稿。</p>
+          <p className="ti-muted">{count?(words.length&&!draft.full_feed?"只显示命中任一主题词的动态。":"显示全部动态，主题词不参与过滤。"):words.length?"在整个公共池持续匹配主题词。":"仅保存选中的新闻。"}加入的新闻可单独保留至撤稿。</p>
           <div className="th-row">{words.map(t=><button className="ti-chip" key={t} onClick={()=>text(words.filter(v=>v!==t).join("、"))}>{t} ×</button>)}</div>
           <div className="bp-selection">{(["sources","watches","articles"] as const).map(k=>draft[k].map(id=><button key={k+id} onClick={()=>toggle(k,id)}>
             <span>{(k==="sources"?sources.find(s=>s.id===id)?.name:k==="watches"?personal.find(w=>w.id===id)?.name:
               [...library.news,...(news?[news]:[])].find(n=>n.id===id)?.title)||"已失效，请移除"}</span> ×</button>))}</div>
+          <div className="th-row">
+            <Button disabled={!canSave||busy} onClick={estimate}>预览近 7 天</Button>
+            {prior&&<Button disabled={busy} onClick={()=>{choose(prior.draft,prior.editing);remember(undefined);}}>撤销替换</Button>}
+          </div>
+          {trial?.key===key&&<div>
+            <strong>命中 {trial.hits} 篇 · 排除 {trial.total-trial.hits} 篇</strong>
+            {[trial.examples,trial.excluded].map((rows,n)=>rows?.length?<details key={n}><summary>{n?"已排除":"命中"}示例</summary>
+              {rows.map(r=><p key={r.url}><a href={r.url} target="_blank" rel="noreferrer">{r.title} ↗</a></p>)}</details>:null)}
+          </div>}
           <Button variant="primary" disabled={!canSave||busy} onClick={()=>save({...draft,name:draft.name.trim(),industry:draft.industry?.trim()||null,terms:words},editing)}>{editing?"保存修改":"保存并监测"}</Button>
           {editing&&<Button onClick={()=>choose(empty())}>取消编辑</Button>}
           {!canSave&&<small>请填写包名，选择信源、新闻或主题词。最多 24 个词，每词 80 字。</small>}

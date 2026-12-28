@@ -22,7 +22,10 @@ export async function inbox(member:string){
   const topics=await sql`SELECT w.id,w.name,d.next_run FROM member_watches w
     LEFT JOIN discovery_topics d ON d.watch_id=w.id WHERE w.member_id=${member} AND w.kind='topic'
     ORDER BY w.created_at DESC`;
-  return {candidates,topics};
+  const terms=await sql`SELECT DISTINCT term FROM member_source_packs p CROSS JOIN LATERAL unnest(p.terms) term
+    WHERE member_id=${member} AND length(term)>=2 AND NOT EXISTS(SELECT FROM member_watches w
+      WHERE w.member_id=p.member_id AND w.kind='topic' AND w.watch_key=lower(term)) ORDER BY term`;
+  return {candidates,topics,packTerms:terms.map(t=>t.term)};
 }
 
 // Review never creates a subscription, queues a fetch or calls a provider.

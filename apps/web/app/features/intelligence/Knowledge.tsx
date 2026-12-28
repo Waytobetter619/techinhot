@@ -5,7 +5,7 @@ type Doc={change:string|null;id:string;source:string;domain:string;published:str
   action:string;qualifier:string;relation:string;related:string[]};
 type Node={removed:number;id:number|null;name:string;kind:string;level:string;decision:string|null;finding:string;next:string;
   docs:Doc[];links:{target:string;count:number}[];history:{id:number;count:number;decision:string|null;created_at:string}[]};
-type Board={analyzed:number;nodes:Node[];counts:{state:string;n:number}[]};
+type Board={analyzed:number;nodes:Node[];counts:{state:string;n:number;updated:string;due:string;papers:number;repos:number;full:number}[]};
 
 export function Knowledge({token,editor}:{token:string;editor:boolean}) {
   const [data,set]=useState<Board>(),[error,warn]=useState(""),[busy,wait]=useState(false);
@@ -17,8 +17,10 @@ export function Knowledge({token,editor}:{token:string;editor:boolean}) {
     finally{wait(false);}
   },[token]);
   useEffect(()=>{void refresh();},[refresh]);
+  const ready=data?.counts.find(s=>s.state==="ready"),retry=data?.counts.find(s=>s.state==="failed");
   const count=(state:string)=>data?.counts.find(s=>s.state===state)?.n??0;
-  const nodes=data?.nodes.filter(n=>n.name.toLowerCase().includes(query.trim().toLowerCase()))??[];
+  const [pending,only]=useState(false);
+  const nodes=data?.nodes.filter(n=>(!pending||n.id&&!n.decision)&&n.name.toLowerCase().includes(query.trim().toLowerCase()))??[];
   const current=nodes.find(n=>n.name===selected)??nodes[0];
   const related=current?.links.some(l=>l.target===focus)?focus:"";
   async function review(decision:string) {
@@ -34,11 +36,13 @@ export function Knowledge({token,editor}:{token:string;editor:boolean}) {
         <p>近 90 天分析 {data.analyzed} 篇公开资讯 · {data.nodes.length} 个跨文档主题 · 按原文网址和标题去重</p>
         {data.counts.length>0&&<><h3>公开资料同步</h3>
           <progress aria-label="公开资料索引进度" style={{width:"100%"}} value={count("ready")} max={data.counts.reduce((n,s)=>n+s.n,0)||1}/>
-          <small>资讯、论文摘要和仓库文档按版本更新。个人监测不写入共享索引。</small></>}
-        <p>{data.counts.length?"WeKnora 已索引 "+count("ready")+" · 排队 "+count("queued")+" · 索引中 "+count("indexing")+" · 待重试 "+count("failed")+" · 撤回中 "+count("removing"):"暂无 WeKnora 同步记录"}</p>
+          {ready?.updated&&<small>最近确认 · {stamp(ready.updated)}　资讯 {ready.n-ready.papers-ready.repos}（可用正文 {ready.full}） · 论文摘要 {ready.papers} · 仓库文档 {ready.repos}</small>}
+          {retry?.due&&<small>下一次重试 · {stamp(retry.due)}</small>}</>}
+        <p>{data.counts.length?"已建索引（含摘要）"+count("ready")+" · 排队 "+count("queued")+" · 索引中 "+count("indexing")+" · 待重试 "+count("failed")+" · 撤回中 "+count("removing"):"暂无 WeKnora 同步记录"}</p>
       </div>
       <div className="th-graph">
         <aside className="ti-card ti-card--pad th-stack">
+          <label><input type="checkbox" checked={pending} onChange={e=>only(e.target.checked)}/> 仅待复核 · {data.nodes.filter(n=>n.id&&!n.decision).length}</label>
           <Input aria-label="查找主体或主题" placeholder="查找主体或主题" value={query} onChange={e=>{search(e.target.value);filter("");}}/>
           {nodes.map(n=><button key={n.name} aria-pressed={n===current} onClick={()=>{choose(n.name);filter("");}}>
             <span>{n.name} · {n.docs.length}</span><small>{n.decision??n.level}</small></button>)}
@@ -52,7 +56,7 @@ export function Knowledge({token,editor}:{token:string;editor:boolean}) {
           {current.history.length>0&&<p>较上一版新增 {current.docs.filter(d=>d.change==="新增").length} 篇，修订 {current.docs.filter(d=>d.change==="修订").length} 篇，移出 {current.removed} 篇。</p>}
           {current.history.map(h=><div key={h.id} className="ti-muted">{stamp(h.created_at)} · 历史证据 {h.count} 篇 · {h.decision??"未标记"}</div>)}
           <h3>共同出现的主体与主题</h3>
-          <p className="ti-muted">连线表示同篇资料提及或标注，不能证明存在业务关系。选择节点查看共同证据。</p>
+          <p className="ti-muted">连线表示共同出现，不代表合作。</p>
           <div className="th-map"><strong>{current.name}</strong><div>
             {current.links.length?current.links.map(l=><a href="#evidence" key={l.target} onClick={()=>filter(l.target)}>{l.target} · {l.count} 篇</a>):
               current.docs.map((d,i)=><a key={d.id} href={"#doc-"+i}>{d.source} · {d.action}</a>)}

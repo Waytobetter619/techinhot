@@ -19,7 +19,7 @@
 - 智能识别使用默认对话模型。设置 `MODEL_CALLS_ENABLED=true`、有效的模型凭据及 `TEAM_MODEL_TOKEN_CEILINGS`，预留上界按真实服务配置。意图识别发送需求、标题和可用方式，复杂列表识别还会发送清理后的 HTML 片段。关闭模型或额度不足时可按规则试采，页面会标明实际使用的方式。报告研判另受 `RESEARCH_ANALYSIS_ENABLED` 控制。
 - 扩展查询按用户点击发起，默认不连接外部服务。元宝搜索读取服务端 `YUANBAO_SEARCH_KEY`，使用 [SearchPro](https://cloud.tencent.com/document/api/1806/121821)，取最近 30 天最多 10 条。WeKnora 使用 [hybrid-search](https://github.com/Tencent/WeKnora/blob/main/website-docs/04-api/02-api-knowledge.md)，不上传个人采集内容、不创建知识库。服务端 `WEKNORA_TEAM_BINDINGS` 为按团队 UUID 索引的 JSON 对象，每项含 `origin`（允许访问的 HTTPS 服务地址）、`kb`（库 ID）、`key`（仅对应知识库的检索权限）。不同团队分别绑定，未绑定的团队没有默认库。
 - 两个检索服务分别使用团队上界键 `yuanbao/` 和 `weknora/`，缺少上界时拦截请求。搜索接口未提供可结算 Token 使用量时，本月保留整笔上界，不按零消耗释放。管理员应按业务可承受的查询额度配置上界。服务全站默认上限每分钟 10 次、每小时 100 次、每天 500 次。相同成员相同搜索在同一个 15 分钟时间窗口复用结果。密钥仅放入部署环境，不能提交到仓库。
-- 样式使用 Techin UI v1.1 的样式表与所用 SVG 符号。外部搜索和模型接口均无需浏览器保存密钥。工作台凭据仅驻留当前页面，退出清空会话。
+- 样式使用 Techin UI v1.1 的样式表与所用 SVG 符号。外部搜索和模型接口均无需浏览器保存密钥。团队会话保存在当前浏览器的 localStorage，共用设备请在使用后退出登录。
 
 ## 验证
 
