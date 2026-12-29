@@ -1,5 +1,7 @@
 // Source administration: list, detail, preview (fetch without storing), edit, create with
 // duplicate checks, pause/resume and manual collection. Every change is audited.
+import {sha256} from "../lib/ids.ts";
+import {canonical} from "../sources/queries.ts";
 import { z } from "zod";
 import { SOURCE_DEFAULTS } from "@aihot/site";
 import { SELECTION } from "@aihot/industry/selection";
@@ -236,13 +238,18 @@ export async function findDuplicateSource(kind: string, config: Record<string, u
 }
 
 export async function createSource(input: unknown, actor: string): Promise<BeforeJson<AdminSourceCreated>> {
-  const s = CreateSchema.parse(input);
+  const {receipt,...fields}=z.object({receipt:z.uuid().optional()}).passthrough().parse(input);
+  const s = CreateSchema.parse(fields);
   // First party is tier T1 only: an official account, staff member, original reporting or a link to the
   // official site does not make a T1_5 or T2 source first party (being a representative is decided separately).
   s.first_party = s.tier === "T1";
   assertSupportedConfig(s.kind, s.config);
   const result = await sql.begin(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtext('admin-source-identity'))`;
+    if(s.kind==="mp_account"&&(!receipt||!(await tx`UPDATE collection_receipts SET consumed_at=now()
+      WHERE id=${receipt} AND member_id IS NULL AND consumed_at IS NULL AND expires_at>now()
+      AND fingerprint=${sha256(canonical([s.id,s.kind,s.config]))} RETURNING id`).length))
+      throw new Conflict("请先试采并核对公众号原始 ID");
     const dup = await findDuplicateSource(s.kind, s.config, undefined, tx);
     if (dup) return { created: false as const, duplicate: dup };
     const [row] = await tx<BeforeJson<AdminSource>[]>`

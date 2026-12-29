@@ -19,7 +19,11 @@ import { intake } from "@aihot/backend/teams/intake";
 import { industryLedger,industryQuery } from "@aihot/backend/teams/industry";
 import { dashboard,review,reviewInput } from "@aihot/backend/teams/knowledge";
 import { inbox,decide,requireVerified } from "@aihot/backend/teams/candidates";
-import {packInput,packNews,packs,revision,savePack} from "@aihot/backend/teams/packs";
+import {activate,explain,planStatus} from "@aihot/backend/sources/plans";
+import {queryInput,schemas} from "@aihot/backend/sources/queries";
+import {collectorReport} from "@aihot/backend/sources/catalog";
+import {confirmTx} from "@aihot/backend/teams/monitors";
+import {packInput,savePackTx,packNews,packs,revision,savePack} from "@aihot/backend/teams/packs";
 import { proactive,recommendPack } from "@aihot/backend/teams/recommendations";
 import { approveSearch,prepareReview,searchQuery } from "@aihot/backend/teams/search-review";
 import { connectors } from "@aihot/backend/teams/discovery";
@@ -199,6 +203,7 @@ export function registerTeams(app:FastifyInstance) {
   app.post("/api/team/investigations",teamRoute(async(m,req,reply)=>{
     const input=z.union([
       researchInputSchema,
+      z.object({kind:z.literal("collection"),spec:queryInput}).strict(),
       intake.extend({kind:z.literal("preview"),candidateId:z.uuid().optional()}),
       z.object({kind:z.literal("question"),query:z.string().trim().min(2).max(300),localOnly:z.boolean().optional()}).strict(),
       z.object({kind:z.literal("suggest"),query:searchQuery}).strict(),
@@ -249,6 +254,45 @@ export function registerTeams(app:FastifyInstance) {
     const job=await investigation(m,req);
     if (!job || job.data.kind!=="preview" || job.state!=="completed" || !job.output) return null;
     return confirm(m.id,job.data.url,job.output as Preview,job.data.candidateId);
+  }));
+  app.patch("/api/admin/collectors/:id",adminHandler(async(req,_reply,admin)=>{
+    const team=uuid(req),{operation,enabled,fields}=z.object({operation:z.enum(["Q02","Q04","D17"]),enabled:z.boolean(),fields:z.array(z.string()).max(32)}).strict().parse(req.body);
+    const schema=schemas[operation];
+    if(fields.some(f=>!Object.hasOwn(schema.remote,f)&&!Object.hasOwn(schema.local,f)))throw new Conflict("未知查询字段");
+    return sql.begin(async tx=>{
+      const [before]=await tx`SELECT * FROM collection_access WHERE team_id=${team} AND operation=${operation} FOR UPDATE`;
+      const [row]=await tx`INSERT INTO collection_access(team_id,operation,allowed_fields,enabled)
+        VALUES(${team},${operation},${[...new Set(fields)].sort()},${enabled})
+        ON CONFLICT(team_id,operation) DO UPDATE SET allowed_fields=excluded.allowed_fields,enabled=excluded.enabled RETURNING *`;
+      await audit(actorOf(admin),"collection.access","team:"+team,null,before,row,{db:tx});
+      return row;
+    });
+  }));
+  app.get("/api/admin/collectors",adminHandler(()=>collectorReport()));
+  app.get("/api/team/collections",teamRoute(async m=>({schemas,items:await planStatus(m.id)})));
+  app.post("/api/team/collections/explain",teamRoute(async(m,req)=>(await explain(m.team_id,queryInput.parse(req.body))).explain));
+  app.post("/api/team/collections/save",teamRoute(async(m,req)=>{
+    if(process.env.COLLECT_ENABLED!=="true")throw new Conflict("管理员尚未启用采集");
+    const input=z.object({pack:z.record(z.string(),z.unknown()),jobs:z.array(z.uuid()).min(1).max(12),
+      confirmed:z.literal(true),edit:revision.extend({id:z.uuid()}).optional()}).strict().parse(req.body);
+    const jobs=await Promise.all(input.jobs.map(id=>investigation(m,{params:{id}} as FastifyRequest)));
+    return sql.begin(async tx=>{
+      const ids=z.array(z.uuid()).parse(input.pack.watches);
+      for(const job of jobs){
+        if(!job||job.state!=="completed"||!job.output)throw new Conflict("试采已过期，请重新试采");
+        const data=job.data;
+        if(data.kind==="preview"){
+          const watch=await confirmTx(tx,m.id,data.url,job.output as Preview,data.candidateId);
+          if(!watch)throw new Conflict("该来源已不可用");
+          ids.push(watch.id);
+        }else if(data.kind==="collection"){
+          const receipt=(job.output as {receipt?:string}).receipt;
+          if(!receipt)throw new Conflict("请先取得有效样本");
+          ids.push(await activate(tx,data,receipt));
+        }else throw new Conflict("无效试采");
+      }
+      return savePackTx(tx,m.id,packInput.parse({...input.pack,watches:ids}),input.edit);
+    });
   }));
   app.get("/api/admin/pool",adminHandler(()=>pool(true)));
   app.patch("/api/admin/pool",adminHandler(async(req,reply,admin)=>{

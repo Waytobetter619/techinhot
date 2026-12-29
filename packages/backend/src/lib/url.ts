@@ -68,6 +68,8 @@ export function wechatPostUrl(url: string): string | null {
  * page (release notes: overview#september-24-2026): without it every section is the same article.
  */
 export function identityKeyForUrl(url: string, opts: { keepFragment?: boolean } = {}): string | null {
+  const paper=/^https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\/(\d{4}\.\d{4,5}|[a-z-]+\/\d{7})(?:v\d+)?(?:\.pdf)?(?:[?#].*)?$/i.exec(url.trim());
+  if(paper)return "url:https://arxiv.org/abs/"+paper[1];
   const tweet = tweetIdFromUrl(url);
   if (tweet) return `x:${tweet}`;
   const normalized = normalizeUrl(url);

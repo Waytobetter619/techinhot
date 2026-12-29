@@ -1,3 +1,4 @@
+import {CollectionStatus} from "../features/intelligence/Collections";
 import {PackBrief} from "../features/intelligence/PackBrief";
 import {Ask} from "../features/intelligence/Ask";
 import {Decisions} from "../features/intelligence/Decisions";
@@ -81,7 +82,7 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
           </div>
           {sourceSub==="packs"?<PackEditor key={params.toString()} token={token} editor={editor} library={library} editId={params.get("edit")} watches={watches}
             catalogue={catalogue} article={params.get("article")??""} topic={(params.get("topic")??"").slice(0,80)}
-            refresh={refresh} monitor={id=>setParams({view:"mine",pack:id})}/>:sourceSub==="quality"?<Quality token={token} search={q=>{setSearch(q);setSourceSub("discover");}}/>:sourceSub==="discover"
+            refresh={refresh} monitor={id=>setParams({view:"mine",pack:id})}/>:sourceSub==="quality"?<><CollectionStatus token={token}/><Quality token={token} search={q=>{setSearch(q);setSourceSub("discover");}}/></>:sourceSub==="discover"
             ? <Discover initialQuery={search} token={token} catalogue={catalogue} following={new Set(watches.flatMap(w=>w.source_id&&!w.terms?.length&&!w.exclusions?.length?[w.source_id]:[]))} editor={editor} onDone={()=>{void refresh();setSourceSub("watches");}}/>
             : <><div className="th-row"><Link to="/team?view=mine" className="ti-link">查看监测结果 →</Link><Link to="/team?view=ledger" className="ti-link">产业台账</Link></div>{library.items.length>0&&<Card title="我的信源包">{library.items.map(p=><div className="th-row" key={p.id}>
               <Link className="th-grow ti-link" to={"/team?view=mine&pack="+p.id}>{p.name} ↗</Link>

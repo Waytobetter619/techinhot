@@ -11,6 +11,7 @@ import { translatePending } from "@aihot/backend/editorial/translate";
 import { structureIndustry } from "@aihot/backend/teams/industry";
 import { assessTeams } from "@aihot/backend/teams/knowledge";
 import { syncKnowledge } from "@aihot/backend/teams/knowledge-sync";
+import { schedulePlans } from "@aihot/backend/sources/plans";
 import { scheduleWatches } from "@aihot/backend/teams/monitors";
 import { adaptIntervals, scheduleDueSources } from "@aihot/backend/sources/collect";
 import { scheduleMpReconcile } from "@aihot/backend/sources/mp";
@@ -71,6 +72,7 @@ const ENGINE_SCHEDULES: Scheduled[] = [
         { name:"teams.industry", cron:"*/5 * * * *", run:structureIndustry },
         { name:"teams.assess", cron:"*/5 * * * *", run:assessTeams },
         ...(process.env.WEKNORA_SYNC_TEAM ? [{ name:"teams.knowledge", cron:"*/5 * * * *", run:()=>syncKnowledge() }] : []),
+        { name:"sources.plans", cron:"* * * * *", run:schedulePlans },
         { name: "teams.schedule", cron: "*/5 * * * *", run: scheduleWatches },
         { name: "sources.schedule", cron: "* * * * *", run: () => scheduleDueSources() },
         ...(process.env.RESEARCH_AUTO_ENABLED === "true" ? [{name:"research.high-priority",cron:"*/30 * * * *",run:()=>enqueueAssessments()}] : []),

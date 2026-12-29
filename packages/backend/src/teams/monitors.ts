@@ -1,4 +1,4 @@
-import { sql, type Db } from "../db.ts";
+import { sql, type Db,type Tx } from "../db.ts";
 import { config } from "../config.ts";
 import { Conflict } from "../audit.ts";
 import { identityKeyForUrl } from "../lib/url.ts";
@@ -12,7 +12,7 @@ import { teamBilling } from "./budget.ts";
 import { matches,inspectAddress,understand,type Plan,type Filter } from "./intake.ts";
 
 export type Investigation = { member:string; team:string } & (
-  {kind:"preview";url:string;intent:string;candidateId?:string} | {kind:"suggest";query:string;topicId?:string} |
+  {kind:"collection";spec:import("../sources/queries.ts").Query} | {kind:"preview";url:string;intent:string;candidateId?:string} | {kind:"suggest";query:string;topicId?:string} |
   {kind:"research";query:string;pack?:string;edition?:string;scope:"public"|"personal"|"all"|"address";knowledge:boolean} |
   {kind:"question";query:string;localOnly?:boolean} |
   {kind:"lookup";query:string;provider:"weknora"} |
@@ -41,9 +41,11 @@ export async function preview(job:Extract<Investigation,{kind:"preview"}>) {
 }
 
 export async function follow(member:string,kind:"topic"|"source",value:string,filter?:Filter) {
+  return sql.begin(tx=>followTx(tx,member,kind,value,filter));
+}
+async function followTx(tx:Tx,member:string,kind:"topic"|"source",value:string,filter?:Filter){
   const personal=filter&&(filter.include.length||filter.exclude.length)?filter:null;
   const key=personal?sha256(JSON.stringify([value,personal.include,personal.exclude])):kind==="source"?value:value.toLowerCase();
-  return sql.begin(async tx=>{
     if(kind==="source"&&(await tx`SELECT 1 FROM source_candidates WHERE member_id=${member}
       AND source_id=${value} AND decision!='approved' FOR SHARE`).length)
       throw new Conflict("此来源已列入候选，请在核验中心确认后关注");
@@ -54,7 +56,6 @@ export async function follow(member:string,kind:"topic"|"source",value:string,fi
     WHERE ${kind}='topic' OR s.id IS NOT NULL
     ON CONFLICT(member_id,kind,watch_key) DO UPDATE SET name=excluded.name RETURNING id`;
     return row;
-  });
 }
 
 // Group only identical public GETs. Query strings and acquisition paths are
@@ -65,11 +66,13 @@ function queueWatch(id:string,plan:Plan,tx?:Db){
 }
 
 export async function confirm(member:string,url:string,proposal:Preview,candidateId?:string) {
-  if(candidateId)await requireVerified(sql,member,candidateId,url);
+  return sql.begin(tx=>confirmTx(tx,member,url,proposal,candidateId));
+}
+export async function confirmTx(tx:Tx,member:string,url:string,proposal:Preview,candidateId?:string){
+  if(candidateId)await requireVerified(tx,member,candidateId,url);
   if(!proposal.matched)throw new Conflict("没有符合需求的样本，请调整需求后重新试采");
-  if("sourceId" in proposal)return follow(member,"source",proposal.sourceId,proposal.filter);
+  if("sourceId" in proposal)return followTx(tx,member,"source",proposal.sourceId,proposal.filter);
   const {plan}=proposal;
-  return sql.begin(async tx=>{
     const key=sha256(JSON.stringify([url,plan.include,plan.exclude,plan.mode]));
     // Join a successful collection cycle even when confirmations are staggered.
     const [row]=await tx`INSERT INTO member_watches(member_id,kind,watch_key,name,plan,next_run)
@@ -84,7 +87,6 @@ export async function confirm(member:string,url:string,proposal:Preview,candidat
       RETURNING id,next_run<=now() AS due`;
     if(row!.due)await queueWatch(row!.id,plan,tx);
     return {id:row!.id as string};
-  });
 }
 
 export async function scheduleWatches(){

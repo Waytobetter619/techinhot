@@ -104,6 +104,7 @@ async function runInvestigation(job:Investigation,indexOnly:boolean) {
     AND role='editor' AND revoked_at IS NULL`;
   if (!member.length) throw new Error("成员权限失效");
   try {
+    if(job.kind==="collection")return await (await import("../sources/plans.ts")).previewQuery(job);
     if(job.kind==="research"){
       const {deepResearch}=await import("./deep-research.ts");
       return await deepResearch(job);

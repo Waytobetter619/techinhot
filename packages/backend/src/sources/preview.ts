@@ -1,4 +1,8 @@
 import type { AdminSourcePreview, BeforeJson } from "@aihot/contracts/admin";
+import {mpHistory} from "../providers/dajiala.ts";
+import {Conflict} from "../audit.ts";
+import {sha256} from "../lib/ids.ts";
+import {canonical} from "./queries.ts";
 import { sql } from "../db.ts";
 import { fetchJsonList } from "./json-list.ts";
 import { fetchRss } from "./rss.ts";
@@ -18,6 +22,18 @@ export async function previewSource(draft: Pick<SourceRow, "id" | "kind" | "conf
   const source = { name: draft.id, enabled: true, cursor: null, tier: "T2", participation_mode: "editorial", ...draft } as SourceRow;
   assertSupportedConfig(source.kind, source.config);
   const started = performance.now();
+  if(source.kind==="mp_account"){
+    const {ghid,wxid,nickname}=source.config;
+    const account=String(ghid??wxid??"");
+    if(!/^[a-zA-Z0-9_-]{3,100}$/.test(account)||ghid&&wxid&&ghid!==wxid)throw new Conflict("请提供唯一的公众号原始 ID");
+    const history=await mpHistory(account,{subject:source.id,window:"preview-"+Math.floor(Date.now()/300000)});
+    if(!history.nickname||nickname&&nickname!==history.nickname)throw new Conflict("公众号名称不匹配，请核对原始 ID");
+    const items=history.posts.filter(p=>p.title&&/^https?:\/\/mp\.weixin\.qq\.com\//i.test(p.url)&&p.post_time>0)
+      .slice(0,20).map(p=>({title:p.title,url:p.url,publishedAt:new Date(p.post_time*1000).toISOString(),excerpt:(p.digest??"").slice(0,200)}));
+    const [token]=items.length?await sql`INSERT INTO collection_receipts(fingerprint)
+      VALUES(${sha256(canonical([source.id,source.kind,source.config]))}) RETURNING id`:[];
+    return {ms:Math.round(performance.now()-started),count:items.length,items,receipt:token?.id,account:history.nickname+" · "+account};
+  }
   let found;
   if (source.kind === "rss") found = (await fetchRss(source, { force: true })).candidates;
   else if (source.kind === "web_list") found = await fetchWebList(source);

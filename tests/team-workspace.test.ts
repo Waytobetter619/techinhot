@@ -1105,3 +1105,109 @@ test("verified URL leads are labeled only in the owning full pack and disappear 
   await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=${id}`;
   assert.deepEqual(await read(a,full),[]);
 });
+
+test("采集契约、复用、权限收回和回溯断点",async()=>{
+  const {compile,queryInput,day}=await import("@aihot/backend/sources/queries");
+  const {advance,activate,initial,previewQuery,runPage,planStatus}=await import("@aihot/backend/sources/plans");
+  const {savePackTx}=await import("@aihot/backend/teams/packs");
+  const a=await createTeam(randomUUID(),100),b=await createTeam(randomUUID(),100);
+  const stars={field:"stars",op:"gte",value:"500"};
+  const where={op:"AND",children:[stars,{op:"OR",children:[{field:"title",op:"contains",value:"robot"},
+    {op:"NOT",children:[{field:"excerpt",op:"contains",value:"draft"}]}]}]};
+  const spec=queryInput.parse({operation:"Q04",from:"2024-01-01",share:true,where});
+  const c=compile(spec);
+  assert.match(c.request(initial(spec).windows[0]).searchParams.get("q")!,/stars:>=500/);
+  assert.equal(c.explain.local.length,2);
+  assert.ok(compile(spec,["created"]).explain.unsupported.length);
+  const bad=compile({...spec,where:{...stars,field:"商业化成熟度",op:"gte"}});
+  assert.throws(()=>bad.request(initial(spec).windows[0]));
+  const data=(n:number)=>({id:n,full_name:"org/robot"+n,owner:{login:"org"},description:"",html_url:"https://github.com/org/robot"+n,
+    created_at:"2024-01-01T00:00:00Z",pushed_at:"2024-01-03T00:00:00Z",stargazers_count:n,language:"Python"});
+  let reads=0;
+  const read=async()=>{reads++;return JSON.stringify({total_count:2,incomplete_results:false,items:[data(500),data(499)]});};
+  const draft={name:"包",industry:null,terms:[],articles:[],sources:[],full_feed:true};
+  async function subscribe(team:typeof a,share:boolean){
+    const job={member:team.memberId,team:team.id,spec:{...spec,share}};
+    const trial=await previewQuery(job,read);
+    assert.equal(trial.matched,1);
+    await assert.rejects(()=>sql.begin(tx=>activate(tx,{...job,spec:{...job.spec,hours:2}},trial.receipt)));
+    return sql.begin(async tx=>{
+      const id=await activate(tx,job,trial.receipt);
+      for(const name of ["一","二"])await savePackTx(tx,job.member,{...draft,name,watches:[id]});
+      return id;
+    });
+  }
+  const w=await subscribe(a,true),other=await subscribe(b,true);
+  assert.notEqual(w,other);
+  assert.equal((await sql`SELECT * FROM collection_plans`).length,1);
+  reads=0;
+  const fail=await runPage(async()=>{throw Error("timeout")});
+  assert.equal(fail?.state,"failed");
+  await sql`UPDATE collection_plans SET next_run=now()`;
+  const ok=await runPage(read);
+  assert.equal(ok?.page,1);assert.equal(ok?.added,1);assert.equal(reads,1);
+  assert.equal((await sql`SELECT * FROM watch_evidence WHERE watch_id=ANY(${[w,other]}::uuid[]) AND observed_at<'2024-01-02'`).length,2);
+  assert.equal((await planStatus(a.memberId))[0].packs!.length,2);
+  await sql`DELETE FROM member_source_packs WHERE member_id=${a.memberId} AND name='一'`;
+  assert.equal((await planStatus(a.memberId))[0].packs!.length,1);
+  const revoke=await req(admin,"/api/admin/collectors/"+a.id,"PATCH",{operation:"Q04",fields:["created"],enabled:true});
+  assert.equal(revoke.statusCode,200,revoke.body);
+  assert.equal((await planStatus(a.memberId))[0].paused,true);
+  assert.equal((await planStatus(b.memberId))[0].paused,false);
+  assert.equal((await req(b.headers,"/api/team/collections/explain","POST",spec)).json().unsupported.length,0);
+  await sql`UPDATE collection_plans SET next_run=now(),last_full=now()-interval '8 days'`;
+  const rescan=await runPage(async()=>JSON.stringify({total_count:2,incomplete_results:false,items:[data(500),{...data(499),stargazers_count:505}]}));
+  assert.equal(rescan?.phase,"revision");assert.equal(rescan?.added,1);
+  assert.equal((await sql`SELECT * FROM watch_evidence WHERE watch_id=${w}`).length,1);
+  assert.equal((await sql`SELECT * FROM watch_evidence WHERE watch_id=${other}`).length,2);
+  await subscribe(b,false);
+  assert.equal((await planStatus(a.memberId)).length,1);
+  assert.equal((await planStatus(b.memberId)).length,2);
+  assert.equal(Object.keys((await req(admin,"/api/admin/collectors")).json().operations).length,38);
+  const cursor=initial(spec);
+  assert.equal(advance(cursor,spec,{total:1001,items:[],incomplete:false}).windows.length,2);
+  const half=advance(cursor,spec,{total:1001,items:[],incomplete:false}).windows;
+  assert.equal(half[0].hi+day,half[1].lo);
+  const repo=queryInput.parse({operation:"D17",from:"2024-01-01",where:{field:"repo",op:"eq",value:"org/repo"}});
+  const cap={total:null,incomplete:false,items:Array(100).fill({})};
+  const page=advance(initial(repo),repo,cap);
+  assert.equal(advance(page,repo,cap).split,true);
+  assert.throws(()=>advance({...page,windows:[{lo:0,hi:0,page:1}]},repo,cap),/截断/);
+});
+
+test("试采到保存原子生效，试采归属、回溯和修订版本可追溯",async()=>{
+  const {previewQuery,runPage}=await import("@aihot/backend/sources/plans");
+  const {queryInput}=await import("@aihot/backend/sources/queries");
+  const {identityKeyForUrl}=await import("@aihot/backend/lib/url");
+  assert.equal(identityKeyForUrl("http://arxiv.org/pdf/2503.00258v2.pdf"),identityKeyForUrl("https://arxiv.org/abs/2503.00258"));
+  const a=await createTeam(randomUUID(),100),b=await createTeam(randomUUID(),100);
+  const spec=queryInput.parse({operation:"Q02",from:"2025-03-01",through:"2025-03-02",where:{field:"cat",op:"eq",value:"cs.AI"}});
+  const read=(v:number)=>async()=>`<feed xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/"><opensearch:totalResults>1</opensearch:totalResults>
+    <entry><id>http://arxiv.org/abs/2503.00258v${v}</id><title>Test</title><summary>摘要</summary>
+    <published>2025-03-01T19:00:00Z</published><updated>2025-03-02T19:00:00Z</updated></entry></feed>`;
+  const old=process.env.COLLECT_ENABLED;
+  process.env.COLLECT_ENABLED="true";
+  try{
+    await sql`UPDATE collection_plans SET next_run=NULL`;
+    const submit=await req(a.headers,"/api/team/investigations","POST",{kind:"collection",spec});
+    assert.equal(submit.statusCode,202,submit.body);
+    const boss=await getBoss();
+    const job=(await boss.fetch<Investigation>(QUEUES.investigate,{batchSize:100})).find(j=>j.id===submit.json().id);
+    assert.ok(job&&job.data.kind==="collection");
+    await boss.complete(QUEUES.investigate,job.id,await previewQuery(job.data,read(1)));
+    const payload={pack:{name:"论文",industry:null,articles:[],watches:[],sources:[],terms:[]},jobs:[job.id],confirmed:true};
+    const path="/api/team/collections/save";
+    assert.equal((await req(b.headers,path,"POST",payload)).statusCode,409);
+    assert.equal((await req(a.headers,path,"POST",{...payload,pack:{...payload.pack,name:""}})).statusCode,400);
+    assert.equal((await req(a.headers,"/api/team/watches")).json().length,0);
+    const saved=await req(a.headers,path,"POST",payload);
+    assert.equal(saved.statusCode,200,saved.body);
+    assert.equal((await req(a.headers,path,"POST",payload)).statusCode,409);
+    assert.equal((await runPage(read(1)))?.added,1);
+    await sql`UPDATE collection_plans SET next_run=now() WHERE spec->>'operation'='Q02'`;
+    assert.equal((await runPage(read(2)))?.revised,1);
+    const status=(await req(a.headers,"/api/team/collections")).json();
+    assert.deepEqual(status.items[0].versions.map((v:{version:string})=>v.version),["2","1"]);
+    assert.equal((await req(b.headers,"/api/team/collections")).json().items.length,0);
+  }finally{if(old===undefined)delete process.env.COLLECT_ENABLED;else process.env.COLLECT_ENABLED=old;}
+});

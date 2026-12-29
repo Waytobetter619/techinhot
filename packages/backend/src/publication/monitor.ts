@@ -133,13 +133,19 @@ function leads(member:string,watch:string|null){
 }
 export async function stream(member:string,watch:string|null,offset:number,days=0) {
   return sql`SELECT DISTINCT ON (observed,url) * FROM (
+    SELECT watch,name,url,title,excerpt,published,observed,revision,source,channel,tags,level FROM (
+    SELECT h.*,row_number() OVER (PARTITION BY CASE WHEN url ~ '^https?://arxiv[.]org/(abs|pdf)/'
+      THEN regexp_replace(regexp_replace(url,'^https?://arxiv[.]org/(abs|pdf)/',''),'((v[0-9]+)?([.]pdf)?)([?#].*)?$','')
+      ELSE url END, CASE WHEN url ~ '^https?://arxiv[.]org/(abs|pdf)/' THEN NULL ELSE observed END
+      ORDER BY observed DESC,revision DESC,watch) AS canonical_rank FROM (
     SELECT h.watch,h.name,h.url,h.title,h.excerpt,h.published,h.observed,h.revision,h.source,h.channel,h.tags,
       CASE WHEN h.record_key LIKE 'w:%' THEN 'capture' WHEN a.body_status='ok' THEN 'body' ELSE 'summary' END AS level
       FROM (${watchHits(member,watch)}) h LEFT JOIN articles a ON a.id=substr(h.record_key,3) AND h.record_key LIKE 'p:%'
     UNION ALL SELECT * FROM (${leads(member,watch)}) l
     ) h
     WHERE ${days}=0 OR observed >= now()-${days}::int*interval '1 day'
-    ORDER BY observed DESC,url,watch LIMIT 51 OFFSET ${offset}`;
+    ) ranked WHERE canonical_rank=1
+    ) visible ORDER BY observed DESC,url,watch LIMIT 51 OFFSET ${offset}`;
 }
 
 function publicHits() {

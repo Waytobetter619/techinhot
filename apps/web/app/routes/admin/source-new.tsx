@@ -125,7 +125,7 @@ export default function NewSource() {
                 setPreview(r??null);mark(r?.items.length?signature:"");
               }}
             >
-              预览抓取
+              {form.kind==="mp_account"?"确认付费试采公众号":"预览抓取"}
             </Button>
             <Button
               tone="primary"
@@ -137,7 +137,7 @@ export default function NewSource() {
                 const r = await run<AdminSourceCreated>(
                   "POST",
                   "/api/admin/sources",
-                  { ...form, selection_class: form.selection_class || null, tags: form.tags.split(/[,，]/).map((t) => t.trim()).filter(Boolean), config: c },
+                  { ...form, receipt:form.kind==="mp_account"?preview?.receipt:undefined, selection_class: form.selection_class || null, tags: form.tags.split(/[,，]/).map((t) => t.trim()).filter(Boolean), config: c },
                   { label: "create", revalidate: false },
                 );
                 if (!r) return;
@@ -150,6 +150,7 @@ export default function NewSource() {
           </div>
         </Card>
         <Card title={preview ? `预览：${preview.count} 条（${preview.ms}ms）` : "预览"}>
+          {preview?.account&&<p>请核对公众号与原始 ID · {preview.account}</p>}
           {!preview ? (
             <Empty>填好配置后点“预览抓取”，这里显示将会采集到的条目（不入库）。</Empty>
           ) : preview.items.length ? (

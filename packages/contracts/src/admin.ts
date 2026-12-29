@@ -180,6 +180,8 @@ export type AdminSourceCreated =
 
 /** A fetch without storing: what a draft or an existing source would collect now. */
 export interface AdminSourcePreview {
+  receipt?:string;
+  account?:string;
   ms: number;
   count: number;
   items: Array<{ title: string; url: string; publishedAt: Timestamp | null; excerpt: string }>;

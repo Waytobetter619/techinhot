@@ -19,7 +19,7 @@ const MP_URL = `https://mp.weixin.qq.com/s/test-${T}`;
 let bodyCalls = 0;
 const dajiala = await stub((_hit, req) => {
   if (req.url.startsWith("/fbmain/monitor/v3/post_history")) {
-    return { code: 0, data: [{ position: 1, url: MP_URL, title: `公众号文章 ${T}`, post_time: Math.floor(Date.now() / 1000) - 3600, digest: "摘要", sn: `sn-${T}` }], remain_money: 100 };
+    return { code: 0, nickname:"同名号", data: [{ position: 1, url: MP_URL, title: `公众号文章 ${T}`, post_time: Math.floor(Date.now() / 1000) - 3600, digest: "摘要", sn: `sn-${T}` }], remain_money: 100 };
   }
   bodyCalls += 1;
   if (bodyCalls === 1) return new Reply(503, { error: "busy" });
@@ -93,4 +93,21 @@ test("the Dajiala key never follows a redirect to another origin; a same-origin 
     await provider.close();
     await elsewhere.close();
   }
+});
+
+test("公众号确认绑定原始 ID、配置和有效期，试采不会启动任务",async()=>{
+  const {previewSource}=await import("@aihot/backend/sources/preview");
+  const {createSource}=await import("@aihot/backend/admin/sources");
+  const id="mp-test-"+Date.now();
+  const draft={id,kind:"mp_account" as const,config:{ghid:"gh_abc123",nickname:"同名号"}};
+  const proof=await previewSource(draft);
+  assert.ok(proof.receipt);
+  assert.equal((await sql`SELECT id FROM sources WHERE id=${id}`).length,0);
+  const input={...draft,name:"同名号",receipt:proof.receipt};
+  await assert.rejects(()=>createSource({...input,config:{...input.config,ghid:"gh_different"}},"test"),/原始 ID/);
+  await sql`UPDATE collection_receipts SET expires_at=now() WHERE id=${proof.receipt}`;
+  await assert.rejects(()=>createSource(input,"test"),/原始 ID/);
+  const valid=await previewSource(draft);
+  assert.ok((await createSource({...input,receipt:valid.receipt},"test")).created);
+  await assert.rejects(()=>createSource({...input,receipt:valid.receipt},"test"),/原始 ID/);
 });

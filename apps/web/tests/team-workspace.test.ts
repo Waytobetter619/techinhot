@@ -274,9 +274,8 @@ test("pack builder edits industry samples, supports no industry and verifies rec
     if(path.endsWith("/industry"))return {summary:{entities:0,events:0},entities:[],events:[]};
   });
   const web=await startWebServer(api);
-  t.after(()=>web.stop());
-  const browser=await chromium.launch({channel:"chromium"});
-  t.after(()=>browser.close());
+  const browser=await chromium.launch({channel:"chromium"}).catch(async error=>{await web.stop();throw error;});
+  t.after(async()=>{try{await browser.close();}finally{await web.stop();}});
   const page=await browser.newPage();
   page.setDefaultTimeout(10000);
   await visit(page,web.origin+"/team?view=sources");
@@ -300,4 +299,47 @@ test("pack builder edits industry samples, supports no industry and verifies rec
   assert.equal(saved[0]?.industry,null);
   assert.deepEqual(saved[0]?.terms,["钛合金","镁合金"]);
   assert.deepEqual(saved[0]?.sources,["s"]);
+});
+
+test("pack builder only activates a verified GitHub query at save",async t=>{
+  const saved:Record<string,unknown>[]=[];
+  const info={remote:["stars gte 500"],local:[],derived:[],unsupported:[]};
+  const api=fakeApi(async(url,res,req)=>{
+    const path=url.pathname;
+    if(path.endsWith("/login"))return {token:"test",account:{team:"验收",name:"编辑",role:"editor",budget:{remaining:50}}};
+    if(path.endsWith("/pool"))return {sources:[],providers:{}};
+    if(path.endsWith("/watches"))return [];
+    if(path.endsWith("/packs"))return {items:[],news:[]};
+    if(path.endsWith("/collections/explain"))return info;
+    if(path.endsWith("/investigations"))return {id:"draft"};
+    if(path.endsWith("/investigations/draft"))return {state:"completed",result:{...info,count:1,matched:1,receipt:"receipt",total:1,samples:[
+      {title:"org/project",url:"https://github.com/org/project",published:"2025-01-01",stars:500}]}};
+    if(path.endsWith("/collections/save")){
+      let body="";for await(const chunk of req)body+=chunk;
+      saved.push(JSON.parse(body));return {id:"pack"};
+    }
+    if(path.endsWith("/pulse"))return {hours:Array(24).fill(0),week:0,sources:0,topics:[],ranking:[],latest:[]};
+    if(path.endsWith("/stream"))return {items:[],more:false};
+    if(path.endsWith("/industry"))return {summary:{entities:0,events:0},entities:[],events:[]};
+  });
+  const web=await startWebServer(api);
+  const browser=await chromium.launch({channel:"chromium"});
+  t.after(async()=>{await browser.close();await web.stop();});
+  const page=await browser.newPage();
+  page.setDefaultTimeout(10000);
+  await visit(page,web.origin+"/team?view=sources");
+  await page.getByLabel("账号",{exact:true}).fill("editor");
+  await page.getByLabel("密码",{exact:true}).fill("example");
+  await page.getByText("进入工作区").click();
+  await page.getByLabel("信源包名称",{exact:true}).fill("GitHub 查询");
+  await page.getByRole("button",{name:"论文与开源项目"}).click();
+  await page.getByRole("button",{name:"GitHub 项目"}).click();
+  await page.getByLabel("Stars 至少").fill("500");
+  await page.getByText("核对条件并试采").click();
+  await page.getByText("已核验，加入草稿").click();
+  assert.equal(saved.length,0);
+  await page.getByText("确认保存并启用试采信源").click();
+  await page.waitForURL(/view=mine/);
+  assert.deepEqual(saved[0].jobs,["draft"]);
+  assert.equal(saved[0].confirmed,true);
 });

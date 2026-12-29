@@ -1,5 +1,5 @@
 import {z} from "zod";
-import {sql} from "../db.ts";
+import {sql,type Tx} from "../db.ts";
 import {Conflict} from "../audit.ts";
 import {publicKnowledge} from "../publication/knowledge.ts";
 
@@ -27,7 +27,9 @@ export function packNews(ids:string[]){
 
 // Packs are private distribution filters. Never enqueue a collector or change a shared watch here.
 export async function savePack(member:string,p:z.infer<typeof packInput>,edit?:{id:string;version:number}){
-  return sql.begin(async tx=>{
+  return sql.begin(tx=>savePackTx(tx,member,p,edit));
+}
+export async function savePackTx(tx:Tx,member:string,p:z.infer<typeof packInput>,edit?:{id:string;version:number}){
     const [old]=edit?await tx`SELECT sources,watches::text[] AS watches FROM member_source_packs WHERE member_id=${member} AND id=${edit.id}
       AND version=${edit.version} FOR UPDATE`:[];
     if(edit&&!old)throw new Conflict("信源包已变更或不存在，请刷新后重试");
@@ -51,6 +53,7 @@ export async function savePack(member:string,p:z.infer<typeof packInput>,edit?:{
       WHERE member_id=${member} AND id=${edit.id} RETURNING id,version`:
       await tx`INSERT INTO member_source_packs(member_id,name,full_feed,industry,terms,sources,watches,articles)
       VALUES(${member},${p.name},${p.full_feed},${p.industry},${p.terms},${p.sources},${p.watches}::uuid[],${p.articles}) RETURNING id,version`;
+    await tx`UPDATE collection_plans p SET next_run=now() FROM member_watches w
+      WHERE w.member_id=${member} AND w.id=ANY(${p.watches}::uuid[]) AND w.plan->>'collection'=p.id::text AND p.next_run IS NULL`;
     return row;
-  });
 }

@@ -13,8 +13,8 @@ type Candidate={id:string;name:string;reason:string};
 type Suggestions={candidates:Candidate[];leads:{name:string;reason:string;query:string}[];keywords:string[];assisted:boolean};
 type Review={id:string;query:string;requestedAt:string;expiresAt:string};
 export type Catalogue={suggested?:Candidate[];sources:Source[];providers:Record<Provider,boolean>};
-type Props={token:string;initialQuery?:string;catalogue:Catalogue;following:Set<string>;editor:boolean;onlyAddress?:boolean;onDone:(id?:string)=>void};
-export function Discover({token,initialQuery="",catalogue,following,editor,onDone,onlyAddress=false}:Props) {
+type Props={token:string;initialQuery?:string;catalogue:Catalogue;following:Set<string>;editor:boolean;onlyAddress?:boolean;stage?:(value:{id:string;name:string})=>void;onDone:(id?:string)=>void};
+export function Discover({token,initialQuery="",catalogue,following,editor,onDone,stage,onlyAddress=false}:Props) {
   const [reviewing,reviewMode]=useState(false),[candidateId,bind]=useState<string>(),[batch,batchMode]=useState(false);
   const [query,setQuery]=useState(initialQuery),[limit,setLimit]=useState(18);
   const [address,setAddress]=useState(onlyAddress?initialQuery:""),[intent,setIntent]=useState("");
@@ -92,7 +92,7 @@ export function Discover({token,initialQuery="",catalogue,following,editor,onDon
         </details>}
         <strong>本次检查 {trial.count} 条，符合 {trial.matched} 条</strong>
         {trial.samples.map(s=><div className="th-entry" key={s.url}><a className="ti-link" href={s.url!} target="_blank" rel="noreferrer">{s.title} <Icon name="arrow-up-right"/></a><p>{s.excerpt?.slice(0,180)}</p></div>)}
-        {trial.matched ? <Button variant="primary" icon="check" disabled={busy} onClick={()=>void send("/investigations/"+trial.id+"/confirm")}>{onlyAddress?"确认持续关注，并加入草稿":"确认并持续关注"}</Button>:<div className="th-hint th-stack" role="status">
+        {trial.matched ? <Button variant="primary" icon="check" disabled={busy} onClick={()=>stage?stage({id:trial.id,name:trial.name}):void send("/investigations/"+trial.id+"/confirm")}>{stage?"核验并加入草稿":"确认并持续关注"}</Button>:<div className="th-hint th-stack" role="status">
           <p>{trial.clarification||"没有符合的内容。请修改上方需求，再次试采。"}</p>
           {!!intent&&trial.count>0&&<Button disabled={busy} onClick={()=>{setIntent("");void send("/investigations",{kind:"preview",url:address.trim(),intent:"",candidateId});}}>先看未筛选样本</Button>}
         </div>}

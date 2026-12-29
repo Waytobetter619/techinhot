@@ -2,6 +2,7 @@ import {useEffect,useMemo,useRef,useState} from "react";
 import {Link} from "react-router";
 import {sourcePacks} from "@aihot/industry/source-packs";
 import {Button,Input,Icon,filterSources,request} from "./ui";
+import {QueryForm,type Staged} from "./Collections";
 import {Discover,type Catalogue} from "./Discover";
 import type {Watch} from "./Journal";
 
@@ -108,7 +109,7 @@ function Results({token,picks,selected,add,update,remove}:{token:string;picks:Pi
 }
 
 type Pending={id:string;source_id:string|null;name:string;topic:string;reason:string;decision:string};
-type ReviewBatch={draft:Draft;previous?:Pack;entries:Pending[]};
+type ReviewBatch={stages?:Staged[];draft:Draft;previous?:Pack;entries:Pending[]};
 
 function ReviewDialog({batch,token,close,save}:{batch:ReviewBatch;token:string;close:()=>void;save:()=>void}){
   const dialog=useRef<HTMLDialogElement>(null);
@@ -143,12 +144,16 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
   const current=editor?library.items.find(p=>p.id===editId):undefined;
   const [draft,put]=useState<Draft>(()=>current?fields(current):({...empty(),name:topic,terms:topic?[topic]:[]}));
   const [editing,edit]=useState<Pack|undefined>(current),[terms,text]=useState(current?.terms.join("、")??topic),[filter,search]=useState("");
-  const [mode,select]=useState<"pool"|"url"|"saved">("pool"),[busy,lock]=useState(false),[error,fail]=useState("");
+  const [mode,select]=useState<"pool"|"url"|"saved"|"query">("pool"),[busy,lock]=useState(false),[error,fail]=useState("");
   type Example={title:string;url:string};
   const [trial,preview]=useState<{key:string;hits:number;total:number;excluded:Example[]|null;examples:Example[]|null}>();
   const [prior,remember]=useState<{draft:Draft;editing?:Pack}>();
   const [url,enter]=useState("");
   const [target,pick]=useState("");
+  const [stages,updateStages]=useState<Staged[]>([]);
+  function stage(entry:Staged){
+    updateStages(prev=>[...prev.filter(s=>s.id!==entry.id),entry]);select("saved");
+  }
   const [batch,reviewBatch]=useState<ReviewBatch>();
   const [news,load]=useState<News>(),[industry,find]=useState("");
   const form=useRef<HTMLDivElement>(null);
@@ -158,7 +163,7 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
   const personal=watches.filter(w=>w.kind!=="topic");
   const visible=sources.filter(s=>filterSources(s,filter));
   const words=useMemo(()=>split(terms),[terms]);
-  const count=draft.sources.length+draft.watches.length;
+  const count=draft.sources.length+draft.watches.length+stages.length;
   const canSave=!!draft.name.trim()&&!!(count+words.length+draft.articles.length)&&words.length<=24&&words.every(t=>t.length<=80);
   const payload={...draft,terms:words},key=JSON.stringify(payload);
   async function estimate(){
@@ -171,7 +176,7 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
     const ids=draft[k];change({[k]:ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]});
   }
   function choose(d:Draft,p?:Pack){
-    remember({draft:{...draft,terms:words},editing});edit(p);put(fields(d));text(d.terms.join("、"));search("");select("pool");fail("");
+    updateStages([]);remember({draft:{...draft,terms:words},editing});edit(p);put(fields(d));text(d.terms.join("、"));search("");select("pool");fail("");
   }
   useEffect(()=>{
     if(!article)return;
@@ -180,16 +185,16 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
       .catch(()=>{if(active)fail("这条资讯已不可用，请返回列表重新选择。");});
     return ()=>{active=false;};
   },[article,token]);
-  async function save(data:Draft,previous?:Pack,checked=false){
+  async function save(data:Draft,previous?:Pack,checked=false,pending:Staged[]=[]){
     lock(true);fail("");
     try{
       const added=data.sources.filter(id=>!previous?.sources.includes(id));
       if(added.length&&!checked){
         const {candidates}=await request<{candidates:Pending[]}>(token,"/discovery");
         const entries=candidates.filter(c=>c.source_id&&added.includes(c.source_id)&&c.decision!=="approved");
-        if(entries.length){reviewBatch({draft:data,previous,entries});return;}
+        if(entries.length){reviewBatch({draft:data,previous,entries,stages:pending});return;}
       }
-      const result=await request<{id:string}>(token,"/packs"+(previous?"/"+previous.id:""),previous?"PATCH":"POST",
+      const result=pending.length?await request<{id:string}>(token,"/collections/save","POST",{pack:data,jobs:pending.map(v=>v.id),confirmed:true,edit:previous?{id:previous.id,version:previous.version}:undefined}):await request<{id:string}>(token,"/packs"+(previous?"/"+previous.id:""),previous?"PATCH":"POST",
         previous?{version:previous.version,pack:data}:data);
       await refresh();monitor(result.id);
     }catch(e){fail((e as Error).message);}
@@ -208,7 +213,7 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
   }
   return <div className="bp-studio th-stack">
     {batch&&<ReviewDialog batch={batch} token={token} close={()=>reviewBatch(undefined)}
-      save={()=>{reviewBatch(undefined);void save(batch.draft,batch.previous,true);}}/>}
+      save={()=>{reviewBatch(undefined);void save(batch.draft,batch.previous,true,batch.stages);}}/>}
     <div className="th-row"><h1 className="th-grow">我的信源包</h1>{editor&&<Button icon="plus" onClick={()=>choose(empty())}>新建空白包</Button>}</div>
     {editor&&(news||topic)&&<section className="bp-capture th-stack">
       <h2>{news?.title||topic}</h2>
@@ -247,6 +252,11 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
       <div className="bp-columns" ref={form}>
         <div className="th-stack ti-card ti-card--pad">
           <h2>{editing?"编辑信源包":"自由配置"}</h2>
+          <details><summary>信源包和采集方式</summary>
+            <p>信源池是可选来源目录，信源包是你组合的来源、检索条件、资讯与分发规则。</p>
+            <p>定向采集跟踪固定站点、账号或仓库。条件采集按原站支持的字段检索。包内主题词仅筛选已采到的内容。</p>
+            <p>历史范围决定回溯多久。检查频率决定多久查询一次，与原站发文时间和最近成功时间分别记录。</p>
+          </details>
           <div className="bp-fields">
             <label>信源包名称<Input maxLength={80} placeholder="例如 城市更新观察" value={draft.name} onChange={e=>change({name:e.target.value})}/></label>
             <label>产业（选填）<Input maxLength={80} list="bp-industries" placeholder="不限产业" value={draft.industry??""} onChange={e=>change({industry:e.target.value||null})}/></label>
@@ -260,8 +270,9 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
           <label>主题词（选填）<Input placeholder="用逗号分隔，匹配任意一个词" value={terms} onChange={e=>text(e.target.value)}/></label>
           {!!count&&!!words.length&&<label className="th-option"><input type="checkbox" checked={draft.full_feed} onChange={e=>change({full_feed:e.target.checked})}/>接收所选来源全部动态，主题词仅用于推荐</label>}
           <Recommendations key={words.join("、")} token={token} terms={words} selected={draft.sources} add={id=>toggle("sources",id)}/>
-          <div className="th-row">{(["pool","saved","url"] as const).map((k,i)=><button key={k} type="button" className="ti-chip" aria-pressed={mode===k} onClick={()=>select(k)}>{["公共信源池","已关注信源","添加网址"][i]}</button>)}</div>
-          {mode==="url"?<Discover key={url} initialQuery={url} token={token} onlyAddress catalogue={catalogue} following={new Set()} editor onDone={async id=>{
+          <div className="th-row">{(["pool","saved","url","query"] as const).map((k,i)=><button key={k} type="button" className="ti-chip" aria-pressed={mode===k} onClick={()=>select(k)}>{["公共信源池","已关注信源","添加网址","论文与开源项目"][i]}</button>)}</div>
+          {stages.map(v=><div key={v.id} className="th-row"><span className="th-grow">{v.name} · 保存后启用</span><Button onClick={()=>updateStages(stages.filter(s=>s.id!==v.id))}>移除</Button></div>)}
+          {mode==="query"?<QueryForm token={token} stage={stage}/>:mode==="url"?<Discover stage={stage} key={url} initialQuery={url} token={token} onlyAddress catalogue={catalogue} following={new Set()} editor onDone={async id=>{
             await refresh();if(id)change({watches:unique([...draft.watches,id])});select("saved");
           }}/>:mode==="saved"?<div className="bp-sources">{personal.length?personal.map(w=><label key={w.id}><input type="checkbox" checked={draft.watches.includes(w.id)} onChange={()=>toggle("watches",w.id)}/>{w.name}</label>):"暂无已关注信源，可先添加网址。"}</div>:<>
             <Input aria-label="筛选公共信源" placeholder="搜索信源、产业或标签" value={filter} onChange={e=>search(e.target.value)}/>
@@ -277,7 +288,7 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
             <span>{(k==="sources"?sources.find(s=>s.id===id)?.name:k==="watches"?personal.find(w=>w.id===id)?.name:
               [...library.news,...(news?[news]:[])].find(n=>n.id===id)?.title)||"已失效，请移除"}</span> ×</button>))}</div>
           <div className="th-row">
-            <Button disabled={!canSave||busy} onClick={estimate}>预览近 7 天</Button>
+            <Button disabled={!canSave||busy||!!stages.length} onClick={estimate}>预览近 7 天</Button>
             {prior&&<Button disabled={busy} onClick={()=>{choose(prior.draft,prior.editing);remember(undefined);}}>撤销替换</Button>}
           </div>
           {trial?.key===key&&<div>
@@ -285,7 +296,7 @@ export function PackEditor({token,catalogue,watches,library,editor,refresh,artic
             {[trial.examples,trial.excluded].map((rows,n)=>rows?.length?<details key={n}><summary>{n?"已排除":"命中"}示例</summary>
               {rows.map(r=><p key={r.url}><a href={r.url} target="_blank" rel="noreferrer">{r.title} ↗</a></p>)}</details>:null)}
           </div>}
-          <Button variant="primary" disabled={!canSave||busy} onClick={()=>save({...draft,name:draft.name.trim(),industry:draft.industry?.trim()||null,terms:words},editing)}>{editing?"保存修改":"保存并监测"}</Button>
+          <Button variant="primary" disabled={!canSave||busy} onClick={()=>save({...draft,name:draft.name.trim(),industry:draft.industry?.trim()||null,terms:words},editing,false,stages)}>{stages.length?"确认保存并启用试采信源":editing?"保存修改":"保存并监测"}</Button>
           {editing&&<Button onClick={()=>choose(empty())}>取消编辑</Button>}
           {!canSave&&<small>请填写包名，选择信源、新闻或主题词。最多 24 个词，每词 80 字。</small>}
           {error&&<p className="bp-error">{error}</p>}

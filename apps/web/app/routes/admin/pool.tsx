@@ -7,15 +7,17 @@ import { AdminPage } from "../../features/admin/ui";
 import { Button,Input,SourceFilter,filterSources,type Source } from "../../features/intelligence/ui";
 
 export async function loader({request}:Route.LoaderArgs) {
-  return adminGet<Source[]>(request,"/api/admin/pool");
+  const [sources,report]=await Promise.all([adminGet<Source[]>(request,"/api/admin/pool"),adminGet<Report>(request,"/api/admin/collectors").catch(()=>null)]);
+  return {sources,report};
 }
-export default function Pool({loaderData:sources}:Route.ComponentProps) {
+export default function Pool({loaderData:{sources,report}}:Route.ComponentProps) {
   const {run,busy}=useAdminAction();
   const [query,search]=useState(""),[page,go]=useState(0);
   const filtered=sources.filter(s=>filterSources(s,query));
   const split=(value:FormDataEntryValue|null)=>String(value??"").split(/[,，、]/).map(s=>s.trim()).filter(Boolean);
   return <AdminPage title="信源池与标签" actions={<Link to="/admin/source-hub">信源中心</Link>}>
     <div className="ti-app th-work th-stack">
+      {report?<Library data={report}/>:<p>采集工具库暂不可用</p>}
       <div className="th-row"><div className="th-grow"><Input placeholder="搜索信源、产业或主题词" aria-label="筛选信源" value={query} onChange={e=>{search(e.target.value);go(0);}}/></div>
         <Link className="ti-btn ti-btn--primary" to="/admin/sources/new">添加公共信源</Link></div>
       <p>共 {filtered.length} 个来源。标签用逗号分隔，启用且参与编辑的来源可供成员订阅。标签调整会同步更新匹配结果。</p>
@@ -30,4 +32,35 @@ export default function Pool({loaderData:sources}:Route.ComponentProps) {
       <div className="th-row"><Button disabled={!page} onClick={()=>go(page-1)}>上一页</Button>{page+1}
         <Button disabled={(page+1)*24>=filtered.length} onClick={()=>go(page+1)}>下一页</Button></div>
     </div></AdminPage>;
+}
+
+type Tool={name:string;origin:string;input:string;filter:string;returns:string;history:string;increment:string};
+type Report={
+  operations:Record<string,Tool>;schemas:Record<string,{remote:Record<string,unknown>;returns:string[];version:number;verified:string}>;
+  resources:{id:string;binding:string;name:string;status:string|null;primary_ok:string|null;fallback:string|null;last_ok:string|null;last_published:string|null;found_count:number;new_count:number;bodies:number;articles:number;interval_minutes:number}[];
+  scripts:{id:string;name:string;status:string;fetched_count:number;pushed_count:number;total_cost_cny_7d:number;unpriced_calls_7d:number}[];
+  personal:{operation:string;subscriptions:number;checks:number;changes:number;failed:number}[];
+  receipts:{service:string;purpose:string;calls:number;failures:number;unpriced:number;currency:string;cost:number}[]
+};
+function Library({data:d}:{data:Report}){
+  return <details className="ti-card ti-card--pad"><summary>采集工具库 · {Object.keys(d.operations).length} 项操作 / {d.resources.length} 个在用信源</summary>
+    <details><summary>信源与采集健康</summary>
+      {d.resources.map(s=><section className="th-entry" key={s.id}>
+        <b>{s.name} · {s.binding} · 每 {s.interval_minutes} 分钟检查</b>
+        <p>{s.primary_ok!==null?(s.primary_ok==="true"?"主站正常":"主站未取到内容")+" · 备用索引命中 "+s.fallback+" · ":""}
+          {s.status==="ok"?(s.found_count===0?"成功 · 零命中":"成功"):s.status??"暂无运行"} · 读取 {s.found_count??"—"} / 新增 {s.new_count??"—"} · 近 7 天正文确认 {s.bodies}/{s.articles}</p>
+        <p>最近成功 {s.last_ok??"—"} · 近 7 天最新发文 {s.last_published??"—"}</p>
+      </section>)}
+    </details>
+    <details><summary>脚本同步、个人任务和调用成本</summary>
+      {d.scripts.map(s=><p key={s.id}>{s.name} · {s.status??"无回执"} · 抓取 {s.fetched_count??"—"} / 推送 {s.pushed_count??"—"} · 7 天 {s.total_cost_cny_7d??"—"} 元 · 未定价 {s.unpriced_calls_7d}</p>)}
+      {d.personal.map(s=><p key={s.operation}>{s.operation} · {s.subscriptions} 个关注 · 7 天检查 {s.checks} 次，失败 {s.failed} 次，变化 {s.changes} 条</p>)}
+      {d.receipts.map((r,i)=><p key={i}>{r.service} / {r.purpose} · 7 天调用 {r.calls}，失败 {r.failures} · {r.cost??"—"} {r.currency} · 未定价 {r.unpriced}</p>)}
+    </details>
+    {Object.entries(d.operations).map(([k,t])=><details key={k}>
+      <summary>{k} · {k[0]==="D"?"定向":"条件"} · {t.name}</summary>
+      {d.schemas[k]&&<p>信源包 v{d.schemas[k].version} · {d.schemas[k].verified} · 原站字段 {Object.keys(d.schemas[k].remote).join("、")} · 返回 {d.schemas[k].returns.join("、")}</p>}
+      <p>{t.origin} · {t.input}</p><p>本地处理 · {t.filter}</p><p>返回 · {t.returns}</p><p>历史 · {t.history}</p><p>增量 · {t.increment}</p>
+    </details>)}
+  </details>;
 }
