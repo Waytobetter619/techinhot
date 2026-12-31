@@ -1494,3 +1494,38 @@ test("an address held in a pack needs the matching admin proof and cannot broade
     assert.equal((await req(a.headers,"/api/team/deliveries")).json().tasks.length,0);
   }finally{if(env===undefined)delete process.env.COLLECT_ENABLED;else process.env.COLLECT_ENABLED=env;}
 });
+
+test("natural language assistance only describes supported and permitted fields for the selected tool",async()=>{
+  const {assistFields}=await import("../packages/backend/src/teams/requests.ts");
+  const allowed=["language","keyword","all","topic","title","repo","created"];
+  assert.deepEqual(Object.keys(assistFields("Q04",allowed)).sort(),["keyword","language","omit","title","topic"]);
+  assert.match(assistFields("Q04",allowed).language,/编程语言/);
+  assert.deepEqual(Object.keys(assistFields("Q02",allowed)).sort(),["all","omit","title"]);
+  assert.deepEqual(Object.keys(assistFields("D17",["repo","omit"])),["repo"]);
+  assert.deepEqual(assistFields("Q04",[]),{});
+});
+
+test("assisted forms accept absent dates without discarding unknown constraints",async()=>{
+  const {assistedForm}=await import("../packages/backend/src/teams/requests.ts");
+  const answer={fields:[{field:"language",value:"Python"}],unresolved:[]};
+  assert.deepEqual(assistedForm.parse({...answer,from:null}),{...answer,from:"",through:""});
+  for(const extra of [{through:"tomorrow"},{from:"2026-02-31"},{until:"2026-02-25"}])
+    assert.equal(assistedForm.safeParse({...answer,...extra}).success,false);
+});
+
+test("only the latest ten submitted keywords survive, never filters or another account's history",async()=>{
+  const a=await createTeam("搜索历史",0),b=await createTeam("搜索隔离",0);
+  const path="/api/team/search",history=path+"/history";
+  const run=(q:string,extra={})=>req(a.headers,path,"POST",{q,...extra});
+  for(let j=0;j<11;j++)assert.equal((await run("词"+j)).statusCode,200);
+  await run(" 词5 ");
+  await run("筛选",{section:"news",scope:"mine"});
+  const list=(await req(a.headers,history)).json();
+  assert.deepEqual(list,["词5","词10","词9","词8","词7","词6","词4","词3","词2","词1"]);
+  assert.deepEqual((await req(b.headers,history)).json(),[]);
+  await req(b.headers,history,"POST",{clear:true});
+  assert.equal((await req(a.headers,history,"POST",{})).statusCode,400);
+  assert.deepEqual((await req(a.headers,history,"POST",{remove:"词5"})).json(),list.slice(1));
+  await req(a.headers,history,"POST",{clear:true});
+  assert.deepEqual((await req(a.headers,history)).json(),[]);
+});

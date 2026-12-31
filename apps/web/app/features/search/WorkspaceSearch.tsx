@@ -20,13 +20,27 @@ function Search({token,editor}:{token:string;editor:boolean}){
   const [marked,mark]=useState(false);
   const results=useRef<HTMLDialogElement>(null),drawer=useRef<HTMLDialogElement>(null),input=useRef<HTMLInputElement>(null);
   const seq=useRef(0),returnKey=useRef(""),{key}=useLocation(),navigation=useNavigationType();
+  const [recent,remember]=useState<string[]>([]);
+  const [saving,save]=useState(false);
+  const historySeq=useRef(0);
+  async function history(action?:{remove:string}|{clear:true}){
+    const id=++historySeq.current;
+    save(!!action);
+    try{
+      const rows=await request<string[]>(token,"/search/history",action?"POST":"GET",action);
+      if(id===historySeq.current){remember(rows);fail("");}
+    }catch{if(id===historySeq.current)fail(action?"未能删除搜索记录":"未能读取搜索记录");}
+    finally{if(id===historySeq.current)save(false);}
+  }
   function open(initial=""){
     if(!results.current?.open)results.current?.showModal();
     choose(document.querySelector<HTMLElement>("[data-monitor-task]")?.dataset.monitorTask??"");
     if(initial)type(initial);
+    if(!data)void history();
     input.current?.focus();
   }
   function close(){
+    historySeq.current++;remember([]);save(false);
     seq.current++;returnKey.current="";drawer.current?.close();results.current?.close();lock(false);
     type("");set("");filter(defaults);show(undefined);pick(undefined);fail("");
   }
@@ -45,7 +59,7 @@ function Search({token,editor}:{token:string;editor:boolean}){
   async function search(term:string,f=defaults,section:"news"|"knowledge"|"all"="all",offset=0){
     if(!term.trim())return;
     const id=++seq.current;set(term.trim());lock(true);fail("");filter(f);
-    if(section==="all")show(undefined);
+    if(section==="all"){historySeq.current++;save(false);show(undefined);}
     try{
       const {order,days,source,scope,library}=f;
       const next=await request<Data>(token,"/search","POST",{q:term.trim(),order,scope,days,source,library,section,offset,...(scope==="task"?{task}:{})});
@@ -95,6 +109,13 @@ function Search({token,editor}:{token:string;editor:boolean}){
         <Button type="submit" variant="primary" disabled={!query.trim()||busy}>搜索</Button><Button onClick={close}>关闭搜索</Button>
       </form>
       {busy&&<p role="status">查询中…</p>}{error&&<p role="alert">{error}</p>}
+      {!busy&&!data&&recent.length>0&&<section aria-label="最近搜索">
+        <div className="th-row"><strong className="th-grow">最近搜索</strong><Button disabled={saving} onClick={()=>void history({clear:true})}>清空记录</Button></div>
+        <div className="ws-recent">{recent.map(t=><span key={t}>
+          <button type="button" disabled={saving} onClick={()=>{type(t);void search(t);}}>{t}</button>
+          <button type="button" disabled={saving} aria-label={"删除搜索词 "+t} onClick={()=>void history({remove:t})}>×</button>
+        </span>)}</div>
+      </section>}
       {data&&<div className="ws-columns">{(["news","packs","sources","knowledge"] as const).map(column)}</div>}
     </dialog>
     <dialog className="bp-review ws-detail" ref={drawer} aria-label="搜索结果详情">

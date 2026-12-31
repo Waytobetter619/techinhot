@@ -7,7 +7,7 @@ import {featured} from "./lifecycle.ts";
 import {catalogueSearch} from "./recommendations.ts";
 
 export const searchInput=z.object({
-  q:z.string().trim().min(1).max(80),scope:z.enum(["all","mine","task"]).default("all"),task:z.uuid().optional(),
+  q:z.string().trim().min(1).max(80).regex(/^[^\0]+$/),scope:z.enum(["all","mine","task"]).default("all"),task:z.uuid().optional(),
   days:z.coerce.number().int().min(0).max(3650).default(0),source:z.string().max(200).default(""),
   order:z.enum(["match","new"]).default("match"),library:z.union([z.enum(["all","public","mine"]),z.uuid()]).default("all"),
   offset:z.coerce.number().int().min(0).max(100000).default(0),section:z.enum(["news","knowledge","market","all"]).default("all")
@@ -83,4 +83,33 @@ export async function unifiedSearch(member:string,i:Search){
   const [articles,entries,inventory]=await Promise.all([
     include("news")?news(member,i):null,include("knowledge")?knowledge(member,i):null,include("market")?market(member,i):null]);
   return {news:articles,knowledge:entries,market:inventory};
+}
+
+export const forgetInput=z.union([
+  z.object({clear:z.literal(true)}).strict(),
+  z.object({remove:z.string().trim().min(1).max(80).regex(/^[^\0]+$/)}).strict()
+]);
+export async function searchHistory(member:string){
+  const [row]=await sql`SELECT terms FROM member_search_history WHERE member_id=${member}`;
+  return row?.terms??[];
+}
+export async function forgetSearch(member:string,input:z.infer<typeof forgetInput>){
+  if("clear" in input){
+    await sql`DELETE FROM member_search_history WHERE member_id=${member}`;
+    return [];
+  }
+  const [row]=await sql`UPDATE member_search_history SET terms=array_remove(terms,${input.remove}::text)
+    WHERE member_id=${member} RETURNING terms`;
+  return row?.terms??[];
+}
+
+export async function workspaceQuery(member:string,i:Search){
+  const result=await unifiedSearch(member,i);
+  // Page requests and individual column filters are not new searches.
+  if(i.section==="all"&&!i.offset){
+    await sql`INSERT INTO member_search_history AS h(member_id,terms) VALUES(${member},ARRAY[${i.q}::text])
+      ON CONFLICT (member_id) DO UPDATE SET terms=
+        (excluded.terms || array_remove(h.terms,excluded.terms[1]))[1:10]`;
+  }
+  return result;
 }

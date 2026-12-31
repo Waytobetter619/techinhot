@@ -1,4 +1,4 @@
-import {searchInput,unifiedSearch} from "@aihot/backend/teams/search";
+import {searchInput,workspaceQuery,searchHistory,forgetInput,forgetSearch} from "@aihot/backend/teams/search";
 import {myRequests,capabilities,adminDemands,reviewDemand,needsReview} from "@aihot/backend/teams/demand";
 import {featured,subscribe,subscribeInput,refilter,binding,bind,dependencies,readOutput} from "@aihot/backend/teams/lifecycle";
 import {catalogueSearch} from "@aihot/backend/teams/recommendations";
@@ -134,7 +134,9 @@ export function registerTeams(app:FastifyInstance) {
     return watch;
   }));
   app.get("/api/team/packs",teamRoute(async m=>({...await packs(m.id),featured:await featured()})));
-  app.post("/api/team/search",teamRoute((m,req)=>unifiedSearch(m.id,searchInput.parse(req.body)),true));
+  app.get("/api/team/search/history",teamRoute(m=>searchHistory(m.id)));
+  app.post("/api/team/search/history",teamRoute((m,req)=>forgetSearch(m.id,forgetInput.parse(req.body)),true));
+  app.post("/api/team/search",teamRoute((m,req)=>workspaceQuery(m.id,searchInput.parse(req.body)),true));
   app.post("/api/team/market",teamRoute((m,req)=>catalogueSearch(m.id,z.object({q:z.string().trim().min(1).max(80)}).parse(req.body).q),true));
   app.post("/api/team/presets/preview",teamRoute((m,req)=>subscribe(m.id,subscribeInput.parse(req.body),true)));
   app.post("/api/team/presets/subscribe",teamRoute((m,req)=>subscribe(m.id,subscribeInput.parse(req.body),false)));

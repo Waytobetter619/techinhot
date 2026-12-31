@@ -73,21 +73,36 @@ export async function localQuery(m:TeamMember,q:Query,submit:boolean){
 }
 
 export const assistInput=z.object({kind:z.literal("queryFields"),query:z.string().trim().min(2).max(300),operation:z.enum(["Q02","Q04","D17"])}).strict();
+const fieldLabels:Record<string,Record<string,string>>={
+  Q02:{ti:"论文标题包含",au:"论文作者",cat:"学科代码",all:"论文关键词",id:"论文编号，单独查询"},
+  Q04:{keyword:"项目关键词",org:"组织账号",language:"编程语言名称，如 Python",topic:"主题标签",stars:"至少多少颗星，纯数字",pushed:"最早推送日期 YYYY-MM-DD"},
+  D17:{repo:"指定仓库，格式为组织/仓库"}
+};
+export function assistFields(operation:z.infer<typeof assistInput>["operation"],allowed:string[]){
+  const labels={...fieldLabels[operation],title:"本地标题包含",omit:"本地标题排除",excerpt:"本地摘要包含"};
+  return Object.fromEntries(Object.entries(labels).filter(([key])=>allowed.includes(key==="omit"?"title":key)));
+}
+// Some model providers represent an unspecified date as null or omit it.
+const optionalDay=z.iso.date().or(z.literal("")).nullish().transform(d=>d??"");
+export const assistedForm=z.object({
+  fields:z.array(z.object({field:z.string(),value:z.string().trim().min(1).max(100)}).strict()).max(12),
+  from:optionalDay,through:optionalDay,unresolved:z.array(z.string()).max(12)
+}).strict();
 export async function fillQuery(job:z.infer<typeof assistInput>&{team:string;member:string}){
   const allowed=(await capabilities(job.team))[job.operation]??[];
-  const fields=allowed.filter(f=>!["submittedDate","created","committed"].includes(f));
-  if(fields.includes("title"))fields.push("omit");
+  const labels=assistFields(job.operation,allowed);
+  const fields=Object.keys(labels);
+  if(!fields.length)return {error:"当前工具没有可填写的字段"};
   if(!config.modelCallsEnabled)return {error:"模型未启用，请直接填写下方条件"};
-  const schema=z.object({fields:z.array(z.object({field:z.string(),value:z.string().trim().min(1).max(100)})).max(12),
-    from:z.string(),through:z.string(),unresolved:z.array(z.string()).max(12)});
+  const schema=assistedForm;
   const result=await teamBilling.run(job.team,()=>chatJson({model:"default",purpose:"source_suggestions",
-    subject:"fields:"+job.member,promptVersion:"fields-1:"+sha256(canonical([job.query,fields,job.operation,date(Date.now())])),
-    schema,temperature:0,maxTokens:650,user:JSON.stringify({query:job.query,operation:job.operation,fields,today:date(Date.now())}),
-    system:"把用户文字转为检索表单 JSON，不能访问网址。fields 为 field 和 value 字符串对象数组。仅用传入字段，每个最多一次。ti 论文标题，au 作者，cat 学科代码，all 关键词，org 组织，stars 最少星数，pushed 最早更新日期，repo 组织/项目，title 本地标题包含，omit 标题排除。from 和 through 为 YYYY-MM-DD，未提及留空字符串。无法表示或不确定的要求放在 unresolved 字符串数组，不得放宽或猜测。"}));
+    subject:"fields:"+job.member,promptVersion:"fields-3:"+sha256(canonical([job.query,labels,job.operation,date(Date.now())])),
+    schema,temperature:0,maxTokens:650,user:JSON.stringify({query:job.query,operation:job.operation,allowedFields:labels,today:date(Date.now())}),
+    system:"把用户文字转为检索表单 JSON，不能访问网址。顶层格式必须为 {\"fields\":[],\"from\":\"\",\"through\":\"\",\"unresolved\":[]}。输出 fields 数组，每项为 {field:字段名,value:字符串值}。allowedFields 给出了当前工具允许的全部字段名与含义。只使用列出的字段名，每个最多一次，优先用专用字段。不要把缺失字段的条件改写成关键词。from 和 through 表示发表、创建或提交时间范围，格式 YYYY-MM-DD，未提及留空字符串。无法表示或不确定的要求放在 unresolved 字符串数组，不得放宽或猜测。全部明确返回 unresolved 空数组。"}));
   await completeReceipt(sql,result.receiptId);
   const output=result.data;
   if(output.unresolved.length||!output.fields.length||new Set(output.fields.map(f=>f.field)).size!==output.fields.length||
-    output.fields.some(f=>!fields.includes(f.field))||[output.from,output.through].some(d=>d&&!z.iso.date().safeParse(d).success))
+    output.fields.some(f=>!fields.includes(f.field)))
     return {error:"部分条件不受支持或不明确，请改写后重试："+output.unresolved.join("、")};
   return output;
 }

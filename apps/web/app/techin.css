@@ -578,3 +578,8 @@
 .ws-hit:hover {background:var(--surface-2)}
 @media(max-width:960px){.ws-columns{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.ws-columns{grid-template-columns:1fr}.ws-header .ws-search{padding:12px}.ws-form{gap:4px}.ws-form button{padding:6px}.ws-column{max-height:55dvh;overflow:auto}}
+.ws-recent {display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.ws-recent span {display:flex;max-width:100%;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-control)}
+.ws-recent button {min-width:0;padding:8px 12px;cursor:pointer;overflow-wrap:anywhere}
+.ws-recent button+button {flex:none;color:var(--ink-3);padding-left:6px}
+.ws-recent button:hover {text-decoration:underline}

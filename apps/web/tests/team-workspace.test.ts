@@ -389,13 +389,23 @@ test("scheduled monitoring previews a pack, pauses, resumes silently and optiona
 });
 
 test("workspace search keeps four result columns and filters isolated from the underlying draft",async t=>{
+  let terms=["技术"];
   const api=fakeApi(async({pathname:path},res,req)=>{
     if(path.endsWith("/login"))return {token:"test",account:{team:"测试",name:"用户",role:"editor",budget:{remaining:10}}};
     if(path.endsWith("/pool"))return {sources:[],providers:{}};
     if(path.endsWith("/packs"))return {items:[],news:[],featured:[]};
+    if(path.endsWith("/search/history")){
+      if(req.method==="POST"){
+        let body="";for await(const chunk of req)body+=chunk;
+        const action=JSON.parse(body);
+        terms=action.clear?[]:terms.filter(t=>t!==action.remove);
+      }
+      return terms;
+    }
     if(path.endsWith("/search")){
       let body="";for await(const chunk of req)body+=chunk;
       const query=JSON.parse(body);
+      if(query.section==="all")terms=[query.q,...terms.filter(t=>t!==query.q)];
       const row={title:"数据中心更新",url:"https://example.org/news",summary:"技术进展",source:"研究动态"};
       return {news:{items:query.scope==="mine"?[]:[row],total:query.scope==="mine"?0:1,sources:["研究动态"]},
         knowledge:{items:[{...row,title:"数据中心知识条目",key:"doc"}],total:1,libs:[]},
@@ -423,6 +433,16 @@ test("workspace search keeps four result columns and filters isolated from the u
   await expect(page.getByLabel("资讯范围")).toHaveValue("mine");
   await page.setViewportSize({width:375,height:812});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  await page.getByText("关闭搜索").click();
+  const reopen=()=>page.getByRole("button",{name:"全站搜索"}).click();
+  await reopen();
+  await page.getByRole("button",{name:"删除搜索词 技术"}).click();
+  await expect(page.getByRole("button",{name:"删除搜索词 技术"})).toHaveCount(0);
+  await page.getByRole("button",{name:"数据",exact:true}).click();
+  await expect(page.getByLabel("资讯范围")).toHaveValue("all");
+  await page.getByText("关闭搜索").click();
+  await reopen();await page.getByText("清空记录").click();
+  await expect(page.getByLabel("最近搜索")).toHaveCount(0);
   await page.getByText("关闭搜索").click();
   await expect(draft).toHaveValue("未保存的草稿");
 });
