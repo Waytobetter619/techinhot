@@ -27,6 +27,9 @@ function setOpen(next: boolean) {
 
 /** Opens the search over the page; call it from the tap itself so the keyboard comes up. */
 export function openSearch(query = "", trigger?: HTMLElement) {
+  if(document.querySelector(".ws-trigger")){
+    window.dispatchEvent(new CustomEvent("workspace-search",{detail:query}));return;
+  }
   if (!open) opener.current = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
   openedAt = (window.history.state as { key?: string } | null)?.key ?? "default";
   if (overlay && field) {

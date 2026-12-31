@@ -99,11 +99,12 @@ export function lookupIndex(team:string,member:string,query:string) {
 }
 
 async function runInvestigation(job:Investigation,indexOnly:boolean) {
-  if (job.kind!=="suggest" && job.kind!=="question" && process.env.COLLECT_ENABLED!=="true") throw new Error("未启用采集");
+  if (job.kind!=="queryFields" && job.kind!=="suggest" && job.kind!=="question" && process.env.COLLECT_ENABLED!=="true") throw new Error("未启用采集");
   const member=await sql`SELECT 1 FROM team_members WHERE id=${job.member} AND team_id=${job.team}
     AND role='editor' AND revoked_at IS NULL`;
   if (!member.length) throw new Error("成员权限失效");
   try {
+    if(job.kind==="queryFields")return await (await import("./requests.ts")).fillQuery(job);
     if(job.kind==="collection")return await (await import("../sources/plans.ts")).previewQuery(job);
     if(job.kind==="research"){
       const {deepResearch}=await import("./deep-research.ts");

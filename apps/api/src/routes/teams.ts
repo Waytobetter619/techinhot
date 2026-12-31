@@ -1,3 +1,8 @@
+import {searchInput,unifiedSearch} from "@aihot/backend/teams/search";
+import {myRequests,capabilities,adminDemands,reviewDemand,needsReview} from "@aihot/backend/teams/demand";
+import {featured,subscribe,subscribeInput,refilter,binding,bind,dependencies,readOutput} from "@aihot/backend/teams/lifecycle";
+import {catalogueSearch} from "@aihot/backend/teams/recommendations";
+import {markEditionRead,changeDelivery,deliveryInput,deliveryPreview,deliveries,startDelivery,readEdition} from "@aihot/backend/teams/delivery";
 import {readResearch,researchInputSchema} from "@aihot/backend/teams/deep-research";
 import {decisions,decisionQuery,reviewDeal,reviewCommercial,freezeDecision,closeDecision,caseInput,closeInput} from "@aihot/backend/teams/decisions";
 import {atlas,atlasQuery} from "@aihot/backend/teams/atlas";
@@ -23,7 +28,8 @@ import {activate,explain,planStatus} from "@aihot/backend/sources/plans";
 import {queryInput,schemas} from "@aihot/backend/sources/queries";
 import {collectorReport} from "@aihot/backend/sources/catalog";
 import {confirmTx} from "@aihot/backend/teams/monitors";
-import {packInput,savePackTx,packNews,packs,revision,savePack} from "@aihot/backend/teams/packs";
+import {assistInput,requestSources,addresses,localQuery} from "@aihot/backend/teams/requests";
+import {restorePack,packImpact,deletePack,shortlist,markSource,packInput,savePackTx,packNews,packs,revision,savePack} from "@aihot/backend/teams/packs";
 import { proactive,recommendPack } from "@aihot/backend/teams/recommendations";
 import { approveSearch,prepareReview,searchQuery } from "@aihot/backend/teams/search-review";
 import { connectors } from "@aihot/backend/teams/discovery";
@@ -34,13 +40,13 @@ import { adminHandler } from "./admin-auth.ts";
 
 const uuid=(req:FastifyRequest,key="id")=>z.uuid().parse((req.params as Record<string,string>)[key]);
 type Handler=(m:TeamMember,req:FastifyRequest,reply:FastifyReply)=>Promise<unknown>;
-function teamRoute(fn:Handler) {
+function teamRoute(fn:Handler,readOnly=false) {
   return async (req:FastifyRequest,reply:FastifyReply)=>{
     reply.header("Cache-Control","private, no-store");
     const problem=(status:number,code:string,detail:string)=>sendProblem(req,reply,{status,code,detail});
     const member=await authenticateMember(req.headers.authorization);
     if (!member) return problem(401,"unauthorized","请重新登录团队账号");
-    if (req.method!=="GET" && req.method!=="HEAD" && member.role!=="editor") return problem(403,"forbidden","需要团队编辑权限");
+    if (!readOnly && req.method!=="GET" && req.method!=="HEAD" && member.role!=="editor") return problem(403,"forbidden","需要团队编辑权限");
     try {
       const value=await fn(member,req,reply);
       return value==null ? problem(404,"not_found","记录不存在") : value;
@@ -127,7 +133,26 @@ export function registerTeams(app:FastifyInstance) {
     await sql`INSERT INTO discovery_topics(watch_id) VALUES(${watch!.id}) ON CONFLICT DO NOTHING`;
     return watch;
   }));
-  app.get("/api/team/packs",teamRoute(m=>packs(m.id)));
+  app.get("/api/team/packs",teamRoute(async m=>({...await packs(m.id),featured:await featured()})));
+  app.post("/api/team/search",teamRoute((m,req)=>unifiedSearch(m.id,searchInput.parse(req.body)),true));
+  app.post("/api/team/market",teamRoute((m,req)=>catalogueSearch(m.id,z.object({q:z.string().trim().min(1).max(80)}).parse(req.body).q),true));
+  app.post("/api/team/presets/preview",teamRoute((m,req)=>subscribe(m.id,subscribeInput.parse(req.body),true)));
+  app.post("/api/team/presets/subscribe",teamRoute((m,req)=>subscribe(m.id,subscribeInput.parse(req.body),false)));
+  app.post("/api/team/packs/:id/ack",teamRoute(async(m,req)=>{
+    const {version}=revision.parse(req.body);
+    return (await sql`UPDATE pack_subscriptions x SET notice=NULL FROM member_source_packs p WHERE x.member_id=${m.id}
+      AND x.pack_id=${uuid(req)} AND p.member_id=x.member_id AND p.id=x.pack_id AND p.version=${version} RETURNING x.pack_id`)[0];
+  }));
+  app.get("/api/team/packs/:id/refilter",teamRoute((m,req)=>{
+    const v=z.object({version:z.coerce.number().int().positive(),days:z.coerce.number().int().min(1).max(3650),offset:z.coerce.number().int().min(0).default(0)}).parse(req.query);
+    return refilter(m.id,uuid(req),v.version,v.days,v.offset);
+  }));
+  app.get("/api/team/dependencies",teamRoute(m=>dependencies(m.id)));
+  app.post("/api/team/dependencies",teamRoute((m,req)=>bind(m.id,binding.parse(req.body))));
+  app.get("/api/team/dependencies/:id",teamRoute((m,req)=>{
+    const {day,offset}=z.object({day:z.iso.date(),offset:z.coerce.number().int().min(0).default(0)}).parse(req.query);
+    return readOutput(m.id,uuid(req),day,offset);
+  }));
   app.get("/api/team/pack-news",teamRoute(async(_m,req)=>{
     const {id}=z.object({id:z.string().min(1).max(200)}).parse(req.query);
     return (await packNews([id]))[0];
@@ -147,14 +172,51 @@ export function registerTeams(app:FastifyInstance) {
   }));
   app.post("/api/team/packs",teamRoute((m,req)=>savePack(m.id,packInput.parse(req.body))));
   app.patch("/api/team/packs/:id",teamRoute((m,req)=>{
-    const {version,pack}=revision.extend({pack:packInput}).parse(req.body);
-    return savePack(m.id,pack,{id:uuid(req),version});
+    const {version,pack,impact}=revision.extend({pack:packInput,impact:z.string().optional()}).parse(req.body);
+    return savePack(m.id,pack,{id:uuid(req),version,impact});
   }));
-  app.delete("/api/team/packs/:id",teamRoute(async(m,req)=>{
-    const {version}=revision.parse(req.body);
-    return (await sql`DELETE FROM member_source_packs WHERE member_id=${m.id} AND id=${uuid(req)}
-      AND version=${version} RETURNING id`)[0];
+  app.get("/api/team/packs/:id/impact",teamRoute((m,req)=>packImpact(m.id,uuid(req))));
+  app.get("/api/team/pack-history",teamRoute(async(m,req)=>{
+    const {id}=z.object({id:z.uuid().optional()}).parse(req.query);
+    return sql`SELECT pack_id,version,action,snapshot,notes,recorded_at,restored_from,
+      (SELECT name FROM team_members WHERE id=${m.id}) AS actor FROM pack_history
+      WHERE member_id=${m.id} AND (${id??null}::uuid IS NULL OR pack_id=${id??null})
+      ORDER BY recorded_at DESC LIMIT 100`;
   }));
+  app.post("/api/team/packs/:id/restore",teamRoute((m,req)=>{
+    const {version,from,impact}=revision.extend({impact:z.string().optional(),from:z.int().positive(),confirmed:z.literal(true)}).parse(req.body);
+    return restorePack(m.id,uuid(req),version,from,impact);
+  }));
+  app.delete("/api/team/packs/:id",teamRoute((m,req)=>{
+    const {version,notes,monitoring,impact}=revision.extend({impact:z.string().optional(),notes:z.int().nonnegative(),monitoring:z.boolean().default(false)}).parse(req.body);
+    return deletePack(m.id,uuid(req),version,notes,monitoring,impact);
+  }));
+  app.get("/api/team/shortlist",teamRoute(m=>shortlist(m.id)));
+  app.post("/api/team/shortlist",teamRoute((m,req)=>{
+    const {id,save}=z.object({id:z.string().min(1).max(200),save:z.boolean()}).parse(req.body);
+    return markSource(m.id,id,save);
+  }));
+  app.post("/api/team/source-requests",teamRoute((m,req)=>requestSources(m.id,addresses.parse(req.body).urls)));
+  app.get("/api/team/source-requests",teamRoute(m=>myRequests(m.id)));
+  app.get("/api/team/collections/fields",teamRoute(m=>capabilities(m.team_id)));
+  app.post("/api/team/collections/local",teamRoute((m,req)=>{
+    const {spec,submit}=z.object({spec:queryInput,submit:z.boolean().default(false)}).strict().parse(req.body);
+    return localQuery(m,spec,submit);
+  }));
+  app.get("/api/team/deliveries",teamRoute(m=>deliveries(m.id)));
+  app.post("/api/team/deliveries/:id/preview",teamRoute((m,req)=>{
+    const {days}=deliveryInput.parse(req.body);
+    return deliveryPreview(m.id,uuid(req),days);
+  }));
+  app.post("/api/team/deliveries/:id",teamRoute((m,req)=>startDelivery(m.id,uuid(req),deliveryInput.parse(req.body))));
+  app.patch("/api/team/deliveries/:id",teamRoute(async(m,req)=>{
+    const {paused,review}=z.object({paused:z.boolean(),review:z.boolean().default(false)}).strict()
+      .refine(v=>!v.paused||!v.review).parse(req.body);
+    return changeDelivery(m.id,uuid(req),paused,review);
+  }));
+  app.get("/api/team/editions/:id",teamRoute((m,req)=>readEdition(m.id,uuid(req),
+    z.object({offset:z.coerce.number().int().min(0).max(100000).default(0)}).parse(req.query).offset)));
+  app.post("/api/team/editions/:id/read",teamRoute((m,req)=>markEditionRead(m.id,uuid(req))));
   app.get("/api/team/watches",teamRoute(m=>watches(m.id)));
   app.get("/api/team/pulse",teamRoute((m,req)=>{
     const {watch}=z.object({watch:z.uuid().optional()}).parse(req.query);
@@ -202,7 +264,7 @@ export function registerTeams(app:FastifyInstance) {
   }));
   app.post("/api/team/investigations",teamRoute(async(m,req,reply)=>{
     const input=z.union([
-      researchInputSchema,
+      researchInputSchema,assistInput,
       z.object({kind:z.literal("collection"),spec:queryInput}).strict(),
       intake.extend({kind:z.literal("preview"),candidateId:z.uuid().optional()}),
       z.object({kind:z.literal("question"),query:z.string().trim().min(2).max(300),localOnly:z.boolean().optional()}).strict(),
@@ -211,7 +273,7 @@ export function registerTeams(app:FastifyInstance) {
       z.object({kind:z.literal("lookup"),provider:z.literal("yuanbao"),query:searchQuery,
         reviewId:z.uuid(),confirmed:z.literal(true)}).strict()
     ]).parse(req.body);
-    if (input.kind!=="suggest" && input.kind!=="question" && process.env.COLLECT_ENABLED!=="true") throw new Conflict("管理员尚未启用采集");
+    if (input.kind!=="queryFields" && input.kind!=="suggest" && input.kind!=="question" && process.env.COLLECT_ENABLED!=="true") throw new Conflict("管理员尚未启用采集");
     if (input.kind==="research"&&input.knowledge&&!connectors(m.team_id).weknora)throw new Conflict("团队未连接知识库");
     if (input.kind==="lookup" && !connectors(m.team_id)[input.provider]) throw new Conflict("团队未连接该服务");
     const task:Investigation={...input,member:m.id,team:m.team_id};
@@ -253,7 +315,18 @@ export function registerTeams(app:FastifyInstance) {
   app.post("/api/team/investigations/:id/confirm",teamRoute(async(m,req)=>{
     const job=await investigation(m,req);
     if (!job || job.data.kind!=="preview" || job.state!=="completed" || !job.output) return null;
+    if(!("sourceId" in job.output))return (await requestSources(m.id,[job.data.url]))[0];
     return confirm(m.id,job.data.url,job.output as Preview,job.data.candidateId);
+  }));
+  app.get("/api/admin/source-requests",adminHandler(()=>adminDemands()));
+  app.patch("/api/admin/source-requests/:id",adminHandler(async(req,_reply,admin)=>{
+    const {revision,action}=z.object({revision:z.uuid(),action:z.enum(["approve","reject","retry"])}).strict().parse(req.body);
+    const id=uuid(req);
+    return sql.begin(async tx=>{
+      const row=await reviewDemand(tx,id,revision,action);
+      await audit(actorOf(admin),"source.request.review","request:"+id,null,{revision},{action,stage:row.stage},{db:tx});
+      return row;
+    });
   }));
   app.patch("/api/admin/collectors/:id",adminHandler(async(req,_reply,admin)=>{
     const team=uuid(req),{operation,enabled,fields}=z.object({operation:z.enum(["Q02","Q04","D17"]),enabled:z.boolean(),fields:z.array(z.string()).max(32)}).strict().parse(req.body);
@@ -282,10 +355,12 @@ export function registerTeams(app:FastifyInstance) {
         if(!job||job.state!=="completed"||!job.output)throw new Conflict("试采已过期，请重新试采");
         const data=job.data;
         if(data.kind==="preview"){
+          if(!("sourceId" in job.output))throw new Conflict("新网址须由管理员核验启用");
           const watch=await confirmTx(tx,m.id,data.url,job.output as Preview,data.candidateId);
           if(!watch)throw new Conflict("该来源已不可用");
           ids.push(watch.id);
         }else if(data.kind==="collection"){
+          if(needsReview(data.spec,job.output as Parameters<typeof needsReview>[1]))throw new Conflict("批量采集须由管理员审批");
           const receipt=(job.output as {receipt?:string}).receipt;
           if(!receipt)throw new Conflict("请先取得有效样本");
           ids.push(await activate(tx,data,receipt));

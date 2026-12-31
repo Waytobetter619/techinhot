@@ -63,8 +63,7 @@ export function Reviews({token,editor,search,trial,follow,following}:Props & {
         })}
     </Card>
     {editor&&<Card title="每日主动发现">
-      <p className="ti-muted">选择已关注主题，每天推荐一次。会向已配置的模型提交主题，可能消耗团队额度。不会访问候选网站或启用元宝搜索。</p>
-      {data&&!data.packTerms?.length&&!data.topics.length&&<p>请先在信源池关注一个主题。</p>}
+      {data&&!data.packTerms?.length&&!data.topics.length&&<p className="ti-muted">请先在信源池关注一个主题。</p>}
       {!!data?.packTerms?.length&&<details><summary>从信源包选词并独立关注</summary><div className="th-row">
         {data.packTerms.map(term=><Button disabled={busy} key={term} onClick={()=>void submit("/discovery/from-pack",{term})}>关注并每日发现 · {term}</Button>)}
       </div></details>}
@@ -116,7 +115,6 @@ export function Quality({token,search}:Pick<Props,"token"|"search">){
     </Card>
     <Card title="公共池覆盖 · 产业与主题">
       <Input aria-label="筛选覆盖标签" placeholder="输入产业或主题" value={query} onChange={e=>find(e.target.value)}/>
-      <small>按信源标签统计，近 7 天有公开内容视为活跃。含包内来源与直接订阅。</small>
       {!coverage.length&&<p>暂无已标注的公共信源。</p>}
       {coverage.filter(c=>c.tag.toLowerCase().includes(query.toLowerCase())).map(c=>
         <div className="th-row" key={c.tag}><Button variant="text" onClick={()=>search(c.tag)}>{c.tag}</Button>

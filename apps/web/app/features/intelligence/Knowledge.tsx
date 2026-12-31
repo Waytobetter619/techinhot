@@ -56,7 +56,6 @@ export function Knowledge({token,editor}:{token:string;editor:boolean}) {
           {current.history.length>0&&<p>较上一版新增 {current.docs.filter(d=>d.change==="新增").length} 篇，修订 {current.docs.filter(d=>d.change==="修订").length} 篇，移出 {current.removed} 篇。</p>}
           {current.history.map(h=><div key={h.id} className="ti-muted">{stamp(h.created_at)} · 历史证据 {h.count} 篇 · {h.decision??"未标记"}</div>)}
           <h3>共同出现的主体与主题</h3>
-          <p className="ti-muted">连线表示共同出现，不代表合作。</p>
           <div className="th-map"><strong>{current.name}</strong><div>
             {current.links.length?current.links.map(l=><a href="#evidence" key={l.target} onClick={()=>filter(l.target)}>{l.target} · {l.count} 篇</a>):
               current.docs.map((d,i)=><a key={d.id} href={"#doc-"+i}>{d.source} · {d.action}</a>)}

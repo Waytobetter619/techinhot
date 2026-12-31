@@ -50,7 +50,7 @@ export async function poolPreview(source:{id:string;name:string},filter:{include
     clarification:hits.length?undefined:rows.length?"近期内容没有命中，请调整关注词或排除词。":"当前没有已公开的样本，请稍后再试。"};
 }
 
-function individualHits(member:string,watch:string|null) {
+export function individualHits(member:string,watch:string|null) {
   // Re-evaluate public entries on every read so withdrawal and embargo take effect immediately.
   return sql`WITH mine AS (
       SELECT id,kind,name,source_id,watch_key,source_filter FROM member_watches
@@ -75,29 +75,61 @@ function individualHits(member:string,watch:string|null) {
 
 // Recheck ownership and visibility on every read. A pack never copies the contents of a watch.
 // Explicit articles are always pinned. With no chosen sources, terms search the whole public pool.
-type Trial={sources:string[];watches:string[];articles:string[];terms:string[];full_feed:boolean};
-function watchHits(member:string,watch:string|null,trial?:Trial){
-  const selected=trial?sql`SELECT NULL::uuid AS id,''::text AS name,${trial.sources}::text[] sources,
+type Trial={sources:string[];watches:string[];articles:string[];terms:string[];full_feed:boolean;settings?:import("postgres").JSONValue};
+export function scoredPacks(member:string,watch:string|null,trial?:Trial){
+  const selected=trial?sql`SELECT NULL::uuid AS id,''::text AS name,${sql.json(trial.settings??{})}::jsonb AS settings,${trial.sources}::text[] sources,
     ${trial.watches}::uuid[] watches,${trial.articles}::text[] articles,${trial.terms}::text[] terms,${trial.full_feed}::boolean full_feed`:
     sql`SELECT * FROM member_source_packs WHERE member_id=${member} AND (${watch}::uuid IS NULL OR id=${watch})`;
   return sql`WITH packs AS (${selected}
   ), single AS (${individualHits(member,null)}), bundled AS (
     SELECT b.id AS watch,b.name,p.url,p.title,p.summary AS excerpt,p.published_at AS published,
-      p.timeline_at AS observed,p.revision,s.name AS source,p.channel,p.tags,'p:'||p.article_id AS record_key,b.terms,
+      p.timeline_at AS observed,p.revision,s.name AS source,p.channel,p.tags,'p:'||p.article_id AS record_key,b.terms,b.settings,p.source_id AS sid,
+      p.article_id=ANY(b.articles) AS pinned,
       (p.article_id=ANY(b.articles) OR (b.full_feed AND p.source_id=ANY(b.sources))) AS bypass
     FROM packs b JOIN publications p ON (p.article_id=ANY(b.articles) OR p.source_id=ANY(b.sources)
-      OR (cardinality(b.sources)+cardinality(b.watches)=0 AND cardinality(b.terms)>0))
+      OR (cardinality(b.sources)+cardinality(b.watches)=0 AND coalesce(jsonb_array_length(b.settings->'requests'),0)=0 AND cardinality(b.terms)>0))
     JOIN sources s ON p.source_id=s.id
     WHERE s.enabled AND s.participation_mode='editorial' AND ${listedCondition(new Date())}
     UNION ALL
-    SELECT b.id,b.name,h.url,h.title,h.excerpt,h.published,h.observed,h.revision,h.source,h.channel,h.tags,h.record_key,b.terms,b.full_feed
+    SELECT b.id,b.name,h.url,h.title,h.excerpt,h.published,h.observed,h.revision,h.source,h.channel,h.tags,h.record_key,b.terms,b.settings,h.watch::text,false,b.full_feed
     FROM packs b JOIN single h ON h.watch=ANY(b.watches)
+  ), scoped AS (
+    SELECT h.*,coalesce(o->>'mode','inherit') AS mode,
+      (CASE WHEN coalesce(o->>'mode','inherit') IN ('inherit','stack') THEN coalesce(settings->'global','[]') ELSE '[]'::jsonb END ||
+        CASE WHEN o->>'mode' IN ('stack','independent') THEN o->'rules' ELSE '[]'::jsonb END) AS groups
+    FROM bundled h LEFT JOIN LATERAL (SELECT o FROM jsonb_array_elements(h.settings->'overrides') o WHERE o->>'id'=h.sid) cfg ON true
+  ), evaluated AS (
+    SELECT h.*,coalesce(h.pinned,false) OR h.mode='off' AS skip,
+      (h.bypass OR h.mode='independent' OR cardinality(h.terms)=0 OR term.word IS NOT NULL) AS basic,
+      term.word,checks.passed,checks.reasons
+    FROM scoped h
+    LEFT JOIN articles a ON h.groups!='[]'::jsonb AND h.record_key LIKE 'p:%' AND a.id=substr(h.record_key,3)
+    LEFT JOIN LATERAL (SELECT t AS word FROM unnest(h.terms) t
+      WHERE position(lower(t) in lower(concat_ws(' ',h.title,h.excerpt,array_to_string(h.tags,' '))))>0 LIMIT 1) term ON true
+    LEFT JOIN LATERAL (
+      SELECT bool_and(ok) AS passed,jsonb_agg(jsonb_build_object('field',g->>'field','mode',g->>'mode',
+        'words',g->'words','matched',matched,'ok',ok)) AS reasons
+      FROM (
+        SELECT g,matched,CASE g->>'mode' WHEN 'exclude' THEN cardinality(matched)=0
+          WHEN 'all' THEN cardinality(matched)=jsonb_array_length(g->'words') ELSE cardinality(matched)>0 END AS ok
+        FROM jsonb_array_elements(h.groups) g
+        CROSS JOIN LATERAL (SELECT ARRAY(SELECT w FROM jsonb_array_elements_text(g->'words') w
+          WHERE position(lower(w) in lower(CASE g->>'field'
+            WHEN 'title' THEN h.title WHEN 'summary' THEN h.excerpt WHEN 'keywords' THEN array_to_string(h.tags,' ')
+            WHEN 'author' THEN a.author WHEN 'body' THEN CASE WHEN a.body_status='ok' THEN a.body_text END END))>0) AS matched) m
+      ) groups_checked
+    ) checks ON true
   )
-  SELECT * FROM single WHERE ${!trial} AND (${watch}::uuid IS NULL OR watch=${watch})
-  UNION ALL
-  SELECT watch,name,url,title,excerpt,published,observed,revision,source,channel,tags,record_key FROM bundled h
-    WHERE bypass OR cardinality(terms)=0 OR EXISTS (SELECT FROM unnest(terms) t
-      WHERE position(lower(t) in lower(concat_ws(' ',h.title,h.excerpt,array_to_string(h.tags,' '))))>0)`;
+  SELECT watch,name,url,title,excerpt,published,observed,revision,source,channel,tags,record_key,
+    skip OR (basic AND coalesce(passed,true)) AS accepted,
+    jsonb_build_object('pinned',pinned,'mode',mode,'term',CASE WHEN NOT bypass AND mode!='independent' THEN word END,
+      'basic',basic,'groups',CASE WHEN NOT skip THEN reasons END) AS reason FROM evaluated`;
+}
+
+function watchHits(member:string,watch:string|null){
+  return sql`SELECT * FROM (${individualHits(member,watch)}) individual
+    UNION ALL SELECT watch,name,url,title,excerpt,published,observed,revision,source,channel,tags,record_key
+    FROM (${scoredPacks(member,watch)}) scores WHERE accepted`;
 }
 
 // Exact record keys keep private captures separate even when their URLs coincide with public items.
@@ -278,15 +310,13 @@ export async function sourceReport(member:string){
 
 // Same predicate as delivery, with a transient pack. No subscriptions, fetches or model calls.
 export async function trialPack(member:string,p:Trial){
-  const [result]=await sql`WITH possible AS (
-    SELECT DISTINCT ON(url) url,title,observed FROM (${watchHits(member,null,{...p,full_feed:true})}) h
-    WHERE observed>now()-interval '7 days' ORDER BY url,observed DESC
-  ), accepted AS (
-    SELECT DISTINCT url FROM (${watchHits(member,null,p)}) h WHERE observed>now()-interval '7 days'
-  ), scored AS (SELECT p.*,a.url IS NOT NULL ok FROM possible p LEFT JOIN accepted a USING(url))
+  const [result]=await sql`WITH scored AS (
+    SELECT DISTINCT ON(url) url,title,observed,accepted AS ok,reason FROM (${scoredPacks(member,null,p)}) h
+    WHERE observed>now()-interval '7 days' ORDER BY url,accepted DESC,observed DESC,record_key
+  )
   SELECT count(*)::int total,count(*) FILTER(WHERE ok)::int hits,
-    (SELECT json_agg(r) FROM (SELECT * FROM scored WHERE NOT ok ORDER BY observed DESC LIMIT 4) r) excluded,
-    (SELECT json_agg(r) FROM (SELECT * FROM scored WHERE ok ORDER BY observed DESC LIMIT 4) r) examples FROM scored`;
+    (SELECT json_agg(r) FROM (SELECT * FROM scored WHERE NOT ok ORDER BY observed DESC LIMIT 20) r) excluded,
+    (SELECT json_agg(r) FROM (SELECT * FROM scored WHERE ok ORDER BY observed DESC LIMIT 20) r) examples FROM scored`;
   return result;
 }
 

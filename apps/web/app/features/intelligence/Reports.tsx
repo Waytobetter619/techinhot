@@ -59,8 +59,7 @@ export function Reports({token,initial}:{token:string;initial:Account}) {
   return <div className="th-stack"><h1>研究报告</h1>
     <div className="grid gap-4"><p>{account.name} · {editor?"编辑成员":"只读成员"}</p>
     <Card title={b.month+" · 团队 Token 预算"}><p>额度 {b.monthly_tokens}　已结算 {b.spent}　预留 {b.held}　可用 {b.remaining}</p></Card>
-    <Card title="团队共享信源">{sources.map(s=><div key={s.id}>{s.name} · {s.url} {editor && <Button disabled={busy} onClick={()=>void action(async()=>{await request(token,"/sources/"+s.id,"DELETE");})}>移除</Button>}</div>)}
-      <p className="ti-muted">这里的来源可供团队研究使用。个人网址须经试采并明确分享，其他成员才能在报告里使用。</p></Card>
+    <Card title="团队共享信源">{sources.length===0&&<p className="ti-muted">暂无共享信源</p>}{sources.map(s=><div key={s.id}>{s.name} · {s.url} {editor && <Button disabled={busy} onClick={()=>void action(async()=>{await request(token,"/sources/"+s.id,"DELETE");})}>移除</Button>}</div>)}</Card>
     {editor && <Card title="新建团队研究报告"><form onSubmit={e=>{const f=fields(e);void action(async()=>{
       const r=await request<{jobId:string}>(token,"/research","POST",{topic:f.get("topic"),sourceIds:f.getAll("source")});setJob(r.jobId);setStatus("研究任务已提交");});}}>
       <Input name="topic" required minLength={2} maxLength={120} placeholder="向公开渠道检索的主题" aria-label="研究主题"/>

@@ -1,10 +1,10 @@
 import {useEffect,useState} from "react";
 import {Button,Input,request,stamp} from "./ui";
 
-export type Staged={id:string;name:string};
+
 type Sample={title:string;url:string;published:string;stars?:number;language?:string;version?:number};
 type Explanation={remote:string[];local:string[];derived:string[];unsupported:string[]};
-type Trial=Explanation&{receipt?:string;count:number;matched:number;total:number|null;samples:Sample[];partial:boolean;incomplete:boolean};
+type Trial={covered:boolean;coverage?:{start?:string;through?:string};examined:number;matched:number;samples:{url:string;title:string}[];truncated:boolean;request?:{id:string;state:string}};
 const choices=[["Q02","arXiv 论文"],["Q04","GitHub 项目"],["D17","指定仓库提交"]];
 const fields:Record<string,string[][]>={
   Q02:[["cat","学科代码","cs.AI"],["ti","标题包含","agent"],["au","作者","Smith"],["all","关键词","reasoning"],["id","论文 ID（单独查）","2503.00258"]],
@@ -12,52 +12,74 @@ const fields:Record<string,string[][]>={
   D17:[["repo","组织 / 仓库","huggingface/transformers"]]
 };
 const utc=(days:number)=>new Date(Date.now()-days*86400000).toISOString().slice(0,10);
-export function QueryForm({token,stage}:{token:string;stage:(value:Staged)=>void}){
+export function QueryForm({token,pending}:{token:string;pending:(id:string)=>void}){
   const [op,choose]=useState("Q02"),[values,set]=useState<Record<string,string>>({});
-  const [from,start]=useState(utc(30)),[through,end]=useState(""),[hours,pace]=useState(24),[share,opt]=useState(false);
-  const [busy,lock]=useState(false),[error,fail]=useState(""),[preview,show]=useState<{job:string;trial:Trial}>(),[details,explain]=useState<Explanation>();
+  const [from,start]=useState(utc(30)),[through,end]=useState("");
+  const [busy,lock]=useState(false),[error,fail]=useState(""),[preview,show]=useState<Trial>(),[details,explain]=useState<Explanation>();
   function reset(){show(undefined);fail("");explain(undefined);}
-  const rows=[...fields[op],["title","本地标题包含",""],["omit","本地标题排除",""]];
+  const [caps,limit]=useState<Record<string,string[]>>(),[phrase,ask]=useState(""),[job,queue]=useState("");
+  useEffect(()=>{void request<Record<string,string[]>>(token,"/collections/fields").then(limit).catch(()=>fail("字段权限暂不可用"));},[token]);
+  const rows=[...fields[op],["title","本地标题包含",""],["omit","本地标题排除",""],["excerpt","摘要包含",""]]
+    .filter(([k])=>!caps?.[op]||caps[op].includes(k==="omit"?"title":k));
+  async function assist(){
+    reset();lock(true);
+    try{queue((await request<{id:string}>(token,"/investigations","POST",{kind:"queryFields",operation:op,query:phrase})).id);}
+    catch(e){fail((e as Error).message);lock(false);}
+  }
+  useEffect(()=>{
+    if(!job)return;
+    let active=true,timer:ReturnType<typeof setTimeout>,attempt=0;
+    async function poll(){
+      try{
+        const answer=await request<{state:string;result?:{error?:string;fields:{field:string;value:string}[];from:string;through:string}}>(token,"/investigations/"+job);
+        if(!active)return;
+        if(["created","active","retry"].includes(answer.state)&&++attempt<80){timer=setTimeout(poll,1500);return;}
+        const result=answer.result;
+        if(!result||result.error)throw new Error(result?.error||"未能解析条件，请手动填写");
+        if(result.fields.some(f=>!rows.some(([k])=>f.field===k)))throw new Error("当前工具无法填写部分字段");
+        set(Object.fromEntries(result.fields.map(f=>[f.field,f.value])));
+        if(result.from)start(result.from);end(result.through);
+      }catch(e){if(active)fail((e as Error).message);}
+      if(active){queue("");lock(false);}
+    }
+    void poll();return ()=>{active=false;clearTimeout(timer);};
+  },[job,token]);
   const children=rows.filter(([k])=>values[k]?.trim()).map(([k])=>k==="omit"?{op:"NOT",children:[{field:"title",value:values[k],op:"contains"}]}:
     {field:k,value:values[k],op:["stars","pushed"].includes(k)?"gte":["org","language","topic","cat","id","repo"].includes(k)?"eq":"contains"});
-  const spec={operation:op,from,through:through||undefined,hours,share,where:{op:"AND",children}};
-  async function run(){
+  const spec={operation:op,from,through:through||undefined,where:{op:"AND",children}};
+  async function run(submit=false){
     lock(true);reset();
     try{
       const info=await request<Explanation>(token,"/collections/explain","POST",spec);
       explain(info);
       if(info.unsupported.length)return;
-      const {id}=await request<Staged>(token,"/investigations","POST",{kind:"collection",spec});
-      for(let n=0;n<60;n++){
-        await new Promise(resolve=>setTimeout(resolve,1200));
-        const r=await request<{state:string;result:Trial}>(token,"/investigations/"+id);
-        if(r.state==="completed"){show({job:id,trial:r.result});return;}
-        if(["failed","cancelled"].includes(r.state))throw new Error("未能读取来源，请稍后重新试采");
-      }
-      fail("等待超时，未启用持续采集");
+      show(await request<Trial>(token,"/collections/local","POST",{spec,submit}));
     }catch(e){fail((e as Error).message);}
     finally{lock(false);}
   }
-  const t=preview?.trial;
+  const t=preview;
   return <section className="th-hint th-stack">
     <fieldset className="th-stack" disabled={busy} onChange={reset}>
       <div className="th-row">{choices.map(([code,label])=><button key={code} type="button" className="ti-chip" aria-pressed={op===code} onClick={()=>{reset();choose(code);set({});}}>{label}</button>)}</div>
+      <div className="th-row"><Input aria-label="自然语言检索条件" placeholder="描述检索要求，自动填入下方字段" maxLength={300} value={phrase} onChange={e=>ask(e.target.value)}/>
+        <Button onClick={assist} disabled={busy||phrase.trim().length<2||!rows.length}>AI 快捷填写</Button></div>
+      {!rows.length&&<p>此渠道暂无可用字段</p>}
       <div className="bp-fields">{rows.map(([k,label,hint])=><label key={k}>{label}<Input type={k==="stars"?"number":k==="pushed"?"date":"text"} placeholder={hint} value={values[k]??""} onChange={e=>set({...values,[k]:e.target.value})}/></label>)}</div>
       <div className="bp-fields">
         <label>{op==="Q02"?"论文提交":op==="Q04"?"项目创建":"代码提交"}起日<Input type="date" max={utc(0)} value={from} onChange={e=>start(e.target.value)}/></label>
         <label>截至（留空持续更新）<Input type="date" min={from} max={utc(0)} value={through} onChange={e=>end(e.target.value)}/></label>
-        <label>{through?"复查":"检查"}频率<select value={hours} onChange={e=>pace(+e.target.value)}>{[1,6,12,24,72,168].map(n=><option value={n} key={n}>每 {n} 小时</option>)}</select></label>
       </div>
-      <label><input type="checkbox" checked={share} onChange={e=>opt(e.target.checked)}/> 允许相同公开请求复用采集结果，个人备注与信源包保持私有</label>
     </fieldset>
-    <div><Button disabled={!from||!children.length||busy} onClick={run}>{busy?"正在试采…":"核对条件并试采"}</Button></div>
+    <div><Button disabled={!from||!children.length||busy} onClick={()=>run()}>{busy?"正在检索…":"检索本地数据"}</Button></div>
     {error&&<p role="alert">{error}</p>}
     {details&&<div>{(["remote","local","derived","unsupported"] as const).map((k,i)=><p key={k}>{["原站检索","本地筛选","证据研判","无法执行"][i]} · {details[k].join("，")||"无"}</p>)}</div>}
-    {t&&preview&&<>
-      <strong>{t.partial?"部分预览":"预览"} · 检查 {t.count} 条，符合 {t.matched} 条{t.total!==null?"，原站报告 "+t.total+" 条":""}</strong>
-      {t.samples.map(s=><a key={s.url} className="ti-link" href={s.url} target="_blank" rel="noreferrer">{s.title} {s.stars!=null?"★ "+s.stars:s.version?"v"+s.version:""} · {s.published.slice(0,10)} ↗</a>)}
-      {op==="Q04"&&<p>只跟踪检索结果。跟踪代码提交需另选「指定仓库提交」并核验。</p>}
-      {t.receipt?<Button variant="primary" onClick={()=>stage({id:preview.job,name:choices.find(a=>a[0]===op)![1]+" · "+[...t.remote,...t.local].join(" / ")+" · 每 "+hours+" 小时"})}>已核验，加入草稿</Button>:<p>样本不足或接口返回不完整，请调整条件。</p>}
+    {t&&<>
+      <strong>{t.examined?"本地检索 "+t.examined+" 条，命中 "+t.matched+" 条":"本地暂无该渠道的结构化记录"}</strong>
+      <p>{t.covered?"已覆盖指定范围":t.coverage?.start?"仅部分覆盖 · 可查窗口 "+t.coverage.start.slice(0,10)+" 至 "+t.coverage.through?.slice(0,10):"尚无完整覆盖记录"}</p>
+      {t.truncated&&<p>本次仅核对最近更新的 1,000 条数据。</p>}
+      {t.samples.map(r=><a className="ti-link" key={r.url} href={r.url} rel="noreferrer" target="_blank">{r.title} ↗</a>)}
+      {t.request?<><p role="status">{t.request.state==="pending"?"需求已提交，等待核验":"已有处理记录"}</p>{t.request.state==="pending"&&<Button onClick={()=>pending(t.request!.id)}>处理后加入此包</Button>}</>:
+        <Button disabled={busy} onClick={()=>run(true)}>{t.covered?"复用已有检索条件":"提交补充采集需求"}</Button>}
     </>}
   </section>;
 }

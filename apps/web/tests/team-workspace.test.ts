@@ -78,7 +78,7 @@ test("guests see public metrics and members without subscriptions start with sou
       await expect(page.getByText(/WeKnora 文档 doc-73.*chunk-24/)).toBeVisible();
       await expect(page.getByText(/相关实体.*测试芯片企业/)).toBeVisible();
       await expect(page.getByText("已联合检索")).toBeVisible();
-      const kb=page.getByRole("checkbox",{name:/深度研究时检索团队知识库/});
+      const kb=page.getByRole("checkbox",{name:/联合检索知识库/});
       await expect(kb).toBeDisabled();
       const scope=page.getByLabel("问答范围");
       await scope.selectOption("all");await kb.check();await expect(scope).toHaveValue("all");
@@ -140,6 +140,7 @@ test("team sign-out clears private data before another member signs in",async t=
     if(url.pathname.endsWith("/investigations/draft"))return {state:"completed",result:{name:"自动跟踪样例",count:5,matched:4,
       attempts:[{label:"网站关联订阅",count:5,matched:4},{label:"文章列表",count:2,matched:1}],
       recommendation:"网站关联订阅",plan:{mode:"feed",include:[],exclude:[],assisted:false},samples:[{title:"电池材料进展",url:"https://example.org/one"}]}};
+    if(url.pathname.endsWith("/source-requests"))return req.method==="GET"?[]:[{url:"https://example.org/feed",state:"pending"}];
     if(url.pathname.endsWith("/draft/confirm")){confirmed=true;return {id:"monitor"};}
     if(url.pathname.endsWith("/watches")) return confirmed && team==="甲"?[{id:"monitor",name:"自动跟踪样例",kind:"address",terms:["电池"]}]:[];
     if(url.pathname.endsWith("/pulse"))return {hours:Array(24).fill(4),week:200,sources:3,topics:[],ranking:[],latest:[]};
@@ -182,18 +183,12 @@ test("team sign-out clears private data before another member signs in",async t=
   await page.getByRole("button",{name:"添加网址"}).click();
   await expect(page.getByLabel("信源地址")).toBeVisible();
   await page.getByLabel("信源地址").fill("https://example.org/feed");
-  await page.getByLabel("你想收到什么？（选填）").fill("特定关键词");
-  await page.getByRole("button",{name:"试采并预览"}).click();
-  await expect(page.getByText("需要更宽的关键词")).toBeVisible();
-  await expect(page.getByRole("button",{name:"确认并持续关注"})).toHaveCount(0);
-  await page.getByRole("button",{name:"先看未筛选样本"}).click();
-  await page.getByText("查看各方式的试采结果").click();
-  await expect(page.getByText("文章列表 · 检查 2 条，符合 1 条")).toBeVisible();
-  await expect(page.getByText("电池材料进展")).toBeVisible();
+  await page.getByText("提交信源地址").click();
+  await expect(page.getByText(/等待管理员核验/)).toBeVisible();
   assert.equal(confirmed,false);
-  await page.getByRole("button",{name:"确认并持续关注"}).click();
+  assert.equal(trials,0);
+  await page.getByRole("button",{name:"查看我的监测"}).click();
   await expect(page.getByRole("heading",{name:"我的监测"})).toBeVisible();
-  await expect(page.getByText("自动跟踪样例")).toBeVisible();
   await page.setViewportSize({width:375,height:812});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
   await page.getByRole("button",{name:"采集质量"}).click();
@@ -209,20 +204,15 @@ test("team sign-out clears private data before another member signs in",async t=
   await page.getByRole("button",{name:"通过核验"}).click();
   await page.getByRole("button",{name:"进入试采"}).click();
   await expect(page.getByLabel("信源地址")).toHaveValue("https://example.org/news");
-  assert.equal(trials,2);
+  assert.equal(trials,0);
   await page.getByRole("button",{name:"返回信源池"}).click();
   await page.getByRole("button",{name:"批量添加"}).click();
   await page.getByLabel("批量信源地址").fill("https://example.org\nhttps://example.org/\nhttps://example.org/b");
-  await page.getByRole("button",{name:"开始批量试采"}).click();
-  const picks=page.getByLabel("已核对，关注此来源");
-  await expect(picks).toHaveCount(2);
-  assert.equal(trials,4);
-  await expect(page.getByRole("button",{name:"确认关注所选 0 项"})).toBeDisabled();
-  await picks.first().check();
+  await page.getByText("提交信源地址").click();
+  await expect(page.getByText(/等待管理员核验/)).toBeVisible();
+  assert.equal(trials,0);
+  assert.equal(confirmed,false);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
-  await page.getByRole("button",{name:"确认关注所选 1 项"}).click();
-  await expect(page.getByText("已关注",{exact:true})).toBeVisible();
-  await expect(picks).toHaveCount(1);
   await page.getByRole("button",{name:"查看我的监测"}).click();
   await page.getByRole("link",{name:"产业台账",exact:true}).click();
   await expect(page.getByText("宁德时代 · 投资建设")).toBeVisible();
@@ -232,7 +222,7 @@ test("team sign-out clears private data before another member signs in",async t=
   await expect(page.getByLabel("查找实体或别名")).toHaveValue("宁德时代");
   await expect(page.getByText(/标题摘录 · CATL/)).toBeVisible();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
-  await page.getByRole("link",{name:"情报 Wiki",exact:true}).click();
+  await page.getByRole("link",{name:"知识档案",exact:true}).click();
   await page.getByRole("button",{name:"产业图谱"}).click();
   await expect(page.getByText("材料乙",{exact:false})).toBeVisible();
   await page.getByRole("link",{name:"算力 · 1 篇"}).click();
@@ -282,26 +272,35 @@ test("pack builder edits industry samples, supports no industry and verifies rec
   await page.getByLabel("账号",{exact:true}).fill("editor");
   await page.getByLabel("密码",{exact:true}).fill("example");
   await page.getByText("进入工作区").click();
-  await page.getByLabel("筛选产业").fill("新材料");
-  await page.getByRole("button",{name:"自定义"}).click();
+  await page.getByLabel("搜索信源包和信源").fill("新材料");
+  await page.getByRole("button",{name:"新材料 · 1 个信源"}).click();
+  await page.getByRole("button",{name:"编辑为自定义包"}).click();
   await expect(page.getByLabel("主题词（选填）")).toHaveValue("合金");
   await page.getByRole("checkbox",{name:/材料周报/}).uncheck();
   await page.getByLabel("产业（选填）").fill("");
   await page.getByLabel("主题词（选填）").fill("钛合金，镁合金");
-  await page.getByText("仅按历史匹配").click();
+  await page.getByRole("button",{name:"历史匹配",exact:true}).click();
   await page.getByText("核验来源").click();
   assert.equal(reviewed,false);
   await page.getByText("已核对发布方和内容，确认通过").click();
   await page.getByText("加入草稿").click();
   assert.equal(reviewed,true);assert.equal(saved.length,0);
-  await page.getByText("保存并监测").click();
+  await page.getByLabel("规则范围").selectOption("s");
+  await page.getByLabel("自定义标签（选填）").fill("重点，材料");
+  await page.getByLabel("单源策略").selectOption("stack");
+  await page.getByRole("button",{name:/添加规则/}).click();
+  await page.getByLabel("筛选字段").selectOption("summary");
+  await page.getByLabel("命中逻辑").selectOption("exclude");
+  await page.getByLabel("关键词，逗号分隔").fill("广告，促销");
+  await page.getByText("保存信源包").click();
   await expect(page.getByText("包 · 新材料")).toBeVisible();
   assert.equal(saved[0]?.industry,null);
   assert.deepEqual(saved[0]?.terms,["钛合金","镁合金"]);
   assert.deepEqual(saved[0]?.sources,["s"]);
+  assert.deepEqual(saved[0]?.settings,{overrides:[{id:"s",tags:["重点","材料"],mode:"stack",rules:[{field:"summary",mode:"exclude",words:["广告","促销"]}]}]});
 });
 
-test("pack builder only activates a verified GitHub query at save",async t=>{
+test("GitHub lookup is local and demand submission is separate from activation",async t=>{
   const saved:Record<string,unknown>[]=[];
   const info={remote:["stars gte 500"],local:[],derived:[],unsupported:[]};
   const api=fakeApi(async(url,res,req)=>{
@@ -311,12 +310,11 @@ test("pack builder only activates a verified GitHub query at save",async t=>{
     if(path.endsWith("/watches"))return [];
     if(path.endsWith("/packs"))return {items:[],news:[]};
     if(path.endsWith("/collections/explain"))return info;
-    if(path.endsWith("/investigations"))return {id:"draft"};
-    if(path.endsWith("/investigations/draft"))return {state:"completed",result:{...info,count:1,matched:1,receipt:"receipt",total:1,samples:[
-      {title:"org/project",url:"https://github.com/org/project",published:"2025-01-01",stars:500}]}};
-    if(path.endsWith("/collections/save")){
+    if(path.endsWith("/collections/local")){
       let body="";for await(const chunk of req)body+=chunk;
-      saved.push(JSON.parse(body));return {id:"pack"};
+      const data=JSON.parse(body);
+      saved.push(data);
+      return {examined:0,matched:0,samples:[],request:data.submit?{id:"req",state:"pending"}:undefined};
     }
     if(path.endsWith("/pulse"))return {hours:Array(24).fill(0),week:0,sources:0,topics:[],ranking:[],latest:[]};
     if(path.endsWith("/stream"))return {items:[],more:false};
@@ -335,11 +333,96 @@ test("pack builder only activates a verified GitHub query at save",async t=>{
   await page.getByRole("button",{name:"论文与开源项目"}).click();
   await page.getByRole("button",{name:"GitHub 项目"}).click();
   await page.getByLabel("Stars 至少").fill("500");
-  await page.getByText("核对条件并试采").click();
-  await page.getByText("已核验，加入草稿").click();
-  assert.equal(saved.length,0);
-  await page.getByText("确认保存并启用试采信源").click();
-  await page.waitForURL(/view=mine/);
-  assert.deepEqual(saved[0].jobs,["draft"]);
-  assert.equal(saved[0].confirmed,true);
+  await page.getByText("检索本地数据").click();
+  await expect(page.getByText("本地暂无该渠道的结构化记录")).toBeVisible();
+  assert.equal(saved[0].submit,false);
+  await page.getByText("提交补充采集需求").click();
+  await expect(page.getByText("需求已提交，等待核验")).toBeVisible();
+  assert.equal(saved[1].submit,true);
+  assert.deepEqual(saved[0].spec,saved[1].spec);
+});
+
+test("scheduled monitoring previews a pack, pauses, resumes silently and optionally opens a review",async t=>{
+  const now=new Date().toISOString();
+  let created=false,paused=false;
+  const reviews:boolean[]=[];
+  const issue={id:"first",pack_id:"pack",pack_name:"研究动态",pack_version:1,initial:true,from_time:now,until_time:now,unread:false,hits:1};
+  const api=fakeApi(async({pathname:path},res,req)=>{
+    if(path.endsWith("/login"))return {token:"test",account:{team:"测试组",name:"编辑",role:"editor",budget:{remaining:100}}};
+    if(path.endsWith("/pool"))return {sources:[],providers:{}};
+    if(path.endsWith("/watches"))return [];
+    if(path.endsWith("/packs"))return {items:[{id:"pack",version:1,name:"研究动态",terms:[],sources:["s"],watches:[],articles:[]}],news:[]};
+    if(path.endsWith("/deliveries"))return {tasks:created?[{pack_id:"pack",paused,due:now}]:[],editions:created?[issue,...reviews.includes(true)?[{...issue,id:"review",initial:false,review:true}]:[]]:[]};
+    if(path.endsWith("/deliveries/pack/preview"))return {hits:1,samples:["示例公告预览"]};
+    if(path.endsWith("/deliveries/pack")){
+      let body="";for await(const chunk of req)body+=chunk;
+      const data=JSON.parse(body);
+      if(req.method==="POST"){created=true;return {id:"first"};}
+      paused=data.paused;
+      if(!paused)reviews.push(data.review);
+      return {paused,edition:data.review?"review":undefined};
+    }
+    if(path.endsWith("/read"))return {};
+    if(path.includes("/editions/"))return [{title:path.endsWith("/review")?"停更期间公告":"首期公告",url:"https://example.org/1",source:"新闻",published:now}];
+    return {};
+  });
+  const web=await startWebServer(api);
+  const browser=await chromium.launch({channel:"chromium"}).catch(async error=>{await web.stop();throw error;});
+  t.after(async()=>{try{await browser.close();}finally{await web.stop();}});
+  const page=await browser.newPage();
+  page.setDefaultTimeout(7000);
+  await visit(page,web.origin+"/team?view=monitor");
+  await page.getByLabel("账号",{exact:true}).fill("editor");
+  await page.getByLabel("密码",{exact:true}).fill("example");
+  await page.getByText("进入工作区").click();
+  await expect(page.getByLabel("首期回看")).toHaveValue("7");
+  const click=(name:string)=>page.getByRole("button",{name,exact:true}).click();
+  await click("预览首期");
+  await expect(page.getByText("示例公告预览")).toBeVisible();
+  assert.equal(created,false);
+  await click("确认创建");
+  await expect(page.getByText("首期公告")).toBeVisible();
+  await click("暂停");await click("唤醒");
+  await click("暂停");await click("回看并唤醒");
+  await expect(page.getByText("停更期间公告")).toBeVisible();
+  assert.deepEqual(reviews,[false,true]);
+});
+
+test("workspace search keeps four result columns and filters isolated from the underlying draft",async t=>{
+  const api=fakeApi(async({pathname:path},res,req)=>{
+    if(path.endsWith("/login"))return {token:"test",account:{team:"测试",name:"用户",role:"editor",budget:{remaining:10}}};
+    if(path.endsWith("/pool"))return {sources:[],providers:{}};
+    if(path.endsWith("/packs"))return {items:[],news:[],featured:[]};
+    if(path.endsWith("/search")){
+      let body="";for await(const chunk of req)body+=chunk;
+      const query=JSON.parse(body);
+      const row={title:"数据中心更新",url:"https://example.org/news",summary:"技术进展",source:"研究动态"};
+      return {news:{items:query.scope==="mine"?[]:[row],total:query.scope==="mine"?0:1,sources:["研究动态"]},
+        knowledge:{items:[{...row,title:"数据中心知识条目",key:"doc"}],total:1,libs:[]},
+        market:{packs:[{title:"数据包",key:"sample",tags:["科技"]}],sources:[{title:"数据机构",tags:["产业"],id:"s"}]}};
+    }
+    return [];
+  });
+  const web=await startWebServer(api);
+  const browser=await chromium.launch({channel:"chromium"}).catch(async error=>{await web.stop();throw error;});
+  t.after(async()=>{try{await browser.close();}finally{await web.stop();}});
+  const page=await browser.newPage();page.setDefaultTimeout(8000);
+  await visit(page,web.origin+"/team?view=sources");
+  await page.getByLabel("账号",{exact:true}).fill("editor");await page.getByLabel("密码",{exact:true}).fill("example");
+  await page.getByText("进入工作区").click();
+  const draft=page.getByLabel("信源包名称",{exact:true});
+  await draft.fill("未保存的草稿");
+  await page.getByRole("button",{name:"全站搜索"}).click();
+  await page.getByLabel("全站关键词").fill("数据");await page.getByLabel("全站关键词").press("Enter");
+  await expect(page.locator(".ws-column")).toHaveCount(4);
+  await page.getByLabel("资讯范围").selectOption("mine");
+  await expect(page.getByText("无结果，请修改关键词")).toBeVisible();
+  await page.getByText("数据中心知识条目").click();
+  await expect(page.getByText("技术进展")).toBeVisible();
+  await page.getByText("返回结果").click();
+  await expect(page.getByLabel("资讯范围")).toHaveValue("mine");
+  await page.setViewportSize({width:375,height:812});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  await page.getByText("关闭搜索").click();
+  await expect(draft).toHaveValue("未保存的草稿");
 });

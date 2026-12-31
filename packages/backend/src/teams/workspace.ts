@@ -15,7 +15,7 @@ export const memberPassword=z.string().min(6,"密码至少 6 位").max(128);
 export const memberInput=z.object({name:teamName,username:memberUsername,password:memberPassword,role:z.enum(["reader","editor"])});
 export const loginInput=z.object({username:z.string().trim().min(1).max(64),password:z.string().min(1).max(128)}).strict();
 export const sourceInput=z.object({name:teamName,url:z.string().max(2048).url().refine(raw=>{
-  const u=new URL(raw);
+  const u=URL.parse(raw);if(!u)return false;
   return u.protocol==="https:" && !u.username && !u.password && !u.hash;
 },"信源须使用 HTTPS")}).strict();
 

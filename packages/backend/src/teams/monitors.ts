@@ -12,7 +12,7 @@ import { teamBilling } from "./budget.ts";
 import { matches,inspectAddress,understand,type Plan,type Filter } from "./intake.ts";
 
 export type Investigation = { member:string; team:string } & (
-  {kind:"collection";spec:import("../sources/queries.ts").Query} | {kind:"preview";url:string;intent:string;candidateId?:string} | {kind:"suggest";query:string;topicId?:string} |
+  {kind:"queryFields";query:string;operation:"Q02"|"Q04"|"D17"} | {kind:"collection";spec:import("../sources/queries.ts").Query} | {kind:"preview";url:string;intent:string;candidateId?:string} | {kind:"suggest";query:string;topicId?:string} |
   {kind:"research";query:string;pack?:string;edition?:string;scope:"public"|"personal"|"all"|"address";knowledge:boolean} |
   {kind:"question";query:string;localOnly?:boolean} |
   {kind:"lookup";query:string;provider:"weknora"} |

@@ -70,7 +70,6 @@ export function Atlas({token,initial="",range="public",pack=""}:{token:string;pa
         </div>
         {!!p.sections.length&&<section className="ti-card ti-card--pad th-stack">
           <h3>专题脉络 · {p.sections.length} 类线索</h3>
-          <small>按主体角色、事件阶段和状态归纳。展开对照最早与最近的证据，同类记录可能涉及不同事件。</small>
           {p.sections.map((s,i)=><details key={p.key+i} open={i===0}>
             <summary>{s.stage} · {s.role}{s.stage!==s.status?" · "+s.status:""} · {s.count} 篇</summary>
             {s.evidence.map(e=><p key={e.url}><a className="ti-link" href={e.url} target="_blank" rel="noreferrer" title={e.title}>{stamp(e.at)} ↗ </a>{e.quote}</p>)}
@@ -78,7 +77,6 @@ export function Atlas({token,initial="",range="public",pack=""}:{token:string;pa
         </section>}
         {!!neighbors.length&&<section className="ti-card ti-card--pad th-stack">
           <h3>关系图谱 · {neighbors.length} 个对象</h3>
-          <small className="ti-muted">同文提及不代表合作。</small>
           <div className="atlas-links">{neighbors.map(n=><div key={n.key}>
             <button type="button" onClick={()=>follow(n.key)}>{n.name} ↗</button>
             <small>{n.kind} · {n.relation}</small>

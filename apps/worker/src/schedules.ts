@@ -1,3 +1,6 @@
+import {queueTrials} from "@aihot/backend/teams/demand";
+import {syncFeatured,materializePacks} from "@aihot/backend/teams/lifecycle";
+import {dueDeliveries} from "@aihot/backend/teams/delivery";
 import {auditNext} from "@aihot/backend/research/method-audit";
 import {compileAtlas} from "@aihot/backend/teams/atlas";
 import {scanMethods} from "@aihot/backend/research/methods";
@@ -38,6 +41,10 @@ import { sourceHealthWeekly } from "@aihot/backend/operations/reports";
 const collecting = process.env.COLLECT_ENABLED === "true";
 
 const ENGINE_SCHEDULES: Scheduled[] = [
+  {name:"packs.requests",cron:"* * * * *",run:()=>queueTrials()},
+  {name:"packs.sync",cron:"*/10 * * * *",run:()=>syncFeatured()},
+  {name:"packs.outputs",cron:"12 * * * *",run:()=>materializePacks()},
+  {name:"monitor.editions",cron:"* * * * *",run:()=>dueDeliveries()},
   { name: "content.sweep", cron: "*/5 * * * *", run: sweepUnprocessed },
   // Full-text translations of newly selected items (model calls; off with MODEL_CALLS_ENABLED=false).
   { name: "content.translate", cron: "*/5 * * * *", run: () => translatePending() },

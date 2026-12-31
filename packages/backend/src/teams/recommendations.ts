@@ -71,6 +71,14 @@ async function rank(member:string,topics:string[],catalogue:Catalogue,includeFol
   }).sort((a,b)=>(b.score??-1)-(a.score??-1)||b.hits-a.hits||a.id.localeCompare(b.id)).slice(0,12);
 }
 
+// Search is read-only. Only explicit discovery actions can create a candidate or external job.
+export async function catalogueSearch(member:string,query:string){
+  const terms=query.split(/[,，、；;]+/).map(s=>s.trim()).filter(Boolean).slice(0,12);
+  const rows=await rank(member,terms,await pool(),true);
+  const news=await packNews(rows.flatMap(r=>r.examples));
+  return rows.map(r=>({...r,examples:news.filter(n=>r.examples.includes(n.id))}));
+}
+
 export async function recommendPack(member:string,topics:string[]){
   const ranked=await rank(member,topics,await pool(),true);
   await remember(member,topics.join("、"),false,ranked);

@@ -146,6 +146,31 @@ export const DEFAULT_UA = `Mozilla/5.0 (compatible; ${SITE.crawlerName}; +${conf
 /** The language a source asked for (its config.acceptLanguage), replacing the default preference above. */
 export const languageHeaders = (language: string | undefined): Record<string, string> => language ? { "accept-language": language } : {};
 
+// Only anonymous public reads may leave the primary site through the collection executor.
+const anonymousHeaders = new Set(["accept","accept-language","accept-encoding","user-agent","cache-control","if-modified-since","if-none-match","range","if-range"]);
+async function edgeRead(endpoint:string,input:string,opts:GuardedFetchOptions,signal:AbortSignal):Promise<GuardedResponse>{
+  const key=process.env.EDGE_KEY;
+  if(!key||new URL(endpoint).protocol!=="https:")throw new Error("Collection endpoint not configured");
+  const maxBytes=opts.maxBytes??8*1024*1024;
+  const res=await fetch(endpoint,{method:"POST",redirect:"error",signal,
+    headers:{authorization:"Bearer "+key,"content-type":"application/json"},
+    body:JSON.stringify({url:input,method:opts.method?.toUpperCase()??"GET",headers:opts.headers??{},
+      maxBytes,maxRedirects:opts.maxRedirects??5,timeoutMs:Math.min(opts.timeoutMs??20000,90000),
+      truncate:!!opts.truncate,sameOrigin:opts.redirectPolicy==="same-origin"})});
+  if(!res.ok||!res.body)throw new Error("Collection executor HTTP "+res.status);
+  const chunks:Buffer[]=[];
+  let size=0;
+  for await(const chunk of res.body){
+    if((size+=chunk.byteLength)>Math.ceil(maxBytes/3)*4+100000)throw new Error("Collection envelope too large");
+    chunks.push(Buffer.from(chunk));
+  }
+  const data=JSON.parse(Buffer.concat(chunks).toString());
+  const headers=new Headers(data.headers),body=Buffer.from(data.body,"base64"),target=new URL(data.url);
+  if(body.length>maxBytes||!["http:","https:"].includes(target.protocol)||
+    (opts.redirectPolicy==="same-origin"&&target.origin!==new URL(input).origin))throw new Error("Invalid collection response");
+  return {status:data.status,url:target.href,headers,body,truncated:!!data.truncated,text:()=>decodeBody(body,headers.get("content-type"))};
+}
+
 export async function guardedFetch(input: string, opts: GuardedFetchOptions = {}): Promise<GuardedResponse> {
   // One budget includes DNS, every redirect and the body. Restarting it at each hop allowed a
   // nominal 20 s image request to occupy the API for minutes.
@@ -153,6 +178,12 @@ export async function guardedFetch(input: string, opts: GuardedFetchOptions = {}
   const route = opts.route ?? "egress";
   const configuredHost = hostOf(new URL(input));
   const privateHosts = opts.privateFeedHost && config.privateFeedHosts.includes(configuredHost) ? [configuredHost] : [];
+  const edge=process.env.COLLECTION_EDGE_URL;
+  if(edge&&route==="egress"&&!privateHosts.length&&opts.body===undefined&&
+    ["GET","HEAD"].includes((opts.method??"GET").toUpperCase())&&
+    Object.keys(opts.headers??{}).every(k=>anonymousHeaders.has(k.toLowerCase()))){
+    return edgeRead(edge,input,opts,signal);
+  }
   const check = (target: string) => withinDeadline(assertPublicUrl(target, config.allowPrivateNetworkFetch,
     proxied(new URL(target), route, privateHosts) ? egressResolver() : undefined, privateHosts), signal);
   let url = await check(input);

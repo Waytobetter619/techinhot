@@ -1,3 +1,4 @@
+import {dueDeliveries,nextDelivery} from "@aihot/backend/teams/delivery";
 import {gate,stub} from "./setup.ts";
 import assert from "node:assert/strict";
 import {test,after} from "node:test";
@@ -841,10 +842,69 @@ test("personal source packs gate recommendations, isolate members and deliver cu
   const preview=await req(a.headers,path+"/preview","POST",draft);
   assert.equal(preview.json().hits,2,preview.body);assert.equal(preview.json().total,3);
   assert.equal(preview.json().excluded[0].title,"OpenAI 发布 NovaZ");
+  const global=[{field:"title",mode:"all",words:["OpenAI","Nova"]},{field:"title",mode:"exclude",words:["NovaY"]}];
+  const rule={id:source,tags:["重点"],rules:[{field:"title",mode:"any",words:["NovaY"]}]};
+  for(const [mode,hits] of [["inherit",1],["stack",0],["independent",1],["off",3]] as const){
+    const r=await req(a.headers,path+"/preview","POST",{...draft,settings:{global,overrides:[{...rule,mode}]}});
+    assert.equal(r.json().hits,hits,r.body);
+    if(mode==="independent")assert.match(r.json().examples[0].title,/NovaY/);
+  }
+  assert.equal((await req(a.headers,path+"/preview","POST",{...draft,settings:{global:[{...global[0],field:"date"}]}})).statusCode,400);
+  const shortlist="/api/team/shortlist";
+  assert.equal((await req(a.headers,shortlist,"POST",{id:source,save:true})).json()[0].source_id,source);
+  assert.deepEqual((await req(b.headers,shortlist)).json(),[]);
+  const requests="/api/team/source-requests";
+  const urls=["https://example.org/test","https://example.org/test","bad"];
+  const batch=await req(a.headers,requests,"POST",{urls});
+  assert.deepEqual(batch.json().map((r:{state:string})=>r.state),["pending","duplicate","invalid"]);
+  await req(a.headers,requests,"POST",{urls});
+  assert.equal((await req(a.headers,requests)).json().length,1);
+  assert.deepEqual((await req(b.headers,requests)).json(),[]);
+  const review="/api/admin/source-requests/"+batch.json()[0].id;
+  assert.equal((await req(a.headers,review,"PATCH",{state:"approved"})).statusCode,401);
+  assert.equal((await req(admin,review,"PATCH",{state:"approved"})).statusCode,400);
+  const {trialDemand}=await import("@aihot/backend/teams/demand");
+  const env=process.env.COLLECT_ENABLED;
+  process.env.COLLECT_ENABLED="true";
+  try{
+    const proof=await trialDemand(async()=>({sourceId:source,name:"测试",filter:{include:[],exclude:[],assisted:false},
+      matched:1,count:1,samples:[],recommendation:"公开源",reason:"已匹配",clarification:undefined}));
+    assert.equal(proof?.stage,"review");
+    const [check]=await sql`SELECT revision FROM demand_trials WHERE request_id=${batch.json()[0].id}`;
+    const approve={revision:check!.revision,action:"approve"};
+    assert.equal((await req(a.headers,review,"PATCH",approve)).statusCode,401);
+    assert.equal((await req(admin,review,"PATCH",approve)).statusCode,200);
+    assert.equal((await req(admin,review,"PATCH",approve)).statusCode,409);
+    const accepted=(await req(a.headers,requests)).json()[0];
+    assert.equal(accepted.state,"approved");
+    assert.ok(accepted.watch_id);
+    assert.equal((await req(a.headers,"/api/team/watches/"+accepted.watch_id,"DELETE")).statusCode,200);
+  }finally{if(env===undefined)delete process.env.COLLECT_ENABLED;else process.env.COLLECT_ENABLED=env;}
+  const local="/api/team/collections/local";
+  const spec={operation:"Q04",from:"2020-01-01",where:{field:"org",op:"eq",value:"example"}};
+  const lookup=await req(a.headers,local,"POST",{spec});
+  assert.equal(lookup.json().examined,0,lookup.body);
+  assert.equal((await req(a.headers,requests)).json().length,1);
+  assert.equal((await req(a.headers,local,"POST",{spec,submit:true})).json().request.state,"pending");
+  assert.equal((await req(a.headers,local,"POST",{spec:{...spec,where:{field:"au",op:"contains",value:"x"}}})).statusCode,409);
+  assert.equal((await req(a.headers,requests)).json().length,2);
+  assert.equal((await req(b.headers,requests)).json().length,0);
   const brief="/api/team/brief?pack="+id;
   const daily=await req(a.headers,brief);
   assert.equal(daily.json().items.length,2,daily.body);
   assert.equal((await req(b.headers,brief)).statusCode,404);
+  const createDelivery="/api/team/deliveries/"+id;
+  const setup={version:1,cadence:"week",hour:9,minute:30};
+  assert.equal(nextDelivery(new Date("2026-01-31T06:00:00Z"),"month",9,0).toISOString(),"2026-02-01T01:00:00.000Z");
+  assert.equal((await req(a.headers,createDelivery+"/preview","POST",{...setup,days:0})).json().hits,0);
+  assert.equal((await req(a.headers,createDelivery+"/preview","POST",setup)).json().hits,2);
+  const first=await req(a.headers,createDelivery,"POST",setup);
+  assert.equal(first.json().hits,2,first.body);
+  assert.equal((await req(a.headers,createDelivery,"POST",setup)).statusCode,409);
+  assert.equal((await req(a.headers,"/api/team/deliveries")).json().editions[0].unread,false);
+  const issuePath="/api/team/editions/"+first.json().id;
+  assert.equal((await req(a.headers,issuePath)).json().length,2);
+  assert.deepEqual((await req(b.headers,issuePath)).json(),[]);
   const notePath=path+"/"+id+"/notes";
   const note={day:daily.json().day,version:0,packVersion:version,body:"待复核",citations:[daily.json().items[0].refs[0].key]};
   assert.equal((await req(b.headers,notePath,"POST",note)).statusCode,404);
@@ -873,6 +933,17 @@ test("personal source packs gate recommendations, isolate members and deliver cu
   assert.equal((await req(a.headers,compare+encodeURIComponent("OpenAI 与 MissingFirm 比较"))).json().page,null);
   assert.equal((await req(a.headers,compare+encodeURIComponent("OpenAI 出口许可"))).json().page,null);
   assert.equal((await req(a.headers,"/api/team/stream?watch="+broad.json().id)).json().items.length,3);
+  const historyTarget=path+"/"+broad.json().id;
+  assert.equal((await req(a.headers,historyTarget,"PATCH",{version:1,pack:{...draft,full_feed:true,name:"改名"}})).statusCode,200);
+  const restore={version:2,from:1,confirmed:true};
+  assert.equal((await req(b.headers,historyTarget+"/restore","POST",restore)).statusCode,404);
+  assert.equal((await req(a.headers,historyTarget+"/restore","POST",{...restore,confirmed:false})).statusCode,400);
+  assert.equal((await req(a.headers,historyTarget+"/restore","POST",restore)).json().version,3);
+  assert.equal((await req(a.headers,historyTarget+"/restore","POST",restore)).statusCode,409);
+  const prior=(await req(a.headers,"/api/team/pack-history?id="+broad.json().id)).json();
+  assert.equal(prior[0].snapshot.name,"改名");
+  assert.equal(prior[0].restored_from,1);
+  assert.equal(prior.length,2);
   const keyword=await req(a.headers,path,"POST",{...draft,sources:[]});
   assert.equal((await req(a.headers,"/api/team/stream?watch="+keyword.json().id)).json().items.length,2);
   const [privateWatch]=await sql`INSERT INTO member_watches(member_id,kind,watch_key,name,plan)
@@ -880,6 +951,24 @@ test("personal source packs gate recommendations, isolate members and deliver cu
   const personal={...draft,terms:[],sources:[],watches:[privateWatch!.id]};
   assert.equal((await req(b.headers,path,"POST",personal)).statusCode,409);
   assert.equal((await req(a.headers,path,"POST",personal)).statusCode,200);
+  const cycle=(await sql`SELECT cutoff,due FROM pack_monitors WHERE pack_id=${id}`)[0]!;
+  const late=source+"-late";
+  for(const [i,backfill] of [true,false].entries()){
+    const key=late+i,url="https://example.org/"+key;
+    await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at)
+      VALUES(${key},${source},${key},${url},'可穿戴设备',now(),now())`;
+    await sql`INSERT INTO publications(article_id,title,source_id,channel,url,discovered_at,timeline_at,published_at,sort_at,eligible,selected,visible_after,backfill)
+      VALUES(${key},'可穿戴设备',${source},'news',${url},${new Date(+cycle.cutoff+1)},now()-interval '14 days',now()-interval '14 days',
+      now(),true,true,now()-interval '1 minute',${backfill})`;
+  }
+  await dueDeliveries(cycle.due);
+  await dueDeliveries(cycle.due);
+  const issues=(await req(a.headers,"/api/team/deliveries")).json().editions;
+  assert.equal(issues.length,2);
+  assert.equal(issues[0].hits,1);
+  assert.equal(issues[0].unread,true);
+  assert.equal((await req(a.headers,"/api/team/editions/"+issues[0].id)).json()[0].url,"https://example.org/"+late+"1");
+  await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id=ANY(${[late+"0",late+"1"]})`;
   const pin={...draft,terms:[],sources:[],articles:[source+"2"]};
   assert.equal((await req(a.headers,path+"/"+id,"PATCH",{pack:pin,version})).statusCode,200);
   assert.equal((await req(a.headers,path+"/"+id,"PATCH",{pack:draft,version})).statusCode,409);
@@ -894,7 +983,20 @@ test("personal source packs gate recommendations, isolate members and deliver cu
   assert.equal((await req(a.headers,query)).json().page,null);
   assert.deepEqual((await req(a.headers,path)).json().news,[]);
   assert.equal((await suggest()).total,2);
-  assert.equal((await req(a.headers,path+"/"+id,"DELETE",{version:2})).statusCode,200);
+  const endpoint=path+"/"+id;
+  assert.equal((await req(b.headers,endpoint+"/impact")).statusCode,404);
+  assert.equal((await req(a.headers,endpoint+"/impact")).json().notes,2);
+  assert.equal((await req(a.headers,endpoint,"DELETE",{version:2,notes:1})).statusCode,409);
+  assert.equal((await req(a.headers,endpoint,"DELETE",{version:2,notes:2,monitoring:true})).statusCode,200);
+  assert.equal((await req(a.headers,"/api/team/deliveries")).json().tasks.length,0);
+  assert.equal((await req(a.headers,issuePath)).json().length,2);
+  const history="/api/team/pack-history?id="+id;
+  assert.deepEqual((await req(b.headers,history)).json(),[]);
+  const versions=(await req(a.headers,history)).json();
+  assert.equal(versions.length,2);
+  assert.deepEqual(versions[0].notes.map((n:{body:string})=>n.body),["对照","待复核"]);
+  assert.equal(versions[1].snapshot.name,draft.name);
+  assert.equal((await req(a.headers,brief)).statusCode,404);
 });
 
 test("questions derive a private plan and require a separate human decision before any monitoring",async t=>{
@@ -1210,4 +1312,185 @@ test("试采到保存原子生效，试采归属、回溯和修订版本可追�
     assert.deepEqual(status.items[0].versions.map((v:{version:string})=>v.version),["2","1"]);
     assert.equal((await req(b.headers,"/api/team/collections")).json().items.length,0);
   }finally{if(old===undefined)delete process.env.COLLECT_ENABLED;else process.env.COLLECT_ENABLED=old;}
+});
+
+test("same-fact coverage retains citations across periods and only a new fact in the same story alerts",async()=>{
+  const account=await createTeam("复核事实",0);
+  const src="delivery-syndication";
+  await sql`INSERT INTO sources(id,name,kind,config) VALUES (${src},'研报','rss','{}')`;
+  const [story]=await sql`INSERT INTO stories(public_id,title) VALUES(gen_random_uuid(),'产业验证') RETURNING id`;
+  const facts=await sql`INSERT INTO facts(public_id,story_id,title) VALUES ('th-f-1',${story!.id},'签约'),('th-f-2',${story!.id},'投产') RETURNING id`;
+  async function add(id:string,fact:number,at:Date){
+    const url="https://example.org/"+id;
+    await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at)
+      VALUES(${id},${src},${id},${url},${id},${at},${at})`;
+    await sql`INSERT INTO publications(article_id,title,source_id,channel,url,discovered_at,timeline_at,published_at,sort_at,eligible,selected,visible_after,story_id,fact_id)
+      VALUES(${id},${id},${src},'news',${url},${at},${at},${at},${at},true,true,now()-interval '1 minute',${story!.id},${fact})`;
+  }
+  await add("th-original",facts[0]!.id,new Date(Date.now()-60000));
+  await add("th-copy",facts[0]!.id,new Date(Date.now()-50000));
+  const pack=(await req(account.headers,"/api/team/packs","POST",{name:"跟进",industry:null,terms:[],sources:[src],watches:[],articles:[]})).json();
+  const created=await req(account.headers,"/api/team/deliveries/"+pack.id,"POST",{version:1,cadence:"day",hour:9,minute:0});
+  assert.equal(created.json().hits,1,created.body);
+  const read=async(id:string)=>(await req(account.headers,"/api/team/editions/"+id)).json();
+  assert.equal((await read(created.json().id))[0].citations.length,1);
+  await add("th-followup",facts[0]!.id,new Date());
+  await add("th-new",facts[1]!.id,new Date());
+  await sql`UPDATE pack_monitors SET cutoff=now()-interval '1 second',due=now()+interval '1 second' WHERE pack_id=${pack.id}`;
+  await dueDeliveries(new Date(Date.now()+3000));
+  const issues=(await req(account.headers,"/api/team/deliveries")).json().editions;
+  assert.equal(issues.length,2);
+  assert.equal(issues[0].hits,1);
+  assert.equal((await read(issues[0].id))[0].is_update,true);
+  assert.equal((await read(created.json().id))[0].citations.length,2);
+  await sql`UPDATE publications SET visibility='withdrawn' WHERE article_id='th-followup'`;
+  assert.equal((await read(created.json().id))[0].citations.length,1);
+  const change=async(paused:boolean,review=false)=>(await req(account.headers,"/api/team/deliveries/"+pack.id,"PATCH",{paused,review})).json();
+  assert.equal((await change(true)).paused,true);
+  const [extra]=await sql`INSERT INTO facts(public_id,story_id,title) VALUES ('th-f-3',${story!.id},'扩产') RETURNING id`;
+  await add("th-sleep",extra!.id,new Date(Date.now()-2000));
+  await sql`UPDATE pack_monitors SET slept_at=now()-interval '3 seconds',due=now()-interval '1 second' WHERE pack_id=${pack.id}`;
+  assert.equal((await change(true)).paused,true);
+  await dueDeliveries();
+  const wake=await change(false,true);
+  assert.equal((await read(wake.edition))[0].url,"https://example.org/th-sleep");
+  assert.equal((await change(false,true)).edition,undefined);
+  const state=async()=>(await req(account.headers,"/api/team/deliveries")).json();
+  const review=(await state()).editions.find((e:{id:string})=>e.id===wake.edition);
+  assert.equal(review.unread,false);
+  assert.equal(review.review,true);
+  await change(true);
+  await sql`UPDATE pack_monitors SET due=now()-interval '1 day' WHERE pack_id=${pack.id}`;
+  assert.equal((await change(false)).edition,undefined);
+  const [reset]=await sql`SELECT due>now() AS future,slept_at,cutoff FROM pack_monitors WHERE pack_id=${pack.id}`;
+  assert.equal(reset!.future,true);
+  assert.equal(reset!.slept_at,null);
+  assert.equal((await state()).editions.length,3);
+  const streak=async()=>(await sql`SELECT unread_streak,unread_since,paused FROM pack_monitors WHERE pack_id=${pack.id}`)[0]!;
+  assert.equal((await streak()).unread_streak,0);
+  const tick=new Date();
+  for(let i=0;i<3;i++){
+    const [update]=await sql`INSERT INTO facts(public_id,story_id,title) VALUES (${"auto-"+i},${story!.id},'进展') RETURNING id`;
+    await add("th-auto-"+i,update!.id,tick);
+    await sql`UPDATE pack_monitors SET cutoff=${new Date(+tick-1)},due=${new Date(+tick+100+i)} WHERE pack_id=${pack.id}`;
+    await dueDeliveries(new Date(+tick+100+i));
+  }
+  assert.equal((await streak()).unread_streak,3);
+  await dueDeliveries(new Date(+tick+6*86400000));
+  assert.equal((await streak()).paused,false);
+  assert.equal((await streak()).unread_streak,3);
+  await req(account.headers,"/api/team/editions/"+issues[0].id+"/read","POST",{});
+  assert.equal((await streak()).unread_streak,0);
+  assert.equal((await streak()).unread_since,null);
+  await sql`UPDATE pack_monitors SET unread_since=${tick},unread_streak=2 WHERE pack_id=${pack.id}`;
+  await dueDeliveries(new Date(+tick+7*86400000));
+  assert.equal((await streak()).paused,false);
+  await sql`UPDATE pack_monitors SET unread_streak=3 WHERE pack_id=${pack.id}`;
+  await dueDeliveries(new Date(+tick+7*86400000));
+  assert.equal((await streak()).paused,true);
+  await change(false);
+  await dueDeliveries();
+  assert.equal((await streak()).paused,false);
+});
+
+test("featured subscriptions, snapshots, refiltering and downstream bindings preserve account boundaries",async()=>{
+  const {syncFeatured,materializePacks}=await import("@aihot/backend/teams/lifecycle");
+  const a=await createTeam("订阅测试",0),b=await createTeam("分离",0);
+  const base="/api/team/",path=base+"packs";
+  for(const id of ["life-a","life-b"]){
+    await sql`INSERT INTO sources(id,name,kind,config) VALUES(${id},${id},'rss','{}')`;
+    const url="https://example.org/"+id;
+    await sql`INSERT INTO articles(id,source_id,identity_key,url,title,discovered_at,timeline_at)
+      VALUES(${id},${id},${id},${url},${id},now(),now())`;
+    await sql`INSERT INTO publications(article_id,title,source_id,channel,url,discovered_at,timeline_at,published_at,sort_at,eligible,selected,visible_after)
+      VALUES(${id},${id},${id},'news',${url},now(),now(),now(),now(),true,true,now()-interval '1 minute')`;
+  }
+  await sql`INSERT INTO pool_labels(source_id,industries) VALUES('life-a','{生命周期}')`;
+  const library=async()=>(await req(a.headers,path)).json();
+  const preset=(await library()).featured.find((p:{name:string})=>p.name==="生命周期");
+  const input={key:preset.key,schedule:{version:1,cadence:"day",hour:9,minute:0}};
+  const before=await req(a.headers,base+"presets/preview","POST",input);
+  assert.equal(before.json().hits,1,before.body);
+  assert.equal((await library()).items.length,0);
+  const follow=()=>req(a.headers,base+"presets/subscribe","POST",input);
+  const first=await follow();
+  assert.equal(first.json().hits,1,first.body);
+  assert.equal((await follow()).statusCode,409);
+  assert.equal((await library()).items.length,1);
+  const {id}=(await library()).items[0];
+  const draft={name:"独立包",industry:null,full_feed:true,sources:["life-a"],terms:[],articles:[],watches:[]};
+  const other=(await req(a.headers,path,"POST",draft)).json();
+  await sql`INSERT INTO pool_labels(source_id,industries) VALUES('life-b','{生命周期}')`;
+  await syncFeatured();await syncFeatured();
+  const items=(await library()).items;
+  const updated=items.find((p:{id:string})=>p.id===id);
+  assert.deepEqual(updated.subscription.notice.added,["life-b"]);
+  assert.equal(updated.version,2);
+  assert.equal(items.find((p:{id:string})=>p.id===other.id).version,1);
+  const endpoint=path+"/"+id;
+  const changes=(await req(a.headers,endpoint+"/refilter?version=1&days=7")).json();
+  assert.equal(changes.added,1,JSON.stringify(changes));
+  assert.equal((await req(b.headers,endpoint+"/refilter?version=1&days=7")).statusCode,404);
+  const impact=async()=>(await req(a.headers,endpoint+"/impact")).json();
+  const stamp=(await impact()).stamp;
+  const dep=base+"dependencies";
+  const data={name:"关联测试",kind:"brief",packs:[id,other.id]};
+  assert.equal((await req(b.headers,dep,"POST",data)).statusCode,409);
+  assert.equal((await req(a.headers,dep,"POST",data)).statusCode,200);
+  const kb=(await req(a.headers,dep,"POST",{...data,kind:"library",packs:[id]})).json();
+  await materializePacks();await materializePacks();
+  const list=async()=>(await req(a.headers,dep)).json();
+  const output=(await list()).find((p:{id:string})=>p.id===kb.id).outputs[0];
+  assert.equal(output.hits,2);
+  const unified=base+"search";
+  const result=await req(a.headers,unified,"POST",{q:"life-a"});
+  assert.equal(result.statusCode,200,result.body.slice(0,500));
+  assert.equal(result.json().news.total,1);
+  assert.equal(result.json().knowledge.total,1);
+  assert.ok(result.json().market.sources.some((s:{id:string})=>s.id==="life-a"));
+  assert.equal((await req(a.headers,unified,"POST",{q:"life-a",scope:"task",task:id})).json().news.total,1);
+  assert.equal((await req(b.headers,unified,"POST",{q:"life-a",scope:"task",task:id,library:kb.id})).json().news.total,0);
+  assert.equal((await req(b.headers,unified,"POST",{q:"life-a",library:kb.id})).json().knowledge.total,0);
+  assert.equal((await req(b.headers,unified,"POST",{q:"life-a",scope:"mine"})).json().news.total,0);
+  assert.equal((await req(a.headers,unified,"POST",{q:"life-a",scope:"mine",order:"new"})).json().news.total,1);
+  const history=dep+"/"+kb.id+"?day="+output.bucket;
+  assert.equal((await req(b.headers,history)).json().length,0);
+  assert.equal((await req(a.headers,endpoint,"PATCH",{version:2,pack:draft,impact:stamp})).statusCode,409);
+  assert.equal((await req(a.headers,endpoint,"PATCH",{version:2,pack:draft,impact:(await impact()).stamp})).statusCode,200);
+  assert.equal((await library()).items.find((p:{id:string})=>p.id===id).subscription,null);
+  assert.equal((await req(a.headers,endpoint,"DELETE",{version:3,monitoring:true,notes:0,impact:(await impact()).stamp})).statusCode,200);
+  assert.equal((await list()).find((p:{id:string})=>p.id===kb.id).paused,true);
+  assert.deepEqual((await list()).find((p:{kind:string})=>p.kind==="brief").pack_ids,[other.id]);
+  assert.equal((await req(a.headers,history)).json().length,2);
+});
+
+test("an address held in a pack needs the matching admin proof and cannot broaden the pack while pending",async()=>{
+  const {trialDemand}=await import("@aihot/backend/teams/demand");
+  const a=await createTeam("核验完整流程",0),b=await createTeam("独立申请",0);
+  const [src]=await sql`INSERT INTO sources(id,name,kind,config) VALUES ('demand-qa','验证来源','rss','{}') RETURNING id`;
+  const path="/api/team/source-requests";
+  const [row]=(await req(a.headers,path,"POST",{urls:["https://example.org/new-provider"]})).json();
+  const draft={name:"待审核包",terms:[],industry:null,sources:[],articles:[],watches:[],settings:{requests:[row.id]}};
+  assert.equal((await req(b.headers,"/api/team/packs","POST",draft)).statusCode,409);
+  const created=await req(a.headers,"/api/team/packs","POST",draft);
+  assert.equal(created.statusCode,200,created.body);
+  assert.equal((await req(a.headers,"/api/team/watches")).json().length,0);
+  const env=process.env.COLLECT_ENABLED;
+  process.env.COLLECT_ENABLED="true";
+  try{
+    await sql`UPDATE source_requests SET created_at='2001-01-01' WHERE id=${row.id}`;
+    await trialDemand(async()=>({sourceId:src!.id,name:"验证来源",matched:1,count:1,samples:[],filter:{include:[],exclude:[],assisted:false},
+      recommendation:"已收录",reason:"可用",clarification:undefined}));
+    const [proof]=await sql`SELECT revision FROM demand_trials WHERE request_id=${row.id}`;
+    const review="/api/admin/source-requests/"+row.id;
+    assert.equal((await req(admin,review,"PATCH",{action:"approve",revision:randomUUID()})).statusCode,409);
+    assert.equal((await req(a.headers,"/api/team/watches")).json().length,0);
+    const approved=await req(admin,review,"PATCH",{action:"approve",revision:proof!.revision});
+    assert.equal(approved.statusCode,200,approved.body);
+    const [pack]=(await req(a.headers,"/api/team/packs")).json().items;
+    assert.equal(pack.id,created.json().id);assert.equal(pack.version,2);
+    assert.equal(pack.watches.length,1);
+    assert.deepEqual(pack.settings.requests,[]);
+    assert.equal((await req(a.headers,"/api/team/deliveries")).json().tasks.length,0);
+  }finally{if(env===undefined)delete process.env.COLLECT_ENABLED;else process.env.COLLECT_ENABLED=env;}
 });

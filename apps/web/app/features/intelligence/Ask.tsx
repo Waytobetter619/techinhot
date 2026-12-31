@@ -90,8 +90,7 @@ export function Ask({token,editor,linked,packs}:{packs:{id:string;name:string}[]
       </form>
       {editor&&<div className="th-row">
         <Button icon="sparkle" variant="primary" disabled={busy||(input||q).trim().length<2} onClick={research}>{busy?"提交中…":"深度研究"}</Button>
-        {linked?<label><input type="checkbox" disabled={busy||scope!=="all"} checked={kb} onChange={e=>{include(e.target.checked);start("");}}/> 深度研究时检索团队知识库{scope!=="all"?"（需选择全部可见材料）":""}</label>:<small>此团队未绑定 WeKnora</small>}
-        <small>深度研究会将问题与命中材料交给站点模型，计入团队用量。团队知识库片段单列，不送模型。</small>
+        {linked?<label><input type="checkbox" disabled={busy||scope!=="all"} checked={kb} onChange={e=>{include(e.target.checked);start("");}}/> 联合检索知识库</label>:null}
       </div>}
       {error&&<p role="alert">{error}</p>}
       <div className="th-row">{book?.list.slice(0,4).map(n=><Button disabled={busy} key={n.key} onClick={()=>submit(n.name+" 有哪些进展？")}>{n.name.length>30?n.name.slice(0,29)+"…":n.name}</Button>)}</div>

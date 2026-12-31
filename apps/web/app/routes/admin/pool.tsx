@@ -6,17 +6,31 @@ import { useAdminAction } from "../../features/admin/action";
 import { AdminPage } from "../../features/admin/ui";
 import { Button,Input,SourceFilter,filterSources,type Source } from "../../features/intelligence/ui";
 
+type Demand={stage:string;revision:string;reason?:string;method?:string;expired:boolean;matched:number;total?:number;
+  samples?:{title:string;url:string}[];failures:number;last_ok?:string;id:string;kind:"query"|"address";payload:{url?:string;operation?:string;from?:string;through?:string;where?:unknown}};
 export async function loader({request}:Route.LoaderArgs) {
-  const [sources,report]=await Promise.all([adminGet<Source[]>(request,"/api/admin/pool"),adminGet<Report>(request,"/api/admin/collectors").catch(()=>null)]);
-  return {sources,report};
+  const [demands,sources,report]=await Promise.all([adminGet<Demand[]>(request,"/api/admin/source-requests").catch(()=>null),adminGet<Source[]>(request,"/api/admin/pool"),adminGet<Report>(request,"/api/admin/collectors").catch(()=>null)]);
+  return {sources,report,demands};
 }
-export default function Pool({loaderData:{sources,report}}:Route.ComponentProps) {
+export default function Pool({loaderData:{sources,report,demands}}:Route.ComponentProps) {
   const {run,busy}=useAdminAction();
   const [query,search]=useState(""),[page,go]=useState(0);
   const filtered=sources.filter(s=>filterSources(s,query));
   const split=(value:FormDataEntryValue|null)=>String(value??"").split(/[,，、]/).map(s=>s.trim()).filter(Boolean);
   return <AdminPage title="信源池与标签" actions={<Link to="/admin/source-hub">信源中心</Link>}>
     <div className="ti-app th-work th-stack">
+      {demands?<details className="ti-card ti-card--pad"><summary>采集需求与运行状态 · {demands.length}</summary>
+        {demands.map(d=><div key={d.id} className="th-stack">
+          <b style={{overflowWrap:"anywhere"}}>{d.kind==="address"?d.payload.url:[d.payload.operation,d.payload.from,"至",d.payload.through||"今天"].join(" ")}</b>
+          <span>{d.stage==="active"?(d.failures?"连续失败 "+d.failures+" 次":d.last_ok?"最近采集成功 "+new Date(d.last_ok).toLocaleString():"已核验 · 等待首次采集"):
+            d.stage==="review"?(d.expired?"试采已过期":"待核验"):d.stage==="failed"?d.reason:d.stage==="testing"?"试采中":"排队中"}</span>
+          {d.samples?.length?<><span>{d.method} · 命中 {d.matched} 条{d.total!=null?" · 预计 "+d.total+" 条":""}</span>
+            {d.samples.slice(0,5).map(s=><a className="ti-link" key={s.url} href={s.url} rel="noreferrer" target="_blank">{s.title} ↗</a>)}</>:null}
+          {["review","failed"].includes(d.stage)&&<div className="th-row">{(["approve","retry","reject"] as const).map(action=>
+            <Button key={action} disabled={busy||action==="approve"&&(d.stage!=="review"||d.expired||!d.matched)}
+              onClick={()=>run("PATCH","/api/admin/source-requests/"+d.id,{revision:d.revision,action},{success:"已处理"})}>
+              {action==="approve"?"核验通过并启用":action==="retry"?"重新试采":"驳回"}</Button>)}</div>}
+        </div>)}</details>:<p>需求队列暂时不可用</p>}
       {report?<Library data={report}/>:<p>采集工具库暂不可用</p>}
       <div className="th-row"><div className="th-grow"><Input placeholder="搜索信源、产业或主题词" aria-label="筛选信源" value={query} onChange={e=>{search(e.target.value);go(0);}}/></div>
         <Link className="ti-btn ti-btn--primary" to="/admin/sources/new">添加公共信源</Link></div>

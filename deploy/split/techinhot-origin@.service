@@ -1,0 +1,18 @@
+[Unit]
+Description=TechinHOT private web origin (%i)
+After=network-online.target
+[Service]
+Type=simple
+DynamicUser=true
+EnvironmentFile=/etc/techinhot-origin.env
+ExecStart=/usr/bin/python3 -Is /opt/techinhot-origin/bridge.py %i
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+MemoryMax=120M
+LimitCORE=0
+[Install]
+WantedBy=multi-user.target

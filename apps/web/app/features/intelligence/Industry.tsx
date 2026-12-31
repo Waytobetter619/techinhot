@@ -57,7 +57,6 @@ export function Industry({token,pack}:{token:string;pack?:string}){
         <Button variant="text" onClick={()=>change(empty)}>清空筛选</Button>
         {data&&<span className="ti-muted">{data.summary.documents} 篇资料 · {data.summary.mentions} 条原文提及</span>}
       </div>
-      <p className="ti-muted">线索按同一事实、主体和状态归并，金额不可直接相加。</p>
     </section>
     {error?<p role="alert">{error}</p>:!data?<p aria-busy="true">正在查询台账…</p>:!total?
       <p className="th-hint">当前条件下没有匹配项。新资料将在下一轮处理后显示。</p>:entities?

@@ -73,7 +73,6 @@ export function Journal({token,wiki,watches,editor,discover,refresh}:Props) {
             <p>原记录 · {c.prior_title}　{c.prior_excerpt}</p><p>更新后 · {c.title}　{c.excerpt}</p></details>)}
         </Card>
         {topics.length>0 && <Card title="证据与待核实问题">
-          <p className="ti-muted">按原文关键词整理。每条摘录保留出处，出现关键词不能证明事件已发生。</p>
           {topics.map(t=><details key={t.stage} open={t.review||undefined}>
             <summary>{t.stage} · {t.claims.length} 条 · {t.domains} 个域名 {t.review?" · 有待复核的表述":""}</summary>
             {t.claims.map(c=><p key={c.ref}><a className="ti-link" href={"#ref-"+c.ref}>[{c.ref}]</a> {c.qualifier} · {c.quote}</p>)}

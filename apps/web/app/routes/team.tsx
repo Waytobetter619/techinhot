@@ -1,7 +1,7 @@
+import {Deliveries} from "../features/intelligence/Deliveries";
 import {CollectionStatus} from "../features/intelligence/Collections";
 import {PackBrief} from "../features/intelligence/PackBrief";
 import {Ask} from "../features/intelligence/Ask";
-import {Decisions} from "../features/intelligence/Decisions";
 import {Atlas} from "../features/intelligence/Atlas";
 import {useCallback,useEffect,useState} from "react";
 import {Link,Navigate,useSearchParams} from "react-router";
@@ -58,14 +58,11 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
     <div className="o-mobile wide:hidden"><Link to="/more">更多与设置</Link><AccountPanel/></div>
       {status && <div className="th-hint" role="status">{status} <Button variant="text" onClick={refresh}>刷新</Button></div>}
       {(asking||tab>=2)&&<nav className="journey-nav" aria-label="研判工具">
-        {[["ask","知识问答"],["wiki","情报 Wiki"],["ledger","产业台账"],["reports","研究报告"]].map(([id,name])=>
-          <Link key={id} to={"/team?view="+id} aria-current={id===view+(params.has("panel")?"&panel="+params.get("panel"):"")?"page":undefined}>{name}</Link>)}
-        <details open={params.has("panel")}><summary>更多研判</summary>
-          <Link to="/team?view=ledger&panel=projects">项目与复现</Link> · <Link to="/team?view=ledger&panel=market">商业证据</Link> · <Link to="/team?view=ledger&panel=forecast">预测决策</Link>
-        </details>
+        {[["ask","知识问答"],["ledger","产业台账"],["wiki","知识档案"],["reports","研究报告"]].map(([id,name])=>
+          <Link key={id} to={"/team?view="+id} aria-current={id===view?"page":undefined}>{name}</Link>)}
       </nav>}
       {view==="brief"?(ready?<PackBrief editor={editor} key={params.toString()} packs={library.items} token={token}/>:<p>加载中…</p>):asking?<Ask key={params.toString()} packs={library.items} token={token} editor={editor} linked={catalogue.providers?.weknora??false}/> :tab===4 ? <Reports token={token} initial={initial}/> :
-        tab===2 ? (["projects","market","forecast"].includes(params.get("panel")??"")?<Decisions token={token} editor={editor}/>:<Industry key={params.get("pack")} token={token} pack={params.get("pack")??""}/>) :
+        tab===2 ? <Industry key={params.get("pack")} token={token} pack={params.get("pack")??""}/> :
         !ready ? <p aria-busy="true">加载中…</p> :
         tab===0 ? <Overview key={params.get("pack")} token={token} packs={library.items} watches={watches} onRefreshAll={refresh}/> :
         tab===1 ? <>
@@ -80,11 +77,11 @@ function Workspace({token,initial}:{token:string;initial:Account}) {
             <button type="button" aria-pressed={sourceSub==="quality"} onClick={()=>setSourceSub("quality")}>采集质量</button></>}
 
           </div>
-          {sourceSub==="packs"?<PackEditor key={params.toString()} token={token} editor={editor} library={library} editId={params.get("edit")} watches={watches}
+          {sourceSub==="packs"?<PackEditor key={params.toString()} token={token} editor={editor} library={library} custom={params.get("custom")} editId={params.get("edit")} watches={watches}
             catalogue={catalogue} article={params.get("article")??""} topic={(params.get("topic")??"").slice(0,80)}
             refresh={refresh} monitor={id=>setParams({view:"mine",pack:id})}/>:sourceSub==="quality"?<><CollectionStatus token={token}/><Quality token={token} search={q=>{setSearch(q);setSourceSub("discover");}}/></>:sourceSub==="discover"
             ? <Discover initialQuery={search} token={token} catalogue={catalogue} following={new Set(watches.flatMap(w=>w.source_id&&!w.terms?.length&&!w.exclusions?.length?[w.source_id]:[]))} editor={editor} onDone={()=>{void refresh();setSourceSub("watches");}}/>
-            : <><div className="th-row"><Link to="/team?view=mine" className="ti-link">查看监测结果 →</Link><Link to="/team?view=ledger" className="ti-link">产业台账</Link></div>{library.items.length>0&&<Card title="我的信源包">{library.items.map(p=><div className="th-row" key={p.id}>
+            : <><Deliveries key={params.get("preset")} token={token} editor={editor} packs={library.items} targetId={params.get("target")??""} refresh={refresh} preset={library.featured?.find(p=>p.key===params.get("preset"))}/><div className="th-row"><Link to="/team?view=mine" className="ti-link">查看监测结果 →</Link><Link to="/team?view=ledger" className="ti-link">产业台账</Link></div>{library.items.length>0&&<Card title="我的信源包">{library.items.map(p=><div className="th-row" key={p.id}>
               <Link className="th-grow ti-link" to={"/team?view=mine&pack="+p.id}>{p.name} ↗</Link>
               <span>{p.sources.length+p.watches.length} 个信源 · {p.full_feed?"全部动态":p.terms.length?p.terms.length+" 个筛选词":"全部动态"}</span>
               <Link className="ti-link" to={"/team?view=brief&pack="+p.id}>日报</Link><Link className="ti-link" to={"/team?view=ask&pack="+p.id}>问答</Link>
