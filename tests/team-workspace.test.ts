@@ -1265,7 +1265,9 @@ test("采集契约、复用、权限收回和回溯断点",async()=>{
   await subscribe(b,false);
   assert.equal((await planStatus(a.memberId)).length,1);
   assert.equal((await planStatus(b.memberId)).length,2);
-  assert.equal(Object.keys((await req(admin,"/api/admin/collectors")).json().operations).length,38);
+  const tools=(await req(admin,"/api/admin/collectors")).json().operations;
+  assert.equal(Object.keys(tools).length,39);
+  assert.match(tools.D19.name,/Firecrawl/);
   const cursor=initial(spec);
   assert.equal(advance(cursor,spec,{total:1001,items:[],incomplete:false}).windows.length,2);
   const half=advance(cursor,spec,{total:1001,items:[],incomplete:false}).windows;

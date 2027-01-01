@@ -8,6 +8,7 @@ import { guardedFetch, languageHeaders } from "../lib/http-fetch.ts";
 import { assertPageContent, contentDocument, UnavailablePageError } from "../lib/page-content.ts";
 import { escapeXml, stripTags } from "../lib/text.ts";
 import { isVideoPageUrl } from "../lib/video-url.ts";
+import { eligibleArticle, firecrawlRead } from "../providers/firecrawl.ts";
 import { jinaRead } from "../providers/jina.ts";
 import { BudgetExceededError } from "../providers/receipts.ts";
 import { getArticle } from "../providers/socialdata.ts";
@@ -22,7 +23,7 @@ export interface ExtractedBody {
   html: string;
   text: string;
   images: Array<{ kind: "image"; url: string; width: number | null; height: number | null }>;
-  via: "readability" | "jina" | "text";
+  via: "readability" | "jina" | "firecrawl" | "text";
   /** The page's publication metadata; neither modification time nor dates mentioned in its prose. */
   publishedAt?: Date | null;
   publicationTime?: string | null;
@@ -471,8 +472,9 @@ export function readableDocument(document: Doc, url: string, rules: PageRules = 
   return { html: clean, text, images, via: "readability", ...date };
 }
 
-export async function extractFromUrl(url: string, subject: string, rules: PageRules = {}, opts: { paidFallback?: boolean } = {}): Promise<ExtractedBody | null> {
+export async function extractFromUrl(url: string, subject: string, rules: PageRules = {}, opts: { paidFallback?: boolean; publicArticle?:boolean } = {}): Promise<ExtractedBody | null> {
   if (isVideoPageUrl(url)) return null;
+  let renderable=false;
   const target = new URL(url);
   if (rules.bodyUrlSuffix) target.pathname += rules.bodyUrlSuffix;
   try {
@@ -489,11 +491,26 @@ export async function extractFromUrl(url: string, subject: string, rules: PageRu
     if (res.status === 200 && /html/.test(type)) {
       const got = readable(res.text(), res.url, rules);
       if (got) return got;
+      renderable=new URL(res.url).origin===target.origin;
     }
   } catch {
     // fall through to Jina
   }
   if (opts.paidFallback === false) return null;
+  if(renderable&&opts.publicArticle&&eligibleArticle(target.href)){
+    try{
+      const md=await firecrawlRead(target.href,subject);
+      if(md){
+        const html=markdownBody(md,url),text=stripTags(html);
+        if(text.length>=MIN_BODY_CHARS){
+          assertPageContent("",text);
+          return {html,text,images:[],via:"firecrawl"};
+        }
+      }
+    }catch{
+      // A failed optional renderer cannot take away the existing Reader fallback.
+    }
+  }
   try {
     const page = await jinaRead(target.href, { purpose: "body_fallback", subject });
     const html = markdownBody(page.markdown, url);
@@ -519,15 +536,15 @@ export function pageFetchable(url: string, sourceKind: string): boolean {
 
 /** Fetches and stores the body of one article. Unconfirmed bodies are recorded as such. */
 export async function extractArticleBody(articleId: string): Promise<"ok" | "unconfirmed" | "skipped"> {
-  const [a] = await sql<{ id: string; url: string; body_status: string; revision: number; x_post: { tweetId?: string } | null; config: SourceRow["config"] }[]>`
-    SELECT a.id, a.url, a.body_status, a.revision, a.x_post, s.config
+  const [a] = await sql<{ id: string; url: string; body_status: string; revision: number; x_post: { tweetId?: string } | null; editorial:boolean; config: SourceRow["config"] }[]>`
+    SELECT a.id, a.url, a.body_status, a.revision, a.x_post, s.config, (s.enabled AND s.participation_mode='editorial' AND s.kind IN ('rss','web_list','json_list')) AS editorial
     FROM articles a JOIN sources s ON s.id = a.source_id WHERE a.id = ${articleId}`;
   if (!a || a.body_status === "ok") return "skipped";
   if (a.x_post?.tweetId) return extractXArticle(a.id, a.x_post.tweetId, a.revision);
   const github = releaseRepo(a.url, a.config.feedUrl);
   const got: (ExtractedBody & { evidence?: object }) | null = github
     ? await releaseBody(a.url, a.config.feedUrl)
-    : await extractFromUrl(a.url, `article:${a.id}`, pageRules(a.config));
+    : await extractFromUrl(a.url, `article:${a.id}`, pageRules(a.config),{publicArticle:a.editorial});
   if (!got) {
     return markUnconfirmed(articleId, a.revision);
   }

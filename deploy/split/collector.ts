@@ -1,4 +1,5 @@
 // Stateless public HTTP executor. Run in a separate container with no DB, model or user credentials.
+import {executor,keyStore} from "./firecrawl.ts";
 import {createServer} from "node:http";
 import {timingSafeEqual} from "node:crypto";
 import {z} from "zod";
@@ -17,6 +18,9 @@ const input=z.object({
   truncate:z.boolean(),sameOrigin:z.boolean(),timeoutMs:z.int().min(1).max(90000)
 }).strict();
 const allowed=new Set(["accept","accept-language","accept-encoding","user-agent","cache-control","if-modified-since","if-none-match","range","if-range"]);
+const render=process.env.FIRECRAWL_ENABLED==="true"?executor(
+  keyStore("/run/firecrawl/registry.json","/var/lib/firecrawl/rejected"),
+  (process.env.FIRECRAWL_HOSTS??"").split(",").map(h=>h.trim()).filter(Boolean)):null;
 let active=0;
 const server=createServer(async(req,res)=>{
   const key=Buffer.from(req.headers.authorization??"");
@@ -27,7 +31,18 @@ const server=createServer(async(req,res)=>{
   try{
     let raw="";
     for await(const chunk of req){raw+=chunk;if(raw.length>49152){res.writeHead(413).end();return;}}
-    const q=input.parse(JSON.parse(raw)),url=new URL(q.url);
+    const parsed=JSON.parse(raw);
+    if(parsed.tool==="firecrawl"){
+      if(!render){res.writeHead(503).end();return;}
+      const {url}=z.object({tool:z.literal("firecrawl"),url:z.string().url().max(2048)}).strict().parse(parsed);
+      const {status,...result}=await render(url);
+      const body=Buffer.from(JSON.stringify(result)).toString("base64");
+      res.writeHead(200,{"content-type":"application/json","cache-control":"no-store"});
+      res.end(JSON.stringify({status,url,headers:{"content-type":"application/json"},truncated:false,body}));
+      console.log(JSON.stringify({kind:"firecrawl",host:new URL(url).hostname,status}));
+      return;
+    }
+    const q=input.parse(parsed),url=new URL(q.url);
     if(url.username||url.password||!["http:","https:"].includes(url.protocol)||url.port||
       Object.keys(q.headers).some(k=>!allowed.has(k.toLowerCase()))){res.writeHead(400).end();return;}
     const result=await guardedFetch(q.url,{method:q.method,headers:q.headers,maxBytes:q.maxBytes,maxRedirects:q.maxRedirects,

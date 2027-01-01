@@ -180,6 +180,16 @@ export const operations={
     "increment": "报告调用时比较快照，新增职位入库，非独立定时任务",
     "evidence": "https://github.com/Waytobetter619/techinhot/blob/917f830b63c4412982a9031cea3ad17955431c4d/packages/backend/src/research/careers.ts#L8 https://github.com/Waytobetter619/techinhot/blob/917f830b63c4412982a9031cea3ad17955431c4d/packages/backend/src/research/careers.ts#L47 https://github.com/Waytobetter619/techinhot/blob/917f830b63c4412982a9031cea3ad17955431c4d/packages/backend/src/research/reports.ts#L55"
   },
+  "D19": {
+    "name": "Firecrawl 单页正文补采",
+    "origin": "海外公共采集",
+    "input": "已核验的公开文章 HTTPS 地址，限配置域名",
+    "filter": "普通正文提取不足时调用，排除登录跳转、带参数地址和非公开来源",
+    "returns": "Markdown 正文、采集回执和可用的消耗信息",
+    "history": "只读指定原文，不遍历站点",
+    "increment": "按需调用，同一原文同一 UTC 小时复用成功回执",
+    "evidence": "https://docs.firecrawl.dev/api-reference/endpoint/scrape"
+  },
   "Q01": {
     "name": "X 搜索表达式 · SocialData",
     "origin": "公共采集",

@@ -158,3 +158,51 @@ test("same-repository release notes and pinned tag messages are distinct evidenc
   assert.equal(await releaseBody(url,feed,read("b".repeat(40))),null);
   assert.equal(await releaseBody(url,feed,async u => reply(u,tag.replace("/org/","/other/"))),null);
 });
+
+test("approved Firecrawl articles reuse hourly receipts, switch only on provider authentication failure and honor the shared budget",async t=>{
+  const {mkdtempSync,writeFileSync,readFileSync,rmSync}=await import("node:fs");
+  const {tmpdir}=await import("node:os");
+  const {join}=await import("node:path");
+  const {keyStore,executor}=await import("../deploy/split/firecrawl.ts");
+  const {firecrawlRead}=await import("@aihot/backend/providers/firecrawl");
+  const dir=mkdtempSync(join(tmpdir(),"th-firecrawl-"));
+  const path=join(dir,"registry"),journal=join(dir,"rejected");
+  const keys=["a","b","c"].map(c=>"fc-"+c.repeat(32));
+  writeFileSync(path,JSON.stringify(keys),{mode:0o600});
+  const env={COLLECT_ENABLED:"true",FIRECRAWL_ENABLED:"true",FIRECRAWL_HOSTS:"example.org",COLLECTION_EDGE_URL:"https://edge.example.org/collect"};
+  const old=Object.entries(env).map(([k])=>[k,process.env[k]] as const);
+  t.after(()=>{rmSync(dir,{recursive:true,force:true});for(const [k,v] of old)if(v===undefined)delete process.env[k];else process.env[k]=v;});
+  Object.assign(process.env,env);
+  const url="https://example.org/articles/"+T;
+  const response=(status:number,obj:unknown)=>({status,headers:new Headers(),body:Buffer.from(JSON.stringify(obj)),
+    text:()=>JSON.stringify(obj),url,truncated:false});
+  const seen:string[]=[];
+  const build=(status:number)=>executor(keyStore(path,journal),["example.org"],async(input,key)=>{
+    seen.push(key);
+    return key===keys[0]?response(401,{error:key}):response(status,{success:true,data:{markdown:prose,metadata:{statusCode:200,sourceURL:input,creditsUsed:1}}});
+  },async input=>new URL(input));
+  const transport=(status:number)=>{
+    const render=build(status);
+    return async (u:string)=>{const {status,...body}=await render(u);return response(status,body);};
+  };
+  const fetch=transport(200);
+  for(const u of [url+"?secret=1","https://localhost/news","http://example.org/a","https://user:pass@example.org/a"]){
+    assert.equal(await firecrawlRead(u,T,fetch),null);
+    await assert.rejects(fetch(u));
+  }
+  process.env.FIRECRAWL_ENABLED="false";
+  assert.equal(await firecrawlRead(url,T,fetch),null);
+  process.env.FIRECRAWL_ENABLED="true";
+  assert.equal(await firecrawlRead(url,T,fetch),prose);
+  assert.equal(await firecrawlRead(url,T,fetch),prose);
+  assert.deepEqual(seen,keys.slice(0,2));
+  assert.equal(keyStore(path,journal).current(),keys[1]);
+  assert.ok(!readFileSync(journal,"utf8").includes(keys[0]!));
+  const [r]=await sql`SELECT attempts,request,usage,response FROM receipts WHERE subject=${T} AND service='firecrawl'`;
+  assert.equal(r!.attempts,2);assert.equal(r!.usage.credits,1);
+  for(const key of keys)assert.ok(!JSON.stringify(r).includes(key));
+  await assert.rejects(firecrawlRead(url+"rate",T,transport(429)),/429/);
+  assert.equal(keyStore(path,journal).current(),keys[1]);
+  await assert.rejects(firecrawlRead(url+"limit",T,fetch),/Budget/);
+  assert.equal(seen.length,3);
+});

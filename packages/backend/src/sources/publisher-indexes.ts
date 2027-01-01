@@ -1,3 +1,4 @@
+import { eligibleArticle } from "../providers/firecrawl.ts";
 import { load } from "cheerio";
 import { requireOk } from "../lib/http-fetch.ts";
 import type { fetchListing } from "./listing-fetch.ts";
@@ -95,6 +96,8 @@ export async function publisherIndexes(source:Pick<SourceRow,"id"|"config">, pri
     // An uncorroborated reader-submitted headline is not a publisher statement.
     if (!e.feed && !e.google) continue;
     if (!e.feed && e.google) c.title=e.google.title;
+    // Indexed titles normally skip extraction. Only approved public URLs can use the renderer.
+    if(!e.feed&&c.bodyStatus==="unconfirmed"&&eligibleArticle(c.url))c.bodyStatus="pending";
     c.raw={...(c.raw as object),publisherEvidence:e};
     candidates.push(c);
   }

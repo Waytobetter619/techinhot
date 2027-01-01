@@ -71,3 +71,41 @@ fallback. Reading a regular edition resets the unread streak. After at least
 three consecutive unread regular editions and seven days from the first,
 the scheduler pauses the monitor. Resuming resets the cutoff and the schedule.
 An optional review covers the paused interval without creating an unread alert.
+
+## Optional Firecrawl article extraction (D19)
+
+Enable FIRECRAWL_ENABLED=true and identical FIRECRAWL_HOSTS (comma-separated exact hostnames)
+on the collection worker and the overseas collector only. Keep the worker's COLLECT_ENABLED gate.
+The worker invokes the v2 single-page scrape endpoint via the trusted collector only for enabled
+public RSS, web or JSON listing articles whose ordinary same-origin HTML response yielded no body.
+An interactive preview, a private request, a listing refresh or a query-bearing URL cannot opt in.
+This does not override publication rights or approval of a new source.
+
+Install openpyxl in the operator's Python environment. Use a private directory outside all Git
+working trees. The input must be a trusted XLSX with a key_name or API Key header on row 1.
+No formulas are evaluated. Other columns and unrecognized sheets are ignored. The first import
+sets order. Re-importing or adding a workbook preserves existing keys, removes exact duplicates
+and appends new entries. No upload or provider request occurs in this step.
+
+    python3 scripts/import-firecrawl.py batch.xlsx --store /private/operator/firecrawl --check
+    python3 scripts/import-firecrawl.py batch.xlsx --store /private/operator/firecrawl
+
+Use a verified SSH connection to place only registry.json in a new staging file on the collector
+host. In a root-owned 0700 directory outside the release, prepare runtime and journal directories
+owned by the container UID with mode 0700. Rename the completed staging file to incoming there.
+Run python3 deploy/split/install-firecrawl.py /private/edge/firecrawl on that host. The installer
+atomically merges entries, preserves order and consumes incoming. Mount the runtime directory
+read-only at /run/firecrawl and the journal directory writable at /var/lib/firecrawl.
+Mount directories, not individual files, so further imports need no restart. Keep the two
+directories out of source archives, support bundles and web roots. Only one executor may own
+the journal. Provider-rejected credentials remain skipped even when reimported. To retire a
+compromised credential, revoke it at the provider and remove it from both registries and future
+imports.
+
+The worker counts attempts under one firecrawl budget (initially 3/min, 20/hour, 100/day,
+configurable in budgets) and reuses received content for the same URL and UTC hour.
+A confirmed provider 401 retires only the key actually used. The worker may use the next key
+once in this request with another budget check. A target page error, 402, 403, 429 or network
+failure does not retire credentials. No automatic scanning of the registry or aggregation of plan
+quotas takes place. Use the admin collector report to check receipts and failures. Plan balances
+from the spreadsheet are historical only.

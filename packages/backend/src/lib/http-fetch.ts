@@ -148,13 +148,13 @@ export const languageHeaders = (language: string | undefined): Record<string, st
 
 // Only anonymous public reads may leave the primary site through the collection executor.
 const anonymousHeaders = new Set(["accept","accept-language","accept-encoding","user-agent","cache-control","if-modified-since","if-none-match","range","if-range"]);
-async function edgeRead(endpoint:string,input:string,opts:GuardedFetchOptions,signal:AbortSignal):Promise<GuardedResponse>{
+async function edgeRead(endpoint:string,input:string,opts:GuardedFetchOptions,signal:AbortSignal,render=false):Promise<GuardedResponse>{
   const key=process.env.EDGE_KEY;
   if(!key||new URL(endpoint).protocol!=="https:")throw new Error("Collection endpoint not configured");
   const maxBytes=opts.maxBytes??8*1024*1024;
   const res=await fetch(endpoint,{method:"POST",redirect:"error",signal,
     headers:{authorization:"Bearer "+key,"content-type":"application/json"},
-    body:JSON.stringify({url:input,method:opts.method?.toUpperCase()??"GET",headers:opts.headers??{},
+    body:JSON.stringify(render?{tool:"firecrawl",url:input}:{url:input,method:opts.method?.toUpperCase()??"GET",headers:opts.headers??{},
       maxBytes,maxRedirects:opts.maxRedirects??5,timeoutMs:Math.min(opts.timeoutMs??20000,90000),
       truncate:!!opts.truncate,sameOrigin:opts.redirectPolicy==="same-origin"})});
   if(!res.ok||!res.body)throw new Error("Collection executor HTTP "+res.status);
@@ -169,6 +169,12 @@ async function edgeRead(endpoint:string,input:string,opts:GuardedFetchOptions,si
   if(body.length>maxBytes||!["http:","https:"].includes(target.protocol)||
     (opts.redirectPolicy==="same-origin"&&target.origin!==new URL(input).origin))throw new Error("Invalid collection response");
   return {status:data.status,url:target.href,headers,body,truncated:!!data.truncated,text:()=>decodeBody(body,headers.get("content-type"))};
+}
+
+export function firecrawlPage(url:string){
+  const endpoint=process.env.COLLECTION_EDGE_URL;
+  if(!endpoint)throw new Error("Collection endpoint not configured");
+  return edgeRead(endpoint,url,{maxBytes:3*1024*1024,redirectPolicy:"same-origin"},AbortSignal.timeout(55000),true);
 }
 
 export async function guardedFetch(input: string, opts: GuardedFetchOptions = {}): Promise<GuardedResponse> {

@@ -104,6 +104,16 @@ test("publisher URLs deduplicate across indexes and feed without publishing ambi
   const result = await publisherIndexes(source,down,read);
   assert.deepEqual(result.candidates.map(c=>c.url),[url]);
   assert.equal(result.candidates[0]?.bodyStatus,"unconfirmed");
+  const opts={COLLECT_ENABLED:"true",FIRECRAWL_ENABLED:"true",FIRECRAWL_HOSTS:"news.mit.edu",COLLECTION_EDGE_URL:"https://edge.example.org/collect"};
+  const previous=Object.keys(opts).map(k=>[k,process.env[k]] as const);
+  try{
+    Object.assign(process.env,opts);
+    assert.equal((await publisherIndexes(source,down,read)).candidates[0]?.bodyStatus,"pending");
+    process.env.FIRECRAWL_HOSTS="elsewhere.example.org";
+    assert.equal((await publisherIndexes(source,down,read)).candidates[0]?.bodyStatus,"unconfirmed");
+  }finally{
+    for(const [k,v] of previous)if(v===undefined)delete process.env[k];else process.env[k]=v;
+  }
   assert.equal(result.candidates[0]?.publishedAt,undefined);
   assert.equal(result.state.pending.length,1);
   assert.equal(result.state.matched,1);
